@@ -75,7 +75,9 @@ export default function StaffAttendance() {
   const day = new Date(`${date}T00:00:00`);
   const weekend = day.getDay() === 0 || day.getDay() === 6;
   const longDate = day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  const ready = Boolean(support?.supported);
+  const sensorReady = Boolean(support?.supported);
+  // The touch buttons turn on after the teacher sets up their fingerprint on this device.
+  const ready = sensorReady && Boolean(enrollment);
   const history = db.teacherAttendance
     .filter((a) => a.teacherId === teacher.id && (a.reportingTime || a.leavingTime || (a.movements?.length ?? 0) > 0))
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -123,7 +125,8 @@ export default function StaffAttendance() {
     const check = await verifyFingerprint(teacher.id);
     if (!check.ok) {
       setBusy(null);
-      setNote({ ok: false, text: check.error || "Fingerprint check did not finish. Try again." });
+      const again = enrollment ? " If this keeps failing, press Remove from this device, then Set up fingerprint again." : "";
+      setNote({ ok: false, text: (check.error || "Fingerprint check did not finish. Try again.") + again });
       return;
     }
     const time = timeNow();
@@ -236,6 +239,15 @@ export default function StaffAttendance() {
               <dt>Leaving time</dt>
               <dd>{row?.leavingTime ?? "Not recorded"}</dd>
             </dl>
+
+            {sensorReady && !enrollment ? (
+              <div className="alert alert-info">
+                Set up your fingerprint in the box on the left first. The touch buttons turn on after setup.
+              </div>
+            ) : null}
+            {support && !support.supported ? (
+              <div className="alert alert-error">{support.reason}</div>
+            ) : null}
 
             {!row?.reportingTime ? (
               <div className="actions">

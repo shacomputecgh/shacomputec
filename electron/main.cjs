@@ -82,7 +82,8 @@ function createWindow(port) {
     },
   });
   Menu.setApplicationMenu(null);
-  mainWindow.loadURL(`http://127.0.0.1:${port}/`);
+  // Use localhost, not a number address. The device allows fingerprint checks on localhost.
+  mainWindow.loadURL(`http://localhost:${port}/`);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: "deny" };

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ScopedStore, useStore } from "../lib/StoreContext";
 import { staffTitle } from "../lib/store";
+import { findTeacherForUser } from "../lib/staffAttendance";
 import { printPage, savePagePdf } from "../lib/pdf";
 import DeveloperFooter from "./DeveloperFooter";
 import { useLicenseState } from "../lib/useLicense";
@@ -52,6 +53,8 @@ interface NavItem {
   roles?: Role[];
   /** The level systems that show this page. Empty means both. */
   levels?: SchoolLevel[];
+  /** Show this page to teachers and to any staff account linked to a teacher record. */
+  needsTeacher?: boolean;
   end?: boolean;
 }
 
@@ -97,7 +100,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { to: "/find-teacher", label: "Find a Teacher", icon: P.students },
       { to: "/hr", label: "HR Management", icon: P.bank, roles: ["admin", "head"] },
       { to: "/teacher-attendance", label: "Teacher Attendance", icon: P.calendar, roles: ["admin", "head"] },
-      { to: "/my-attendance", label: "My Attendance (Fingerprint)", icon: P.clock, roles: ["teacher"] },
+      { to: "/my-attendance", label: "My Attendance (Fingerprint)", icon: P.clock, needsTeacher: true },
       { to: "/appraisal", label: "Teacher Appraisal", icon: P.grad, roles: ["admin", "head"] },
       { to: "/leave", label: "Staff Leave", icon: P.clock },
       { to: "/duty", label: "Duty Roster", icon: P.calendar },
@@ -298,11 +301,17 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState("");
   const itemLabel = (item: NavItem) => (isShs && item.shsLabel ? item.shsLabel : item.label);
+  const teachingStaff = Boolean(findTeacherForUser(db, user));
+  const canSee = (item: NavItem) => {
+    if (user?.role === "developer") return true;
+    if (item.needsTeacher) return user?.role === "teacher" || teachingStaff;
+    return !item.roles || item.roles.includes(user!.role);
+  };
   const groups = GROUPS.map((group) => ({
     ...group,
     items: group.items.filter(
       (item) =>
-        (user?.role === "developer" || !item.roles || item.roles.includes(user!.role)) &&
+        canSee(item) &&
         (!item.levels || item.levels.includes(portalLevel))
     ),
   })).filter((group) => group.items.length > 0);

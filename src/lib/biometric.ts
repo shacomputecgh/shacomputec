@@ -106,6 +106,11 @@ export function removeBiometricEnrollment(teacherId: string): void {
   writeEnrollments(all);
 }
 
+/** True for a numeric address such as 127.0.0.1 or [::1]. The device blocks fingerprint checks on these. */
+function isIpHost(host: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+}
+
 /** Check that this browser/app and device can ask for a fingerprint or screen lock. */
 export async function getBiometricSupport(): Promise<BiometricSupport> {
   if (
@@ -118,6 +123,12 @@ export async function getBiometricSupport(): Promise<BiometricSupport> {
   }
   if (window.isSecureContext === false) {
     return { supported: false, reason: "Fingerprint checks need the https site or the installed desktop app." };
+  }
+  if (isIpHost(window.location.hostname)) {
+    return {
+      supported: false,
+      reason: "Fingerprint checks need the https site or the installed desktop app. Open the web link or the desktop shortcut instead of a number address.",
+    };
   }
   try {
     const available = await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
@@ -170,6 +181,31 @@ export async function enrollFingerprint(teacherId: string, displayName: string, 
     writeEnrollments(all);
     return { ok: true };
   } catch (error) {
+    if (errorName(error) === "InvalidStateError") {
+      // The device already holds a passkey for this teacher, but the app lost its
+      // local link to it (for example, after the browser data was cleared).
+      // Ask the device for the passkey and link it again.
+      try {
+        const existing = await navigator.credentials.get({
+          publicKey: { challenge: randomBytes(32), timeout: 60000, userVerification: "required" },
+        });
+        if (existing && existing.type === "public-key") {
+          const credential = existing as PublicKeyCredential;
+          const response = credential.response as AuthenticatorAssertionResponse | undefined;
+          const handle = response && "userHandle" in response ? response.userHandle : null;
+          if (handle && handle.byteLength > 0 && new TextDecoder().decode(handle) !== teacherId) {
+            return { ok: false, error: "This device holds a fingerprint for another teacher. Remove it from the device settings, then try again." };
+          }
+          const all = readEnrollments();
+          all[teacherId] = { credentialId: bytesToB64url(credential.rawId), createdAt: new Date().toISOString() };
+          writeEnrollments(all);
+          return { ok: true };
+        }
+        return { ok: false, error: "Fingerprint setup did not finish. Try again." };
+      } catch (inner) {
+        return { ok: false, error: friendlyError(inner, "enroll") };
+      }
+    }
     return { ok: false, error: friendlyError(error, "enroll") };
   }
 }
