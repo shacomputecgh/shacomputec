@@ -1,0 +1,260 @@
+import { useMemo, useState } from "react";
+import type { CSSProperties } from "react";
+import { useStore } from "../lib/StoreContext";
+import { defaultClassId, studentsInClass, teacherClasses } from "../lib/store";
+import { DEFAULT_ID_CARD_DESIGN } from "../lib/types";
+import type { IdCardDesign, Student } from "../lib/types";
+import { Card, CardHead, Empty, Field, PageHead } from "../components/ui";
+import DeveloperFooter from "../components/DeveloperFooter";
+
+function IdCardRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="id-card-row">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+/** One printable student ID card, drawn from the admin's design. */
+function IdCard({ student, className, programme, schoolName, motto, logo, design }: {
+  student: Student;
+  className: string;
+  programme?: string;
+  schoolName: string;
+  motto: string;
+  logo?: string;
+  design: IdCardDesign;
+}) {
+  const style = {
+    borderColor: design.primaryColor,
+    background: design.backgroundColor,
+    color: design.textColor,
+    borderRadius: design.radius,
+    "--idc-primary": design.primaryColor,
+    "--idc-accent": design.accentColor,
+    "--idc-text": design.textColor,
+  } as CSSProperties;
+
+  return (
+    <div className={`id-card id-card-${design.template} id-card-${design.orientation}`} style={style}>
+      {design.showWatermark && logo ? <img className="id-card-watermark" src={logo} alt="" /> : null}
+      <div className="id-card-head">
+        {design.showLogo ? (
+          <span className="id-card-mark">
+            {logo ? <img src={logo} alt="" /> : schoolName.slice(0, 1).toUpperCase()}
+          </span>
+        ) : null}
+        <div>
+          <strong>{schoolName}</strong>
+          {design.cardTitle ? <em>{design.cardTitle}</em> : null}
+        </div>
+      </div>
+      <div className="id-card-body">
+        {design.showPhoto ? (
+          <div className={`id-card-photo id-card-photo-${design.photoShape}`}>
+            {student.photo ? <img src={student.photo} alt={student.name} /> : <span>{student.name.slice(0, 1).toUpperCase()}</span>}
+          </div>
+        ) : null}
+        <div className="id-card-details">
+          <div className="id-card-name">{student.name}</div>
+          {design.showAdmissionNo ? <IdCardRow label="Admission No." value={student.admissionNo} /> : null}
+          {design.showClass ? <IdCardRow label="Class" value={className} /> : null}
+          {design.showProgramme && programme ? <IdCardRow label="Programme" value={programme} /> : null}
+          {design.showGender ? <IdCardRow label="Gender" value={student.gender === "M" ? "Male" : "Female"} /> : null}
+          {design.showDob && student.dob ? <IdCardRow label="Date of birth" value={student.dob} /> : null}
+          {design.showGuardian && student.guardianPhone ? <IdCardRow label="Guardian phone" value={student.guardianPhone} /> : null}
+        </div>
+      </div>
+      {design.showMotto || design.showValidity ? (
+        <div className="id-card-foot">
+          <span>{design.showMotto ? motto : ""}</span>
+          <span>{design.showValidity ? design.footerNote : ""}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const SWITCHES: { key: keyof IdCardDesign; label: string }[] = [
+  { key: "showLogo", label: "Show the school logo" },
+  { key: "showPhoto", label: "Show the pupil photo" },
+  { key: "showWatermark", label: "Show a logo watermark behind the card" },
+  { key: "showMotto", label: "Show the school motto in the footer" },
+  { key: "showValidity", label: "Show the footer note" },
+  { key: "showAdmissionNo", label: "Show Admission No." },
+  { key: "showClass", label: "Show Class" },
+  { key: "showProgramme", label: "Show Programme (SHS classes)" },
+  { key: "showGender", label: "Show Gender" },
+  { key: "showDob", label: "Show Date of birth" },
+  { key: "showGuardian", label: "Show Guardian phone" },
+];
+
+export default function IdCards() {
+  const { db, user, update } = useStore();
+  const classes = teacherClasses(db, user!);
+  const [classId, setClassId] = useState(defaultClassId(db, classes));
+  const [allClasses, setAllClasses] = useState(false);
+  const [design, setDesign] = useState<IdCardDesign>(() => ({ ...DEFAULT_ID_CARD_DESIGN, ...db.idCardDesign }));
+  const [saved, setSaved] = useState(false);
+
+  const canDesign = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
+
+  const rows = useMemo(() => {
+    if (allClasses) {
+      const ids = new Set(classes.map((c) => c.id));
+      return db.students.filter((s) => s.active && ids.has(s.classId)).sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return classId ? studentsInClass(db, classId) : [];
+  }, [db, classId, allClasses, classes]);
+
+  const classById = new Map(db.classes.map((c) => [c.id, c]));
+
+  function setDesignValue<K extends keyof IdCardDesign>(key: K, value: IdCardDesign[K]) {
+    setDesign((current) => ({ ...current, [key]: value }));
+    setSaved(false);
+  }
+
+  function saveDesign() {
+    update((current) => ({ ...current, idCardDesign: { ...design } }));
+    setSaved(true);
+  }
+
+  function resetDesign() {
+    setDesign({ ...DEFAULT_ID_CARD_DESIGN });
+    update((current) => ({ ...current, idCardDesign: { ...DEFAULT_ID_CARD_DESIGN } }));
+    setSaved(true);
+  }
+
+  function printCards() {
+    window.print();
+  }
+
+  return (
+    <>
+      <PageHead
+        title="ID Card Builder"
+        subtitle="Build and print student ID cards for Basic School or SHS."
+        actions={
+          <>
+            <button type="button" className="btn btn-gold" onClick={printCards} disabled={!rows.length}>
+              Print ID cards
+            </button>
+          </>
+        }
+      />
+
+      {canDesign ? (
+        <Card className="no-print">
+          <CardHead
+            title="Card design"
+            action={
+              <div className="actions">
+                {saved ? <span className="badge badge-green">Design saved</span> : null}
+                <button type="button" className="btn btn-sm" onClick={resetDesign}>Reset to default</button>
+                <button type="button" className="btn btn-sm btn-gold" onClick={saveDesign}>Save design</button>
+              </div>
+            }
+          />
+          <div className="form-row" style={{ alignItems: "end" }}>
+            <Field label="Template">
+              <select value={design.template} onChange={(e) => setDesignValue("template", e.target.value as IdCardDesign["template"])}>
+                <option value="classic">Classic</option>
+                <option value="modern">Modern (colour band)</option>
+                <option value="bold">Bold (side stripe)</option>
+              </select>
+            </Field>
+            <Field label="Orientation">
+              <select value={design.orientation} onChange={(e) => setDesignValue("orientation", e.target.value as IdCardDesign["orientation"])}>
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape (wide)</option>
+              </select>
+            </Field>
+            <Field label="Photo shape">
+              <select value={design.photoShape} onChange={(e) => setDesignValue("photoShape", e.target.value as IdCardDesign["photoShape"])}>
+                <option value="rounded">Rounded</option>
+                <option value="circle">Circle</option>
+                <option value="square">Square</option>
+              </select>
+            </Field>
+            <Field label="Card title">
+              <input value={design.cardTitle} onChange={(e) => setDesignValue("cardTitle", e.target.value)} />
+            </Field>
+            <Field label="Footer note">
+              <input value={design.footerNote} onChange={(e) => setDesignValue("footerNote", e.target.value)} />
+            </Field>
+          </div>
+          <div className="form-row" style={{ alignItems: "end" }}>
+            <Field label="Main colour">
+              <input type="color" value={design.primaryColor} onChange={(e) => setDesignValue("primaryColor", e.target.value)} />
+            </Field>
+            <Field label="Accent colour">
+              <input type="color" value={design.accentColor} onChange={(e) => setDesignValue("accentColor", e.target.value)} />
+            </Field>
+            <Field label="Card background">
+              <input type="color" value={design.backgroundColor} onChange={(e) => setDesignValue("backgroundColor", e.target.value)} />
+            </Field>
+            <Field label="Text colour">
+              <input type="color" value={design.textColor} onChange={(e) => setDesignValue("textColor", e.target.value)} />
+            </Field>
+            <Field label={`Corner radius: ${design.radius}px`}>
+              <input type="range" min={0} max={24} step={1} value={design.radius} onChange={(e) => setDesignValue("radius", Number(e.target.value))} />
+            </Field>
+          </div>
+          <div className="website-checks">
+            {SWITCHES.map((item) => (
+              <label key={item.key} className="website-check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(design[item.key])}
+                  onChange={(e) => setDesignValue(item.key, e.target.checked as never)}
+                />
+                <span>{item.label}</span>
+              </label>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      <Card>
+        <div className="form-row" style={{ alignItems: "end" }}>
+          <Field label="Class">
+            <select value={allClasses ? "all" : classId} onChange={(e) => {
+              if (e.target.value === "all") { setAllClasses(true); }
+              else { setAllClasses(false); setClassId(e.target.value); }
+            }}>
+              <option value="all">All classes</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </Field>
+          <div className="muted" style={{ paddingBottom: 6 }}>
+            {rows.length} card{rows.length === 1 ? "" : "s"} ready to print.
+          </div>
+        </div>
+      </Card>
+
+      {rows.length ? (
+        <div className={`id-card-grid${design.orientation === "landscape" ? " id-card-grid-landscape" : ""}`}>
+          {rows.map((student) => (
+            <IdCard
+              key={student.id}
+              student={student}
+              className={classById.get(student.classId)?.name || "—"}
+              programme={classById.get(student.classId)?.programme}
+              schoolName={db.school.name}
+              motto={db.school.motto}
+              logo={db.school.logo}
+              design={design}
+            />
+          ))}
+        </div>
+      ) : (
+        <Empty text="Choose a class with pupils to build ID cards." />
+      )}
+
+      <DeveloperFooter />
+    </>
+  );
+}

@@ -1,0 +1,19 @@
+{
+  "name": "SkulFlow by shacomputec",
+  "short_name": "SkulFlow",
+  "description": "School records, scores, attendance, fees, reports and super admin control.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e2038",
+  "theme_color": "#0e2038",
+  "icons": [
+    {
+      "src": "/developer-icon.png",
+      "sizes": "640x640",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,657 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useStore } from "../lib/StoreContext";
+import { GRADE_NAMES, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass } from "../lib/store";
+import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
+import type { ClassLevel, School } from "../lib/types";
+import { activateLicense, readStoredLicense } from "../lib/license";
+import { useLicenseState } from "../lib/useLicense";
+import { loadSchoolIntegrations, saveSchoolIntegrations } from "../lib/integrations";
+import { paystackMode, validateSchoolPaystack } from "../lib/schoolPaystack";
+import { prepareImage } from "../lib/image";
+import { checkSyncInputs, formatCloudTime, loadSyncCode, pullCloud, pushCloud } from "../lib/cloudSync";
+
+export default function Settings() {
+  const { db, rawDb, update, replace, reset, user, portalLevel } = useStore();
+  const isAdmin = user?.role === "admin" || user?.role === "developer";
+  const isShs = portalLevel === "shs";
+  const gradeOptions = GRADE_NAMES.filter((grade) => (isShs ? grade.startsWith("SHS") : !grade.startsWith("SHS")));
+  const [syncCode, setSyncCode] = useState(() => loadSyncCode());
+  const [syncPass, setSyncPass] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const [syncConflict, setSyncConflict] = useState(false);
+  const [syncNote, setSyncNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function uploadCloud(force = false) {
+    const problem = checkSyncInputs(syncCode, syncPass);
+    if (problem) {
+      setSyncNote({ ok: false, text: problem });
+      return;
+    }
+    setSyncBusy(true);
+    setSyncNote(null);
+    const res = await pushCloud(rawDb, syncCode, syncPass, syncVersion, force);
+    setSyncBusy(false);
+    if (res.ok) {
+      setSyncVersion(res.version ?? syncVersion + 1);
+      setSyncConflict(false);
+      setSyncNote({ ok: true, text: `Uploaded. The online save is version ${res.version ?? "?"} (${formatCloudTime(res.updatedAt)}). Open the website or another computer and download it there.` });
+      return;
+    }
+    if (typeof res.version === "number") setSyncVersion(res.version);
+    setSyncConflict(Boolean(res.conflict));
+    setSyncNote({ ok: false, text: res.error ?? "The upload failed." });
+  }
+
+  async function downloadCloud() {
+    const problem = checkSyncInputs(syncCode, syncPass);
+    if (problem) {
+      setSyncNote({ ok: false, text: problem });
+      return;
+    }
+    if (!window.confirm("Download will replace all school records on this computer with the online save. Continue?")) return;
+    setSyncBusy(true);
+    setSyncNote(null);
+    const res = await pullCloud(syncCode, syncPass);
+    setSyncBusy(false);
+    if (res.ok && res.db) {
+      replace(res.db);
+      setSyncVersion(res.version ?? 0);
+      setSyncConflict(false);
+      setSyncNote({ ok: true, text: `Downloaded. This computer now has the online records, version ${res.version ?? "?"} (${formatCloudTime(res.updatedAt)}).` });
+      return;
+    }
+    setSyncNote({ ok: false, text: res.error ?? "The download failed." });
+  }
+  const [paystackKey, setPaystackKey] = useState(() => loadSchoolIntegrations().paystackPublicKey);
+  const [paystackSecret, setPaystackSecret] = useState(() => loadSchoolIntegrations().paystackSecretKey);
+  const [savedPaystack, setSavedPaystack] = useState(() => {
+    const saved = loadSchoolIntegrations();
+    return { publicKey: saved.paystackPublicKey, secretKey: saved.paystackSecretKey };
+  });
+  const [paystackNote, setPaystackNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  function savePaystack() {
+    const publicKey = paystackKey.trim();
+    const secretKey = paystackSecret.trim();
+    const problem = validateSchoolPaystack(publicKey, secretKey);
+    if (problem) {
+      setPaystackNote({ ok: false, text: problem });
+      return;
+    }
+    const finalSecret = publicKey ? secretKey : "";
+    const mode = paystackMode(publicKey);
+    const current = loadSchoolIntegrations();
+    saveSchoolIntegrations({
+      ...current,
+      paystackPublicKey: publicKey,
+      paystackSecretKey: finalSecret,
+      updatedAt: new Date().toISOString(),
+      updatedBy: user?.name ?? "Admin",
+    });
+    setPaystackKey(publicKey);
+    setPaystackSecret(finalSecret);
+    setSavedPaystack({ publicKey, secretKey: finalSecret });
+    setPaystackNote({
+      ok: true,
+      text: publicKey
+        ? finalSecret
+          ? `Saved. This school uses its own Paystack ${mode} keys. Each school-fee payment is checked with Paystack before it is saved.`
+          : `Saved. This school uses its own Paystack ${mode} public key. Add the secret key to check each payment with Paystack automatically.`
+        : "Paystack is turned off. The saved keys were removed.",
+    });
+  }
+  const [school, setSchool] = useState<School>(db.school);
+  const [saved, setSaved] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const defaultLevel: ClassLevel = isShs ? "SHS" : "Primary";
+  const [form, setForm] = useState<{ name: string; stream: string; level: ClassLevel; fee: string; teacherId: string }>({
+    name: "",
+    stream: "",
+    level: defaultLevel,
+    fee: isShs ? "520" : "300",
+    teacherId: db.teachers[0]?.id ?? "",
+  });
+  const [error, setError] = useState("");
+  // Picks in the classes table wait here until the user presses Save.
+  const [classDraft, setClassDraft] = useState<Record<string, { teacherId?: string; fee?: string }>>({});
+  const [classNote, setClassNote] = useState("");
+  const { license } = useLicenseState();
+  const [licKey, setLicKey] = useState("");
+  const [licScope, setLicScope] = useState(() => readStoredLicense()?.scopeId ?? db.school.name);
+  const [licNote, setLicNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function activate() {
+    const res = await activateLicense(licKey, licScope);
+    setLicNote({ ok: res.ok, text: res.message });
+    if (res.ok) {
+      setLicKey("");
+      window.dispatchEvent(new Event("sunrise:license"));
+    }
+  }
+
+  function save() {
+    const name = school.name.trim();
+    if (!name) {
+      setError("Enter the school name.");
+      setSaved(false);
+      return;
+    }
+    setError("");
+    update((current) => ({ ...current, school: { ...school, name } }));
+    setSaved(true);
+  }
+
+  const teacherIdOf = (classId: string) =>
+    classDraft[classId]?.teacherId ?? db.classes.find((c) => c.id === classId)?.teacherId ?? "";
+  const feeOf = (classId: string) =>
+    classDraft[classId]?.fee ?? String(db.classes.find((c) => c.id === classId)?.fee ?? 0);
+
+  const classChanges = db.classes.filter((c) => {
+    const draft = classDraft[c.id];
+    if (!draft) return false;
+    const teacherMoved = draft.teacherId !== undefined && draft.teacherId !== c.teacherId;
+    const feeMoved = draft.fee !== undefined && Number(draft.fee) !== c.fee;
+    return teacherMoved || feeMoved;
+  });
+
+  function addSeniorClasses() {
+    setError("");
+    setSaved(false);
+    update((current) => addShsClasses({ ...current, school: { ...current.school, ...school, level: "shs" } }));
+    setSchool((current) => ({ ...current, level: "shs" }));
+  }
+
+  function saveClasses() {
+    if (!classChanges.length) return;
+    for (const c of classChanges) {
+      const raw = classDraft[c.id]?.fee;
+      if (raw !== undefined) {
+        const fee = Number(raw);
+        if (raw.trim() === "" || !Number.isFinite(fee) || fee < 0) {
+          setError(`Enter the term fee for ${displayClass(db, c)} as zero or more.`);
+          setClassNote("");
+          return;
+        }
+      }
+    }
+    setError("");
+    update((current) => {
+      let teachers = current.teachers;
+      const classes = current.classes.map((c) => {
+        const draft = classDraft[c.id];
+        if (!draft) return c;
+        if (draft.teacherId !== undefined && draft.teacherId !== c.teacherId) {
+          teachers = teachers.map((t) => {
+            const without = t.classIds.filter((id) => id !== c.id);
+            return t.id === draft.teacherId ? { ...t, classIds: [...new Set([...without, c.id])] } : { ...t, classIds: without };
+          });
+        }
+        const fee = draft.fee !== undefined ? Number(draft.fee) : c.fee;
+        return { ...c, teacherId: draft.teacherId ?? c.teacherId, fee: fee > 0 ? fee : 0 };
+      });
+      return { ...current, classes, teachers };
+    });
+    setClassNote(`Saved ${classChanges.length} ${classChanges.length === 1 ? "class" : "classes"}.`);
+    setClassDraft({});
+  }
+
+  function addClass() {
+    const problem = classError(db, form.name, form.stream);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    const fee = Number(form.fee);
+    if (form.fee.trim() === "" || !Number.isFinite(fee) || fee < 0) {
+      setError("Enter the term fee as zero or more.");
+      return;
+    }
+    const classId = newId("cl");
+    // Pick the stream and the name stays in one style: "KG 1" and stream D give "KG 1D".
+    const name = form.stream ? `${baseClassName(form.name.trim())}${form.stream}` : form.name.trim();
+    const level = classLevelFor(form.name, form.level);
+    update((current) => ({
+      ...current,
+      classes: [
+        ...current.classes,
+        { id: classId, name, stream: form.stream || undefined, level, teacherId: form.teacherId, fee: fee > 0 ? fee : 0 },
+      ],
+      teachers: current.teachers.map((t) =>
+        t.id === form.teacherId ? { ...t, classIds: [...new Set([...t.classIds, classId])] } : t
+      ),
+    }));
+    setAddOpen(false);
+    setError("");
+    setForm({ name: "", stream: "", level: defaultLevel, fee: isShs ? "520" : "300", teacherId: db.teachers[0]?.id ?? "" });
+  }
+
+  function removeClass(classId: string) {
+    const classStudents = studentsInClass(db, classId);
+    if (classStudents.length > 0) {
+      setError(`Move the ${plural(classStudents.length, "pupil")} in this class before you delete it.`);
+      return;
+    }
+    // Pupils who left still point to this class. Keep it so their record shows the class name.
+    const alumni = db.students.filter((s) => s.classId === classId && !s.active).length;
+    if (alumni > 0) {
+      setError(`This class has ${plural(alumni, "former pupil")} on record. Keep the class so their records still show the class name.`);
+      return;
+    }
+    update((current) => ({
+      ...current,
+      classes: current.classes.filter((c) => c.id !== classId),
+      teachers: current.teachers.map((t) => ({ ...t, classIds: t.classIds.filter((id) => id !== classId) })),
+      timetable: current.timetable.filter((e) => e.classId !== classId),
+    }));
+    setError("");
+  }
+
+  const previewName = form.stream ? `${baseClassName(form.name.trim())}${form.stream}` : form.name.trim();
+
+  return (
+    <>
+      <PageHead title="Admin Settings" subtitle="School details, classes, fee amounts, license and data." />
+
+      {error ? <div className="alert alert-error">{error}</div> : null}
+
+      <div className="grid grid-2">
+        <Card>
+          <CardHead title="School details" />
+          <div className="card-body">
+            <Field label="School name">
+              <input value={school.name} onChange={(e) => setSchool({ ...school, name: e.target.value })} />
+            </Field>
+            <Field label="School level" hint="Basic School runs KG to JHS. Senior High School runs SHS 1 to SHS 3.">
+              <select value={school.level ?? "basic"} onChange={(e) => setSchool({ ...school, level: e.target.value as "basic" | "shs" })}>
+                <option value="basic">Basic School (KG to JHS)</option>
+                <option value="shs">Senior High School (SHS 1 to 3)</option>
+              </select>
+            </Field>
+            {((school.level ?? "basic") === "shs" || isShs) && isAdmin ? (
+              db.classes.some((c) => c.level === "SHS") ? (
+                <div className="alert alert-info">SHS classes are ready in Class Management.</div>
+              ) : (
+                <div className="alert alert-info">
+                  <div style={{ marginBottom: 8 }}>No SHS classes yet. Add SHS 1A to SHS 3C, with SHS subjects on the timetable.</div>
+                  <button className="btn btn-sm" type="button" onClick={addSeniorClasses}>Add SHS classes</button>
+                </div>
+              )
+            ) : null}
+            <Field label="Motto">
+              <input value={school.motto} onChange={(e) => setSchool({ ...school, motto: e.target.value })} />
+            </Field>
+            <Field label="Address">
+              <input value={school.address} onChange={(e) => setSchool({ ...school, address: e.target.value })} />
+            </Field>
+            <Field label="Phone">
+              <input value={school.phone} onChange={(e) => setSchool({ ...school, phone: e.target.value })} />
+            </Field>
+            <div className="form-row">
+              <Field label="District">
+                <input value={school.district ?? ""} onChange={(e) => setSchool({ ...school, district: e.target.value })} />
+              </Field>
+              <Field label="Region">
+                <input value={school.region ?? ""} onChange={(e) => setSchool({ ...school, region: e.target.value })} />
+              </Field>
+            </div>
+            <div className="form-row">
+              <Field label="Vacation date">
+                <input value={school.vacationDate ?? ""} onChange={(e) => setSchool({ ...school, vacationDate: e.target.value })} placeholder="17 Dec 2026" />
+              </Field>
+              <Field label="Next term begins">
+                <input value={school.nextTermDate ?? ""} onChange={(e) => setSchool({ ...school, nextTermDate: e.target.value })} placeholder="08 Jan 2027" />
+              </Field>
+            </div>
+            <Field label="School logo" hint="The logo shows on the report sheet and as a light watermark behind it. It is shrunk before saving.">
+              <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                {school.logo ? (
+                  <img src={school.logo} alt="School logo" style={{ width: 54, height: 54, objectFit: "contain", border: "1px solid var(--line)", borderRadius: 10, background: "#fff" }} />
+                ) : null}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setError("");
+                    try {
+                      const logo = await prepareImage(file, 320);
+                      setSchool((current) => ({ ...current, logo }));
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Could not read that image.");
+                    }
+                    e.target.value = "";
+                  }}
+                />
+                {school.logo ? (
+                  <button className="btn btn-sm" onClick={() => setSchool({ ...school, logo: "" })}>Remove logo</button>
+                ) : null}
+              </div>
+            </Field>
+            <div className="form-row">
+              <Field label="Academic year">
+                <input value={school.academicYear} onChange={(e) => setSchool({ ...school, academicYear: e.target.value })} />
+              </Field>
+              <Field label="Current term">
+                <select value={school.term} onChange={(e) => setSchool({ ...school, term: Number(e.target.value) })}>
+                  {[1, 2, 3].map((t) => (
+                    <option key={t} value={t}>
+                      Term {t}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            {saved ? <div className="alert alert-info">School details saved.</div> : null}
+            <div className="actions">
+              <button className="btn btn-primary" onClick={save}>
+                Save details
+              </button>
+            </div>
+          </div>
+        </Card>
+
+        {isAdmin ? (
+          <Card style={{ alignSelf: "start" }}>
+            <CardHead
+              title="School fees payment · Your Paystack"
+              action={
+                <Badge tone={savedPaystack.publicKey ? (savedPaystack.secretKey ? "green" : "gold") : "amber"}>
+                  {savedPaystack.publicKey
+                    ? `Your key · ${paystackMode(savedPaystack.publicKey) === "live" ? "Live" : "Test"}`
+                    : "Not set"}
+                </Badge>
+              }
+            />
+            <div className="card-body">
+              <p className="muted" style={{ marginTop: 0 }}>
+                Only a school admin can set this. Use your school's own Paystack account. School fees use only the keys
+                you enter here. The app's live Paystack keys for license sales are never used for school fees. Keys are
+                saved on this computer only.
+              </p>
+              <Field label="Paystack public key" hint="Starts with pk_live_ or pk_test_. When saved, Paystack shows as a payment method on School fees and Quick Payment.">
+                <input
+                  value={paystackKey}
+                  onChange={(e) => { setPaystackKey(e.target.value); setPaystackNote(null); }}
+                  placeholder="pk_live_..."
+                  autoComplete="off"
+                />
+              </Field>
+              <Field label="Paystack secret key (optional)" hint="Starts with sk_live_ or sk_test_. When saved, each school-fee payment is checked with Paystack before the system records it. Keep it on this computer only and never share it.">
+                <input
+                  type="password"
+                  value={paystackSecret}
+                  onChange={(e) => { setPaystackSecret(e.target.value); setPaystackNote(null); }}
+                  placeholder="sk_live_..."
+                  autoComplete="new-password"
+                />
+              </Field>
+              {savedPaystack.publicKey ? (
+                <p className="muted">
+                  {savedPaystack.secretKey
+                    ? "Payments are checked with Paystack before they are saved."
+                    : "Add the secret key to check each payment with Paystack automatically."}
+                </p>
+              ) : null}
+              {paystackNote ? <div className={`alert ${paystackNote.ok ? "alert-info" : "alert-error"}`}>{paystackNote.text}</div> : null}
+              <div className="actions">
+                <button className="btn btn-primary" onClick={savePaystack}>Save payment method</button>
+              </div>
+            </div>
+          </Card>
+        ) : null}
+
+        <Card style={{ alignSelf: "start" }}>
+          <CardHead title="Data" />
+          <div className="card-body">
+            <p className="muted">All records are stored on this computer or browser. Clearing browser data removes them. Use Hybrid cloud save to share records with the website or another computer.</p>
+            {confirmReset ? (
+              <>
+                <div className="alert alert-error">This deletes every change on this computer and restores the starting school records.</div>
+                <div className="actions">
+                  <button className="btn" onClick={() => setConfirmReset(false)}>
+                    Keep data
+                  </button>
+                  <button className="btn btn-danger" onClick={reset}>
+                    Yes, reset everything
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button className="btn btn-danger" onClick={() => setConfirmReset(true)}>
+                Reset all data
+              </button>
+            )}
+          </div>
+        </Card>
+
+        {isAdmin ? (
+          <Card style={{ alignSelf: "start" }}>
+            <CardHead
+              title="Hybrid cloud save · Website and desktop"
+              action={<Badge tone={syncNote?.ok ? "green" : syncNote && !syncNote.ok ? "red" : "neutral"}>{syncNote?.ok ? "Synced" : "Offline-first"}</Badge>}
+            />
+            <div className="card-body">
+              <p className="muted" style={{ marginTop: 0 }}>
+                Share one school file between the website and the desktop app. Records are locked with your passphrase on this device before upload. The server stores only locked text and cannot read it. Use the same sync code and passphrase on every computer and on the website.
+              </p>
+              <Field label="Sync code" hint="At least 6 letters or numbers. It names your school's online save. Keep it the same everywhere.">
+                <input
+                  value={syncCode}
+                  onChange={(e) => { setSyncCode(e.target.value); setSyncNote(null); setSyncConflict(false); }}
+                  placeholder="For example shacomputec-basic"
+                  autoComplete="off"
+                />
+              </Field>
+              <Field label="Passphrase" hint="At least 8 letters or numbers. Keep it secret. If you lose it, the online save cannot be opened again.">
+                <input
+                  type="password"
+                  value={syncPass}
+                  onChange={(e) => { setSyncPass(e.target.value); setSyncNote(null); setSyncConflict(false); }}
+                  placeholder="Your secret passphrase"
+                  autoComplete="new-password"
+                />
+              </Field>
+              {syncNote ? <div className={`alert ${syncNote.ok ? "alert-info" : "alert-error"}`}>{syncNote.text}</div> : null}
+              {syncConflict ? (
+                <div className="alert alert-error">Uploading anyway will replace the online save with the records on this computer.</div>
+              ) : null}
+              <div className="actions">
+                <button className="btn btn-primary" disabled={syncBusy} onClick={() => uploadCloud(false)}>
+                  {syncBusy ? "Working…" : "Upload to cloud"}
+                </button>
+                <button className="btn" disabled={syncBusy} onClick={downloadCloud}>
+                  Download and replace
+                </button>
+                {syncConflict ? (
+                  <button className="btn btn-danger" disabled={syncBusy} onClick={() => uploadCloud(true)}>
+                    Replace online copy
+                  </button>
+                ) : null}
+              </div>
+              <p className="muted" style={{ marginBottom: 0 }}>
+                Upload from the computer that has the newest records. Download on the other computer or on the website. Download replaces the records on the device you use.
+              </p>
+            </div>
+          </Card>
+        ) : null}
+
+        <Card style={{ alignSelf: "start" }}>
+          <CardHead
+            title="License and trial"
+            action={
+              <Badge tone={!license ? "neutral" : license.status === "active" ? "green" : license.status === "trial" ? "gold" : "red"}>
+                {!license ? "Checking…" : license.status === "active" ? "Licensed" : license.status === "trial" ? `Trial · ${license.daysLeft} ${license.daysLeft === 1 ? "day" : "days"} left` : "Trial ended"}
+              </Badge>
+            }
+          />
+          <div className="card-body">
+            {!license ? (
+              <p className="muted">Checking the license on this computer…</p>
+            ) : license.status === "active" ? (
+              <p className="muted">
+                {license.plan?.name} license for <strong>{license.license?.scopeId}</strong>. Valid until {license.license?.expiresAt}.
+              </p>
+            ) : license.status === "trial" ? (
+              <p className="muted">Your trial ends on {license.trialEndsAt}. Enter a license key below at any time.</p>
+            ) : (
+              <div className="alert alert-error">The trial has ended. Enter a valid license key to unlock the system again.</div>
+            )}
+            <Field label="License / activation key">
+              <textarea rows={2} value={licKey} onChange={(e) => setLicKey(e.target.value)} placeholder="SCC2-..." />
+            </Field>
+            <Field label="Key is for (exact name)" hint="Type the exact user, school, community, district or region name used when the key was bought.">
+              <input value={licScope} onChange={(e) => setLicScope(e.target.value)} />
+            </Field>
+            {licNote ? <div className={`alert ${licNote.ok ? "alert-info" : "alert-error"}`}>{licNote.text}</div> : null}
+            <div className="actions">
+              <button className="btn btn-primary" onClick={() => void activate()}>Activate license key</button>
+              <Link className="btn" to="/buy">Buy a license online</Link>
+            </div>
+          </div>
+        </Card>
+
+        <div className="col-span-2">
+          <Card>
+            <CardHead
+              title="Classes and fees"
+              action={
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  {classChanges.length ? <span className="muted">{classChanges.length} not saved</span> : null}
+                  {classChanges.length ? (
+                    <button className="btn btn-sm" onClick={() => { setClassDraft({}); setClassNote("Changes discarded."); }}>
+                      Discard
+                    </button>
+                  ) : null}
+                  <button className="btn btn-sm" onClick={() => { setError(""); setAddOpen(true); }}>
+                    Add class
+                  </button>
+                  <button className="btn btn-sm btn-primary" onClick={saveClasses} disabled={!classChanges.length}>
+                    Save
+                    {classChanges.length ? ` (${classChanges.length})` : ""}
+                  </button>
+                </div>
+              }
+            />
+            {classNote ? (
+              <div className="card-body" style={{ paddingBottom: 0 }}>
+                <div className="alert alert-info" onClick={() => setClassNote("")} role="button" style={{ cursor: "pointer", margin: 0 }}>
+                  {classNote} <span className="muted">(click to close)</span>
+                </div>
+              </div>
+            ) : null}
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Class</th>
+                    <th>Level</th>
+                    <th>Term fee (GH₵)</th>
+                    <th>Class teacher</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortClasses(db.classes).map((c) => (
+                    <tr key={c.id}>
+                      <td style={{ whiteSpace: "nowrap" }}>{displayClass(db, c)}</td>
+                      <td>
+                        <Badge tone="gold">{c.level}</Badge>
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          min={0}
+                          value={feeOf(c.id)}
+                          style={{ width: 80 }}
+                          aria-label={`Term fee for ${displayClass(db, c)}`}
+                          onChange={(e) => setClassDraft({ ...classDraft, [c.id]: { ...classDraft[c.id], fee: e.target.value } })}
+                        />
+                      </td>
+                      <td>
+                        <select
+                          value={teacherIdOf(c.id)}
+                          aria-label={`Class teacher for ${displayClass(db, c)}`}
+                          onChange={(e) => setClassDraft({ ...classDraft, [c.id]: { ...classDraft[c.id], teacherId: e.target.value } })}
+                          style={{ minWidth: 150 }}
+                        >
+                          <option value="">Not assigned</option>
+                          {db.teachers.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="num">
+                        <button className="btn btn-sm btn-danger" onClick={() => removeClass(c.id)}>
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {addOpen ? (
+        <Modal
+          title="Add class"
+          error={error}
+          onClose={() => setAddOpen(false)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setAddOpen(false)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={addClass}>
+                Add class
+              </button>
+            </>
+          }
+        >
+          <Field label="Class Name *">
+            <select value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus>
+              <option value="">Choose a class</option>
+              {gradeOptions.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
+            </select>
+          </Field>
+          <Field
+            label="Stream (optional)"
+            hint="Choose a stream when a school runs multiple classes per grade (e.g. KG 1A, KG 1B, KG 1C, KG 1D)."
+          >
+            <select value={form.stream} onChange={(e) => setForm({ ...form, stream: e.target.value })}>
+              <option value="">No stream</option>
+              <option value="A">A</option>
+              <option value="B">B</option>
+              <option value="C">C</option>
+              <option value="D">D</option>
+            </select>
+          </Field>
+          <div className="alert alert-info">
+            This class will be named <strong>{previewName || "—"}</strong>.
+          </div>
+          <Field label="Term fee (GH₵)">
+            <input type="number" min={0} value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} />
+          </Field>
+          <Field label="Class teacher">
+            <select value={form.teacherId} onChange={(e) => setForm({ ...form, teacherId: e.target.value })}>
+              <option value="">Not assigned</option>
+              {db.teachers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </Modal>
+      ) : null}
+    </>
+  );
+}

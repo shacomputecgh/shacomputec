@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-electron
+release
+.env
+.env.*
+*.local
+.vercel
+.cloud-attachments
+.freebuff
+preview-*.png
+preview-*.jpg
+design-preview.png

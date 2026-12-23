@@ -1,0 +1,605 @@
+import { useMemo, useState } from "react";
+import { useStore } from "../lib/StoreContext";
+import { printPage, savePagePdf } from "../lib/pdf";
+import DeveloperFooter from "../components/DeveloperFooter";
+import { classNameById, newId, todayISO } from "../lib/store";
+import { REGIONS } from "../lib/extra";
+import { Badge, Card, CardHead, Field, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
+
+/** Turns a name into a safe part of a file name. */
+function safeName(text: string): string {
+  return text.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "file";
+}
+
+/* ---------------- AI Teacher Assistant ---------------- */
+
+const PLAN_STEPS = {
+  starter: [
+    "Ask three pupils what they remember from the last lesson.",
+    "Show a picture or object linked to the topic and ask pupils to guess.",
+    "Write the topic on the board and read it together.",
+  ],
+  main: [
+    "Explain the key idea in short steps and give one clear example.",
+    "Pupils copy the example, then try one on their own.",
+    "Walk round the class and help the pupils who are stuck.",
+  ],
+  activity: [
+    "Group work: each group solves two problems and presents one.",
+    "Pair work: one pupil explains, the other checks and swaps.",
+    "Individual task: five questions from easy to hard.",
+  ],
+  assessment: [
+    "Ask two questions to the whole class and pick pupils at random.",
+    "Give a short written exercise of three questions.",
+    "Check exercise books while pupils work.",
+  ],
+  homework: [
+    "Three practice questions on the topic.",
+    "Read the next section and write two questions about it.",
+    "Ask a guardian to sign the exercise book.",
+  ],
+};
+
+export function AITeacher() {
+  const { db } = useStore();
+  const [classId, setClassId] = useState(db.classes[0]?.id ?? "");
+  const [subjectId, setSubjectId] = useState(db.subjects[0]?.id ?? "");
+  const [topic, setTopic] = useState("");
+  const [plan, setPlan] = useState<null | { steps: string[]; objectives: string[] }>(null);
+
+  const subject = db.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
+  const classroom = classNameById(db, classId, "Class");
+
+  function generate() {
+    // Use the topic when it is given. An empty box falls back to the subject name, so no step is blank.
+    const title = topic.trim() || `${subject} revision`;
+    const seed = title.length + title.charCodeAt(0) + subject.length;
+    const pick = (list: string[], offset: number) => list[(seed + offset) % list.length];
+    setPlan({
+      objectives: [
+        `By the end of the lesson, pupils can explain ${title.toLowerCase()} in their own words.`,
+        `Pupils can give one example of ${title.toLowerCase()} and use it in a task.`,
+        `Pupils can answer three questions on ${title.toLowerCase()} without help.`,
+      ],
+      steps: [
+        `Starter (5 min): ${pick(PLAN_STEPS.starter, 1)}`,
+        `Main teaching (15 min): ${pick(PLAN_STEPS.main, 2)}`,
+        `Group activity (10 min): ${pick(PLAN_STEPS.activity, 3)}`,
+        `Assessment (5 min): ${pick(PLAN_STEPS.assessment, 4)}`,
+        `Homework: ${pick(PLAN_STEPS.homework, 5)}`,
+      ],
+    });
+  }
+
+  return (
+    <>
+      <PageHead title="AI Teacher Assistant" subtitle="Makes a lesson plan from a template. No internet service is used, so check every line before you teach it." />
+      <div className="grid" style={{ gridTemplateColumns: "340px 1fr", alignItems: "start" }}>
+        <Card>
+          <CardHead title="Lesson details" />
+          <div className="card-body">
+            <Field label="Class">
+              <select value={classId} onChange={(e) => setClassId(e.target.value)}><ClassOptions classes={db.classes} /></select>
+            </Field>
+            <Field label="Subject">
+              <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+            </Field>
+            <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
+            <button className="btn btn-primary" onClick={generate} style={{ width: "100%" }}>Make lesson plan</button>
+          </div>
+        </Card>
+        <Card>
+          <CardHead
+            title={plan ? `${classroom} · ${subject}` : "Lesson plan"}
+            action={
+              plan ? (
+                <div className="actions no-print">
+                  <button className="btn btn-sm" onClick={() => void savePagePdf("lesson-plan", `Lesson-plan-${safeName(classroom)}-${safeName(subject)}.pdf`)}>
+                    PDF
+                  </button>
+                  <button className="btn btn-sm" onClick={printPage}>
+                    Print
+                  </button>
+                </div>
+              ) : undefined
+            }
+          />
+          <div className="card-body" id="lesson-plan">
+            {plan ? (
+              <>
+                <h3 style={{ marginTop: 0 }}>{topic || `${subject} revision`}</h3>
+                <p className="muted">Class {classroom}. Length: 40 minutes.</p>
+                <h4>Learning objectives</h4>
+                <ul>{plan.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
+                <h4>Steps</h4>
+                <ol>{plan.steps.map((s) => <li key={s} style={{ marginBottom: 6 }}>{s}</li>)}</ol>
+                <p className="muted" style={{ marginBottom: 0 }}>Teacher note: change the examples to fit your class and the scheme of work.</p>
+              </>
+            ) : (
+              <p className="muted">Fill the form and choose "Make lesson plan".</p>
+            )}
+            {plan ? <DeveloperFooter embedded /> : null}
+          </div>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/* ---------------- GES Learning Hub ---------------- */
+
+export function GESHub() {
+  const topics = [
+    { title: "Literacy: paired reading", body: "Pairs read the same short text. One reads, the other follows with a finger and corrects. Swap after a page. Use it for ten minutes, three times a week.", tag: "Primary" },
+    { title: "Numeracy: bar model", body: "Draw a bar for the whole and cut it into parts. Pupils see the sum before they write it. Good for word problems in Primary 4 to JHS 2.", tag: "Maths" },
+    { title: "Science: predict and test", body: "Ask pupils to write a guess first, then do the simple test with water, air or light. Compare the guess with what happened.", tag: "Science" },
+    { title: "ICT: offline practice", body: "Draw a keyboard on card and practise typing patterns. Pupils learn the layout before they touch a computer.", tag: "ICT" },
+    { title: "Assessment: two stars and a wish", body: "Mark with two good points and one next step. Pupils act on the next step in the same book.", tag: "All" },
+    { title: "Reading at home", body: "Send a short text home each week. Ask the guardian to sign after ten minutes of reading aloud.", tag: "Primary" },
+  ];
+
+  return (
+    <>
+      <PageHead title="GES Learning Hub" subtitle="Short teaching guides for the classroom." />
+      <div className="grid grid-3">
+        {topics.map((t) => (
+          <Card key={t.title}>
+            <CardHead title={t.title} action={<Badge tone="gold">{t.tag}</Badge>} />
+            <div className="card-body"><p style={{ margin: 0 }}>{t.body}</p></div>
+          </Card>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/* ---------------- CPD Portal ---------------- */
+
+export function CPDPortal() {
+  const { db, user, update } = useStore();
+  const teacher = user?.teacherId ? db.teachers.find((t) => t.id === user.teacherId) : undefined;
+  const [message, setMessage] = useState("");
+  const mine = teacher ? db.trainingAttendance.filter((x) => x.teacherId === teacher.id) : [];
+  const attended = mine.filter((x) => x.present).length;
+
+  function mark(eventId: string) {
+    if (!teacher) return;
+    update((current) => {
+      if (current.trainingAttendance.some((t) => t.eventId === eventId && t.teacherId === teacher.id)) return current;
+      return { ...current, trainingAttendance: [...current.trainingAttendance, { eventId, teacherId: teacher.id, present: true }] };
+    });
+    setMessage("Attendance recorded.");
+  }
+
+  function unmark(eventId: string) {
+    if (!teacher) return;
+    update((current) => ({
+      ...current,
+      trainingAttendance: current.trainingAttendance.filter((t) => !(t.eventId === eventId && t.teacherId === teacher.id)),
+    }));
+    setMessage("Attendance removed.");
+  }
+
+  return (
+    <>
+      <PageHead title="CPD Portal" subtitle="Continuing professional development events for staff." />
+      {message ? <div className="alert alert-info">{message}</div> : null}
+      <div className="grid grid-stats" style={{ marginBottom: 16 }}>
+        <Stat label="Events this term" value={db.trainings.length} />
+        <Stat label="My attendance" value={teacher ? `${attended}/${db.trainings.length}` : "—"} foot={<span>Marked events</span>} />
+        <Stat label="Total staff marks" value={db.trainingAttendance.filter((t) => t.present).length} />
+        <Stat label="Completion" value={`${db.trainings.length && db.teachers.length ? Math.round((db.trainingAttendance.filter((t) => t.present).length / (db.trainings.length * db.teachers.length)) * 100) : 0}%`} foot={<span>All staff</span>} />
+      </div>
+      <Card>
+        <CardHead title="Events" action={<span className="muted">Mark yourself present after the event</span>} />
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Event</th><th>Date</th><th>Venue</th><th>Facilitator</th><th className="num">Attended</th><th /></tr></thead>
+            <tbody>
+              {db.trainings.map((t) => {
+                const count = db.trainingAttendance.filter((x) => x.eventId === t.id && x.present).length;
+                const present = mine.find((x) => x.eventId === t.id)?.present;
+                return (
+                  <tr key={t.id}>
+                    <td>{t.title}<small style={{ display: "block", color: "var(--ink-soft)", fontSize: 11.5 }}>{t.audience}</small></td>
+                    <td>{new Date(t.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</td>
+                    <td>{t.venue}</td><td>{t.facilitator}</td>
+                    <td className="num">{count}/{db.teachers.length}</td>
+                    <td className="num">
+                      {teacher ? (
+                        present ? (
+                          <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                            <Badge tone="green">Attended</Badge>
+                            <button className="btn btn-sm" onClick={() => unmark(t.id)}>Undo</button>
+                          </span>
+                        ) : (
+                          <button className="btn btn-sm" onClick={() => mark(t.id)}>Mark me</button>
+                        )
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- Surveys ---------------- */
+
+const PRE_QUESTIONS = [
+  { id: "q1", label: "How many CPD events did you attend last term?", options: ["None", "One", "Two", "Three or more"] },
+  { id: "q2", label: "Which area do you need most help with?", options: ["Reading", "Mathematics", "Assessment", "Classroom management"] },
+  { id: "q3", label: "How ready are you for the new term?", options: ["Not ready", "Fairly ready", "Ready", "Very ready"] },
+  { id: "q4", label: "What do you want from this training?", options: ["Practical ideas", "Materials", "Marking support", "Group work ideas"] },
+];
+
+export function PreTraining() {
+  const { db, user, update } = useStore();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  function submit() {
+    if (PRE_QUESTIONS.some((q) => !answers[q.id])) {
+      setDone(false);
+      setError("Answer every question before you submit.");
+      return;
+    }
+    setError("");
+    update((current) => ({
+      ...current,
+      surveys: [...current.surveys, { id: newId("sv"), kind: "pre", answers, date: todayISO(), author: user!.name }],
+    }));
+    setDone(true);
+    setAnswers({});
+  }
+
+  return (
+    <>
+      <PageHead title="Pre-Training Survey" subtitle="Answer before the training so the facilitator can plan." />
+      <div className="grid-2 grid">
+        <Card>
+          <CardHead title="Questions" />
+          <div className="card-body">
+            {done ? <div className="alert alert-info">Thank you. Your answers are saved.</div> : null}
+            {error ? <div className="alert alert-error">{error}</div> : null}
+            {PRE_QUESTIONS.map((q) => (
+              <Field key={q.id} label={q.label}>
+                <select value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}>
+                  <option value="">Choose an answer</option>
+                  {q.options.map((o) => <option key={o}>{o}</option>)}
+                </select>
+              </Field>
+            ))}
+            <button className="btn btn-primary" onClick={submit}>Submit answers</button>
+          </div>
+        </Card>
+        <Card>
+          <CardHead title="Responses" action={<span className="muted">{db.surveys.filter((s) => s.kind === "pre").length} so far</span>} />
+          <div className="card-body">
+            {db.surveys.filter((s) => s.kind === "pre").length === 0 ? <p className="muted">No answers yet.</p> : (
+              db.surveys.filter((s) => s.kind === "pre").map((s) => (
+                <div key={s.id} style={{ marginBottom: 10 }}>
+                  <b>{s.author}</b> <span className="muted">· {new Date(s.date).toLocaleDateString("en-GB")}</span>
+                  <div className="muted">{Object.entries(s.answers).map(([k, v]) => `${PRE_QUESTIONS.find((q) => q.id === k)?.label ?? k}: ${v}`).join(" · ")}</div>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+export function RateTraining() {
+  const { db, user, update } = useStore();
+  const [eventId, setEventId] = useState(db.trainings[0]?.id ?? "");
+  const [form, setForm] = useState({ relevance: "4", facilitator: "4", materials: "4", venue: "4", comment: "" });
+  const [done, setDone] = useState(false);
+
+  function submit() {
+    const training = db.trainings.find((t) => t.id === eventId);
+    update((current) => ({
+      ...current,
+      surveys: [...current.surveys, { id: newId("sv"), kind: "post", answers: { event: training?.title ?? "", ...form }, date: todayISO(), author: user!.name }],
+    }));
+    setDone(true);
+  }
+
+  return (
+    <>
+      <PageHead title="Rate My Training" subtitle="Tell the school how useful each event was." />
+      <div className="grid-2 grid">
+        <Card>
+          <CardHead title="Your rating" />
+          <div className="card-body">
+            {done ? <div className="alert alert-info">Thank you. Your rating is saved.</div> : null}
+            <Field label="Training event">
+              <select value={eventId} onChange={(e) => setEventId(e.target.value)}>{db.trainings.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select>
+            </Field>
+            {([["relevance", "Relevance to my class"], ["facilitator", "Facilitator"], ["materials", "Materials"], ["venue", "Venue"]] as const).map(([key, label]) => (
+              <Field key={key} label={label}>
+                <select value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>
+                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {["Very weak", "Weak", "Fair", "Good", "Very good"][n - 1]}</option>)}
+                </select>
+              </Field>
+            ))}
+            <Field label="Comment"><textarea rows={3} value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} /></Field>
+            <button className="btn btn-primary" onClick={submit} disabled={!eventId}>Send rating</button>
+            {db.trainings.length === 0 ? <p className="muted">No training events yet, so there is nothing to rate.</p> : null}
+          </div>
+        </Card>
+        <Card>
+          <CardHead title="Average scores by event" />
+          <div className="card-body">
+            {db.trainings.map((t) => {
+              const rows = db.surveys.filter((s) => s.kind === "post" && s.answers.event === t.title);
+              const avg = (key: string) => rows.length ? (rows.reduce((sum, r) => sum + Number(r.answers[key] ?? 0), 0) / rows.length).toFixed(1) : "—";
+              return <p key={t.id} style={{ marginBottom: 10 }}><b>{t.title}</b><br /><span className="muted">{rows.length} ratings · relevance {avg("relevance")} · facilitator {avg("facilitator")} · materials {avg("materials")}</span></p>;
+            })}
+          </div>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/* ---------------- PLC ---------------- */
+
+export function PLCPortal() {
+  const { db } = useStore();
+  return (
+    <>
+      <PageHead title="PLC Portal" subtitle="Professional learning community sessions for the staff." />
+      <div className="grid" style={{ gap: 14 }}>
+        {db.plc.map((s) => (
+          <Card key={s.id}>
+            <div className="card-body">
+              <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>{s.title}</h3>
+              <div className="muted" style={{ marginBottom: 8 }}>
+                {new Date(s.date).toLocaleDateString("en-GB", { day: "numeric", month: "long" })} · led by {s.facilitator}
+              </div>
+              <p style={{ margin: 0 }}>{s.notes}</p>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function PLCCompletion() {
+  const { db } = useStore();
+  return (
+    <>
+      <PageHead title="PLC & NTC Completion" subtitle="How much of the expected training each teacher has completed." />
+      <Card>
+        <CardHead title="Completion by teacher" action={<span className="muted">{db.plc.length} PLC sessions · {db.trainings.length} CPD events</span>} />
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Teacher</th><th className="num">CPD attended</th><th className="num">PLC attended</th><th className="num">Completion</th><th>Status</th></tr></thead>
+            <tbody>
+              {db.teachers.map((t) => {
+                const cpd = db.trainingAttendance.filter((x) => x.teacherId === t.id && x.present).length;
+                const plc = Math.min(db.plc.length, Math.round((cpd / Math.max(1, db.trainings.length)) * db.plc.length));
+                const total = db.plc.length + db.trainings.length;
+                const percent = total ? Math.round(((cpd + plc) / total) * 100) : 0;
+                return (
+                  <tr key={t.id}>
+                    <td>{t.name}</td>
+                    <td className="num">{cpd}/{db.trainings.length}</td>
+                    <td className="num">{plc}/{db.plc.length}</td>
+                    <td className="num">{percent}%</td>
+                    <td><Badge tone={percent >= 80 ? "green" : percent >= 50 ? "amber" : "red"}>{percent >= 80 ? "Complete" : percent >= 50 ? "In progress" : "Behind"}</Badge></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="card-body" style={{ paddingTop: 4 }}>
+          <p className="muted" style={{ margin: 0 }}>
+            PLC sessions have no register of their own. The PLC figure is an estimate from each teacher's CPD attendance.
+          </p>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+export function NTCPortal() {
+  const { db } = useStore();
+  return (
+    <>
+      <PageHead title="NTC Portal" subtitle="National Teaching Council licence record." />
+      <div className="alert alert-info">
+        This page shows sample licence details. The licence numbers and dates are examples, not your real NTC record.
+      </div>
+      <Card>
+        <CardHead title="Licences" action={<span className="muted">Check expiry each term</span>} />
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Teacher</th><th>Licence number</th><th>Issued</th><th>Expires</th><th>Status</th></tr></thead>
+            <tbody>
+              {db.teachers.map((t, i) => {
+                const expiry = `2027-${String(((i % 9) + 1) + "").padStart(2, "0")}-28`;
+                const days = Math.round((new Date(expiry).getTime() - Date.now()) / 86400000);
+                return (
+                  <tr key={t.id}>
+                    <td>{t.name}</td>
+                    <td>NTC/{String(100000 + i * 137)}</td>
+                    <td>2024</td>
+                    <td>{new Date(expiry).toLocaleDateString("en-GB", { month: "short", year: "numeric" })}</td>
+                    <td><Badge tone={days > 120 ? "green" : days > 0 ? "amber" : "red"}>{days > 0 ? `${plural(days, "day")} left` : "Expired"}</Badge></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- Aptitude test ---------------- */
+
+const QUIZ = [
+  { q: "A pupil scores 65 in a test of 100. Which grade is this on the BECE scale?", options: ["Grade 1", "Grade 3", "Grade 4", "Grade 6"], answer: 2 },
+  { q: "The school based assessment is what share of the final mark?", options: ["30%", "40%", "50%", "60%"], answer: 2 },
+  { q: "Which action best supports a pupil who reads slowly?", options: ["Give more homework", "Paired reading", "Move them to another class", "Ignore it"], answer: 1 },
+  { q: "A child misses two days in a row. What should the class teacher do first?", options: ["Wait a week", "Call the guardian", "Remove the name", "Give a test"], answer: 1 },
+  { q: "What does a pass rate of 80% mean?", options: ["80 pupils passed", "80% of pupils scored 50 or more", "The average is 80", "80% attended"], answer: 1 },
+  { q: "Which record shows how a teacher taught during a term?", options: ["Scheme of work", "Register", "Fee book", "Time book"], answer: 0 },
+  { q: "A class averages 45. What is the best first step?", options: ["Change the timetable", "Look at the weak subjects", "Raise the fee", "Buy new desks"], answer: 1 },
+  { q: "What is the main use of a broadsheet?", options: ["To show all subject marks and positions", "To record fees", "To pay staff", "To store photos"], answer: 0 },
+];
+
+export function Aptitude() {
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const score = QUIZ.reduce((sum, q, i) => sum + (answers[i] === q.answer ? 1 : 0), 0);
+  const percent = Math.round((score / QUIZ.length) * 100);
+
+  return (
+    <>
+      <PageHead title="Teachers Aptitude Test Preparation" subtitle="Eight practice questions on school records and practice." />
+      <div className="grid-2 grid">
+        <Card>
+          <CardHead title="Practice paper" action={submitted ? <Badge tone={percent >= 70 ? "green" : percent >= 50 ? "amber" : "red"}>{score}/{QUIZ.length}</Badge> : undefined} />
+          <div className="card-body">
+            {QUIZ.map((q, i) => (
+              <div key={q.q} style={{ marginBottom: 16 }}>
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>{i + 1}. {q.q}</div>
+                <div style={{ display: "grid", gap: 4 }}>
+                  {q.options.map((o, k) => (
+                    <label key={o} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, color: submitted && k === q.answer ? "var(--green)" : submitted && answers[i] === k ? "var(--red)" : undefined }}>
+                      <input type="radio" style={{ width: "auto" }} checked={answers[i] === k} onChange={() => setAnswers({ ...answers, [i]: k })} name={`q${i}`} />
+                      {o}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <button className="btn btn-primary" onClick={() => setSubmitted(true)} disabled={Object.keys(answers).length < QUIZ.length}>Mark paper</button>
+            {submitted ? <button className="btn" style={{ marginLeft: 10 }} onClick={() => { setAnswers({}); setSubmitted(false); }}>Try again</button> : null}
+          </div>
+        </Card>
+        <Card>
+          <CardHead title="Result" />
+          <div className="card-body">
+            {submitted ? (
+              <>
+                <div className="stat-value">{percent}%</div>
+                <p className="muted">You got {score} of {QUIZ.length} right.</p>
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  {percent >= 70 ? "Good. Keep reading the scheme of work and the assessment guide." : "Read the sections you missed and try again. The correct answers are marked in green."}
+                </p>
+              </>
+            ) : <p className="muted">Answer every question and press "Mark paper".</p>}
+          </div>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/* ---------------- Scheme of work ---------------- */
+
+const STRANDS: Record<string, string[]> = {
+  eng: ["Reading", "Writing", "Speaking", "Listening"],
+  mat: ["Number", "Measurement", "Geometry", "Data"],
+  sci: ["Diversity", "Cycles", "Systems", "Energy"],
+  soc: ["Our community", "Ghana and beyond", "Citizenship", "Work"],
+  ict: ["Basic skills", "Word processing", "Internet safety", "Spreadsheets"],
+  rme: ["Values", "Family", "Community", "Religious practices"],
+};
+
+export function SchemeLibrary() {
+  const { db } = useStore();
+  const [subjectId, setSubjectId] = useState(db.subjects[0]?.id ?? "");
+  const [term, setTerm] = useState(db.school.term);
+  const weeks = useMemo(() => {
+    const subject = db.subjects.find((s) => s.id === subjectId);
+    const list = STRANDS[subjectId] ?? ["Unit"];
+    return Array.from({ length: 12 }, (_, i) => ({
+      week: i + 1,
+      strand: list[i % list.length],
+      indicator: `${subject?.name ?? "Subject"}: indicator ${(i + 1) * 2} for term ${term}`,
+      activity: ["Class discussion", "Group work", "Practical task", "Reading and questions", "Short exercise"][i % 5],
+    }));
+  }, [db.subjects, subjectId, term]);
+
+  return (
+    <>
+      <PageHead title="Scheme of Work Library" subtitle="A starting plan for the term. Change it to fit the curriculum." />
+      <Card>
+        <div className="card-body">
+          <div className="filter-row">
+            <div className="field"><label>Subject</label><select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+            <div className="field"><label>Term</label><select value={term} onChange={(e) => setTerm(Number(e.target.value))}>{[1, 2, 3].map((t) => <option key={t} value={t}>Term {t}</option>)}</select></div>
+            <div style={{ marginLeft: "auto", paddingBottom: 4 }} className="actions no-print">
+              <button className="btn" onClick={() => void savePagePdf("scheme-sheet", `Scheme-of-work-${safeName(db.subjects.find((s) => s.id === subjectId)?.name ?? subjectId)}-term-${term}.pdf`)}>PDF</button>
+              <button className="btn" onClick={printPage}>Print scheme</button>
+            </div>
+          </div>
+          <div id="scheme-sheet">
+          <table>
+            <thead><tr><th>Week</th><th>Strand</th><th>Indicator</th><th>Activity</th></tr></thead>
+            <tbody>
+              {weeks.map((w) => (
+                <tr key={w.week}><td>{w.week}</td><td>{w.strand}</td><td>{w.indicator}</td><td>{w.activity}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <DeveloperFooter embedded />
+          </div>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- Ghana CT explorer ---------------- */
+
+export function CTExplorer() {
+  const [query, setQuery] = useState("");
+  const rows = REGIONS.filter((r) => r.name.toLowerCase().includes(query.toLowerCase()));
+  const totalDistricts = REGIONS.reduce((sum, r) => sum + r.districts, 0);
+  const totalSchools = REGIONS.reduce((sum, r) => sum + r.schools, 0);
+
+  return (
+    <>
+      <PageHead title="Ghana CT Explorer" subtitle="Regions, districts and public basic schools. Sample figures for training." />
+      <div className="grid-stats grid" style={{ marginBottom: 16 }}>
+        <Stat label="Regions" value={REGIONS.length} />
+        <Stat label="Districts" value={totalDistricts} />
+        <Stat label="Schools" value={totalSchools.toLocaleString()} />
+        <Stat label="Average schools per district" value={Math.round(totalSchools / totalDistricts)} />
+      </div>
+      <Card>
+        <div className="card-body" style={{ paddingBottom: 4 }}>
+          <div className="filter-row">
+            <div className="field search"><label>Search region</label><SearchIcon /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Region name" /></div>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Region</th><th className="num">Districts</th><th className="num">Schools</th><th className="num">Schools per district</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.name}><td>{r.name}</td><td className="num">{r.districts}</td><td className="num">{r.schools.toLocaleString()}</td><td className="num">{Math.round(r.schools / r.districts)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
