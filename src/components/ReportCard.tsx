@@ -3,6 +3,7 @@ import { WASSCE_BANDS, grade, gesBand, wasceGrade } from "../lib/types";
 import { useStore } from "../lib/StoreContext";
 import type { DB, Student, Subject } from "../lib/types";
 import DeveloperFooter from "./DeveloperFooter";
+import Watermark from "./Watermark";
 import {
   assessmentFor,
   autoHeadteacherRemark,
@@ -236,13 +237,7 @@ export default function ReportCard({
 
   return (
     <div className="report sheet" id={id || undefined}>
-      <div
-        className="sheet-watermark"
-        style={school.logo ? { backgroundImage: `url(${school.logo})` } : undefined}
-        aria-hidden="true"
-      >
-        {school.logo ? null : <span>{school.name}</span>}
-      </div>
+      <Watermark source={school} className="sheet-watermark" />
 
       <div className="sheet-inner" ref={innerRef}>
         <div className="sheet-top">

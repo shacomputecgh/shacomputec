@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { draftAdmissionText } from "../lib/workAI";
 import type { DB, User } from "../lib/types";
+import { resolveWatermark } from "../lib/watermark";
 import { Badge, Card, CardHead, PageHead } from "../components/ui";
 import { AdmissionFormSheets, AdmissionRegisterSheets, SheetModal } from "../components/AdmissionSheets";
 import { clearPublishKey, getPublishKey, setPublishKey, slugify, publishWebsite, buildPublicSite, loadPublishedWebsite } from "../lib/website";
@@ -132,10 +133,11 @@ function LevelSettingsEditor({
         <div>
           <h3>{ADMISSION_LEVEL_NAMES[level]} admissions</h3>
           <p className="muted">{level === "shs" ? "SHS 1 placement and SHS 2 and SHS 3 transfer applications." : "Nursery, KG 1, KG 2 and Basic 1 to Basic 9."}</p>
+          <p className="muted" style={{ margin: "4px 0 0" }}>To lock or open online admissions at once, use the Admission portal bar at the top of this page. Then press Save settings to keep the other changes.</p>
         </div>
         <label className="adm-switch">
           <input type="checkbox" checked={config.open} onChange={(e) => set("open", e.target.checked)} />
-          <span>{config.open ? "Open for applications" : "Locked"}</span>
+          <span>{config.open ? "Open for online applications" : "Locked (closed)"}</span>
         </label>
       </div>
       {aiMsg ? <div className="alert alert-info" style={{ marginBottom: 10 }}>{aiMsg}</div> : null}
@@ -692,6 +694,7 @@ export function AdmissionAdmin() {
     return {
       ...source,
       school: admissionSchoolInfo(db),
+      watermark: resolveWatermark(db.school),
       basic: cleanedBasic,
       shs: cleanedShs,
       maxFileMb: Math.min(8, Math.max(1, Number(source.maxFileMb) || 4)),
@@ -719,7 +722,7 @@ export function AdmissionAdmin() {
     if (!open) {
       setMsg({
         ok: true,
-        text: `${ADMISSION_LEVEL_NAMES[level]} admissions are locked. New applications are stopped. Existing applications are not changed.`,
+        text: `${ADMISSION_LEVEL_NAMES[level]} admissions are locked (closed). New online applications are stopped at once. Existing applications are not changed.`,
       });
       return;
     }
@@ -881,7 +884,8 @@ export function AdmissionAdmin() {
               <>
                 <p>
                   The school website is published, but this browser does not have its publish key. The key protects your admission records. Paste the
-                  key from the browser where you published the website.
+                  key from the browser where you published the website. If you published it before from another web address, open that browser or
+                  copy the key there under School Website → “Update this website from another browser”.
                 </p>
                 {keyBox}
                 <p className="muted" style={{ margin: 0 }}>
@@ -976,7 +980,7 @@ export function AdmissionAdmin() {
           <div className="adm-open-title">
             <strong>Admission portal</strong>
             <span>
-              Open the portal for new applications, or lock it to stop new applications. Each button saves on the server at once.
+              Open the portal for new online applications, or lock (close) it to stop new applications at once. Each button saves on the school server right away.
               {settings.updatedAt ? ` Last saved: ${formatAdmissionDateTime(settings.updatedAt)}.` : ""}
               {settingsDirty && settingsSaved ? " Unsaved changes in Settings are saved too." : ""}
             </span>
@@ -997,7 +1001,7 @@ export function AdmissionAdmin() {
                     disabled={openBusy !== "" || saving}
                     onClick={() => void setLevelOpen(level, !isOpen)}
                   >
-                    {openBusy === level ? "Saving…" : isOpen ? "Lock admissions" : "Open admissions"}
+                    {openBusy === level ? "Saving…" : isOpen ? "Lock (close) admissions" : "Open admissions online"}
                   </button>
                   {deadlinePassed ? <em>Remove or change the deadline in Settings to open again.</em> : null}
                 </div>
@@ -1503,7 +1507,7 @@ export function AdmissionAdmin() {
           fileName={`admission-form-${detail.reference}.pdf`}
           onClose={() => setFormOpen(false)}
         >
-          <AdmissionFormSheets settings={settings} level={detail.level} data={{ ...detail.data, fullName: detail.name, className: detail.className, academicYear: detail.academicYear }} reference={detail.reference} />
+          <AdmissionFormSheets settings={settings} level={detail.level} data={{ ...detail.data, fullName: detail.name, className: detail.className, academicYear: detail.academicYear }} reference={detail.reference} watermark={resolveWatermark(db.school)} />
         </SheetModal>
       ) : null}
 
@@ -1513,7 +1517,7 @@ export function AdmissionAdmin() {
           fileName={`admissions-register-${slug}-${exportStamp()}.pdf`}
           onClose={() => setRegisterOpen(false)}
         >
-          <AdmissionRegisterSheets settings={settings} rows={registerRows} filterNote={filterNote()} />
+          <AdmissionRegisterSheets settings={settings} rows={registerRows} filterNote={filterNote()} watermark={resolveWatermark(db.school)} />
         </SheetModal>
       ) : null}
 
@@ -1523,7 +1527,7 @@ export function AdmissionAdmin() {
           fileName={`official-admission-form-${templatePreview}.pdf`}
           onClose={() => setTemplatePreview(null)}
         >
-          <AdmissionFormSheets settings={settings} level={templatePreview} blank />
+          <AdmissionFormSheets settings={settings} level={templatePreview} blank watermark={resolveWatermark(db.school)} />
         </SheetModal>
       ) : null}
 

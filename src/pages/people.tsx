@@ -1050,7 +1050,7 @@ export function PersonalRecord() {
               <button className="btn" onClick={downloadPDF} disabled={busy}>{busy ? "Making PDF…" : "Download PDF"}</button>
               <button className="btn btn-primary" onClick={printPage}>Print record</button>
             </div>
-            <RecordSheet record={saved} schoolName={db.school.name} schoolAddress={db.school.address} />
+            <RecordSheet record={saved} schoolName={db.school.name} schoolAddress={db.school.address} school={db.school} />
           </>
         ) : (
           <Card><div className="card-body"><p style={{ margin: 0 }}>Save the form first. Then the print sheet will show it.</p></div></Card>

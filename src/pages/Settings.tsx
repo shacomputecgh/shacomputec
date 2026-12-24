@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { GRADE_NAMES, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass } from "../lib/store";
 import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
-import type { ClassLevel, School } from "../lib/types";
+import type { ClassLevel, PrintWatermark, School } from "../lib/types";
+import { WATERMARK_MAX_OPACITY, WATERMARK_MIN_OPACITY, resolveWatermark } from "../lib/watermark";
 import { activateLicense, readStoredLicense } from "../lib/license";
 import { useLicenseState } from "../lib/useLicense";
 import { loadSchoolIntegrations, saveSchoolIntegrations } from "../lib/integrations";
@@ -103,7 +104,26 @@ export default function Settings() {
     });
   }
   const [school, setSchool] = useState<School>(db.school);
+  const wm = resolveWatermark(school);
   const [saved, setSaved] = useState(false);
+
+  function setWatermark(patch: Partial<PrintWatermark>) {
+    setSchool((current) => {
+      const base = resolveWatermark(current);
+      return {
+        ...current,
+        watermark: {
+          enabled: base.enabled,
+          kind: base.kind,
+          text: current.watermark?.text ?? base.text,
+          opacity: base.opacity,
+          ...patch,
+        },
+      };
+    });
+    setSaved(false);
+    setError("");
+  }
   const [confirmReset, setConfirmReset] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const defaultLevel: ClassLevel = isShs ? "SHS" : "Primary";
@@ -305,7 +325,7 @@ export default function Settings() {
                 <input value={school.nextTermDate ?? ""} onChange={(e) => setSchool({ ...school, nextTermDate: e.target.value })} placeholder="08 Jan 2027" />
               </Field>
             </div>
-            <Field label="School logo" hint="The logo shows on the report sheet and as a light watermark behind it. It is shrunk before saving.">
+            <Field label="School logo" hint="The logo shows on the report sheet and can be used as the print watermark. It is shrunk before saving.">
               <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                 {school.logo ? (
                   <img src={school.logo} alt="School logo" style={{ width: 54, height: 54, objectFit: "contain", border: "1px solid var(--line)", borderRadius: 10, background: "#fff" }} />
@@ -329,6 +349,52 @@ export default function Settings() {
                 {school.logo ? (
                   <button className="btn btn-sm" onClick={() => setSchool({ ...school, logo: "" })}>Remove logo</button>
                 ) : null}
+              </div>
+            </Field>
+            <Field label="Print watermark" hint="Shows in light ink on the report sheet, admission forms and letters, staff record and every printed page or PDF.">
+              <div className="wm-editor">
+                <label className="wm-check">
+                  <input type="checkbox" checked={wm.enabled} onChange={(e) => setWatermark({ enabled: e.target.checked })} />
+                  <span>Show the watermark on printed pages</span>
+                </label>
+                <div className="form-row">
+                  <label className="wm-line">
+                    <span>Watermark picture</span>
+                    <select value={wm.kind} onChange={(e) => setWatermark({ kind: e.target.value as "logo" | "text" })}>
+                      <option value="logo" disabled={!school.logo}>
+                        {school.logo ? "School logo" : "School logo (add a logo first)"}
+                      </option>
+                      <option value="text">Words</option>
+                    </select>
+                  </label>
+                  <label className="wm-line">
+                    <span>Ink strength: {wm.opacity}%</span>
+                    <input
+                      type="range"
+                      min={WATERMARK_MIN_OPACITY}
+                      max={WATERMARK_MAX_OPACITY}
+                      step={1}
+                      value={wm.opacity}
+                      onChange={(e) => setWatermark({ opacity: Number(e.target.value) })}
+                    />
+                  </label>
+                </div>
+                {wm.kind === "text" ? (
+                  <label className="wm-line">
+                    <span>Watermark words</span>
+                    <input
+                      value={school.watermark?.text ?? ""}
+                      placeholder={school.name}
+                      onChange={(e) => setWatermark({ text: e.target.value })}
+                    />
+                  </label>
+                ) : null}
+                <div className="wm-preview" aria-hidden="true">
+                  <div className="wm-preview-ink" style={{ opacity: wm.enabled ? wm.opacity / 100 : 0 }}>
+                    {wm.kind === "logo" && wm.logo ? <img src={wm.logo} alt="" /> : <span>{wm.text}</span>}
+                  </div>
+                  <small>{wm.enabled ? "Preview on paper" : "Watermark is off"}</small>
+                </div>
               </div>
             </Field>
             <div className="form-row">

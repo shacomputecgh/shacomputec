@@ -5,6 +5,7 @@ import { staffTitle } from "../lib/store";
 import { findTeacherForUser } from "../lib/staffAttendance";
 import { printPage, savePagePdf } from "../lib/pdf";
 import DeveloperFooter from "./DeveloperFooter";
+import { PageWatermark } from "./Watermark";
 import { useLicenseState } from "../lib/useLicense";
 import { GHANAIAN_LANGUAGES, useI18n } from "../lib/language";
 import type { Role, SchoolLevel } from "../lib/types";
@@ -133,6 +134,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     title: "Insights & Analytics",
     items: [
       { to: "/insights", label: "AI Insights", icon: P.spark },
+      { to: "/analytics", label: "School Analytics", icon: P.chart },
       { to: "/compare", label: "Student Comparison", icon: P.chart },
       { to: "/yoy", label: "Year-over-Year", icon: P.chart },
       { to: "/terms", label: "Term Comparison", icon: P.chart },
@@ -275,7 +277,7 @@ const TITLES: Record<string, string> = {
   "/ct-explorer": "Ghana CT Explorer",
   "/fees": "School fees",
   "/teachers": "Teachers",
-  "/analytics": "Analytics",
+  "/analytics": "School Analytics",
   "/quick-pay": "Quick Payment",
   "/profile": "My Profile & Security",
   "/accessibility": "Accessibility",
@@ -501,6 +503,7 @@ export default function Layout() {
           <ScopedStore>
             <Outlet />
           </ScopedStore>
+          <PageWatermark source={db.school} />
           <DeveloperFooter />
         </main>
       </div>

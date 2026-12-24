@@ -1,6 +1,7 @@
 import { apiUrl } from "./purchase";
-import type { DB } from "./types";
+import type { DB, PrintWatermark } from "./types";
 import { defaultWebsiteSettings, slugify } from "./website";
+import { cleanWatermark } from "./watermark";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                              */
@@ -58,6 +59,8 @@ export interface AdmissionTemplateMeta {
 
 export interface AdmissionSettings {
   school: { name: string; motto: string; address: string; phone: string; email: string; logo?: string };
+  /** The watermark the admin set for printed admission sheets. */
+  watermark?: PrintWatermark;
   basic: AdmissionLevelSettings;
   shs: AdmissionLevelSettings;
   maxFileMb: number;
@@ -431,6 +434,7 @@ export function normalizeAdmissionSettings(raw: unknown): AdmissionSettings | nu
       email: String(school.email ?? ""),
       logo: typeof school.logo === "string" ? school.logo : undefined,
     },
+    watermark: cleanWatermark(r.watermark),
     basic: merge(r.basic, base),
     shs: merge(r.shs, baseShs),
     maxFileMb: Math.min(8, Math.max(1, Number(r.maxFileMb) || 4)),

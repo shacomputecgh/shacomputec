@@ -1,3 +1,5 @@
+import { storedWatermark } from "./watermark";
+
 // 1 mm is about 3.78 CSS pixels. A4 width less the 8 mm margin on each side.
 const MM = 3.7795;
 const PORTRAIT = (210 - 16) * MM;
@@ -154,6 +156,66 @@ export function printSheetsIn(parentId: string, selector: string): void {
   window.print();
 }
 
+/** Load an image from a data URL or web link. */
+function loadStampImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+type Stamp = (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
+
+/**
+ * Draw the admin watermark in the middle of one PDF page picture.
+ * Returns null when the watermark is off or the page already has its own.
+ */
+async function makeWatermarkStamp(pageWidth: number): Promise<Stamp | null> {
+  const wm = storedWatermark();
+  if (!wm.enabled) return null;
+  const alpha = wm.opacity / 100;
+  if (wm.kind === "logo" && wm.logo) {
+    const img = await loadStampImage(wm.logo);
+    if (img && img.naturalWidth > 0) {
+      const baseW = pageWidth * 0.52;
+      const baseH = (img.naturalHeight / img.naturalWidth) * baseW;
+      return (ctx, width, height) => {
+        const fit = Math.min(1, (height * 0.7) / baseH);
+        const dw = baseW * fit;
+        const dh = baseH * fit;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
+        ctx.restore();
+      };
+    }
+  }
+  const text = wm.text;
+  if (!text) return null;
+  return (ctx, width, height) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate((-26 * Math.PI) / 180);
+    const maxWidth = width * 0.86;
+    let size = Math.round(width * 0.09);
+    const font = (px: number) => `800 ${px}px Arial, "Helvetica Neue", Helvetica, sans-serif`;
+    ctx.font = font(size);
+    const measured = ctx.measureText(text).width;
+    if (measured > maxWidth) {
+      size = Math.max(18, Math.floor((size * maxWidth) / measured));
+      ctx.font = font(size);
+    }
+    ctx.fillStyle = "#1a2a44";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  };
+}
+
 /**
  * Save a wide table so no column is cut off. The table is scaled to the page
  * width. A long table runs on to more pages, and a cut falls between two rows.
@@ -184,6 +246,8 @@ export async function saveFitPdf(
       width: fullWidth,
       windowWidth: Math.max(fullWidth, window.innerWidth),
     });
+    // A sheet that carries its own watermark (report card, staff record) is not stamped twice.
+    const stamp = el.querySelector(".print-watermark") ? null : await makeWatermarkStamp(canvas.width);
 
     const wide = orientation === "landscape";
     const pageWidth = wide ? 297 : 210;
@@ -259,6 +323,7 @@ export async function saveFitPdf(
         ctx.drawImage(canvas, repeat.x, repeat.headTop, repeat.w, repeat.headHeight, repeat.x, 0, repeat.w, repeat.headHeight);
       }
       ctx.drawImage(canvas, 0, top, canvas.width, sliceHeight, 0, repeatH, canvas.width, sliceHeight);
+      stamp?.(ctx, part.width, part.height);
       if (!first) pdf.addPage();
       const left = (pageWidth - maxWidth) / 2;
       pdf.addImage(part.toDataURL("image/jpeg", 0.98), "JPEG", left, margin, maxWidth, part.height * mmPerPx);

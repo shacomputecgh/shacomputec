@@ -5,6 +5,8 @@ import { classAverage, classNameById, displayClass, formatPercent, newId, studen
 import { WAEC_BANDS } from "../lib/types";
 import type { SchoolClass, Student, SystemRating } from "../lib/types";
 import { Badge, Bar, Card, CardHead, Empty, Field, PageHead, Stat, ClassOptions } from "../components/ui";
+import InsightsNav from "../components/InsightsNav";
+import { pupilTermAverage, subjectAverages } from "../lib/insights";
 
 const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -335,40 +337,36 @@ export function PassRate() {
   );
 }
 
-/* ---------------- Subject performance overview ---------------- */
-
 export function SubjectPerformance() {
   const { db } = useStore();
   const term = db.school.term;
   const [classId, setClassId] = useState("All");
 
-  const studentIds = classId === "All"
+  const pupilIds = classId === "All"
     ? db.students.filter((s) => s.active).map((s) => s.id)
     : studentsInClass(db, classId).map((s) => s.id);
 
-  const rows = db.subjects
-    .map((s) => {
-      const marks = db.scores.filter((x) => x.subjectId === s.id && x.term === term && studentIds.includes(x.studentId));
-      const average = marks.length ? marks.reduce((sum, m) => sum + m.score, 0) / marks.length : 0;
-      const passed = marks.filter((m) => m.score >= 50).length;
-      return { s, average, passRate: marks.length ? (passed / marks.length) * 100 : 0, entries: marks.length };
-    })
-    .sort((a, b) => b.average - a.average);
+  const rows = subjectAverages(db, term, pupilIds).sort((a, b) => b.average - a.average);
 
   // Only subjects with marks can be the best or the one that needs attention.
   const graded = rows.filter((r) => r.entries > 0);
   const best = graded[0];
   const worst = graded[graded.length - 1];
   const max = Math.max(...rows.map((r) => r.average), 1);
+  const missing = pupilIds
+    .map((id) => db.students.find((s) => s.id === id))
+    .filter((s): s is Student => Boolean(s))
+    .filter((s) => pupilTermAverage(db, s.id, term) <= 0);
 
   return (
     <>
-      <PageHead title="Subject Performance Overview" subtitle="Average score per subject. It shows where pupils do well and where they need help." />
+      <InsightsNav />
+      <PageHead title="Subject Performance Overview" subtitle="Average score per subject, from the same totals as the report sheet. It shows where pupils do well and where they need help." />
       <div className="grid-stats grid" style={{ marginBottom: 16 }}>
-        <Stat label="Best subject" value={best?.s.name ?? "—"} foot={<span>{best ? best.average.toFixed(1) : ""}</span>} />
-        <Stat label="Lowest subject" value={worst?.s.name ?? "—"} foot={<span>{worst ? worst.average.toFixed(1) : ""}</span>} />
+        <Stat label="Best subject" value={best?.subject.name ?? "—"} foot={<span>{best ? best.average.toFixed(1) : ""}</span>} />
+        <Stat label="Lowest subject" value={worst?.subject.name ?? "—"} foot={<span>{worst ? worst.average.toFixed(1) : ""}</span>} />
         <Stat label="Marks recorded" value={rows.reduce((sum, r) => sum + r.entries, 0)} />
-        <Stat label="Pupils" value={studentIds.length} />
+        <Stat label="Pupils" value={pupilIds.length} />
       </div>
 
       <Card style={{ marginBottom: 16 }}>
@@ -385,7 +383,8 @@ export function SubjectPerformance() {
           </div>
         </div>
         <div className="card-body" style={{ paddingTop: 8 }}>
-          {rows.map((r) => <Bar key={r.s.id} label={r.s.name} value={Number(r.average.toFixed(1))} max={max} gold />)}
+          {rows.length === 0 ? <p className="muted" style={{ margin: 0 }}>No subject has marks for this group in term {term} yet.</p> : null}
+          {rows.map((r) => <Bar key={r.subject.id} label={r.subject.name} value={Number(r.average.toFixed(1))} max={max} gold />)}
         </div>
       </Card>
 
@@ -396,8 +395,8 @@ export function SubjectPerformance() {
             <thead><tr><th>Subject</th><th className="num">Marks</th><th className="num">Average</th><th className="num">Pass rate</th><th>Grade band (GES)</th></tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.s.id}>
-                  <td>{r.s.name}</td>
+                <tr key={r.subject.id}>
+                  <td>{r.subject.name}</td>
                   <td className="num">{r.entries}</td>
                   <td className="num">{r.entries ? r.average.toFixed(1) : "—"}</td>
                   <td className="num">{r.entries ? formatPercent(r.passRate) : "—"}</td>
@@ -410,6 +409,7 @@ export function SubjectPerformance() {
                   </td>
                 </tr>
               ))}
+              {rows.length === 0 ? <tr><td colSpan={5}>No marks for this group in term {term}.</td></tr> : null}
             </tbody>
           </table>
         </div>
@@ -418,19 +418,14 @@ export function SubjectPerformance() {
       <Card style={{ marginTop: 16 }}>
         <CardHead title="Pupils with no mark" action={<Link className="link" to="/sba">Enter SBA scores</Link>} />
         <div className="card-body">
-          {(() => {
-            const missing = studentIds
-              .map((id) => db.students.find((s) => s.id === id))
-              .filter((s): s is Student => Boolean(s))
-              .filter((s) => !db.scores.some((x) => x.studentId === s.id && x.term === term));
-            if (missing.length === 0) return <p className="muted" style={{ margin: 0 }}>Every pupil in this group has at least one score.</p>;
-            return (
-              <>
-                <p style={{ marginTop: 0 }}><b>{missing.length}</b> pupils have no score for this term. Their class will show a lower graded count.</p>
-                <p className="muted" style={{ marginBottom: 0 }}>{missing.slice(0, 6).map((s) => s.name).join(", ")}{missing.length > 6 ? " and others" : ""}</p>
-              </>
-            );
-          })()}
+          {missing.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>Every pupil in this group has at least one mark for term {term}.</p>
+          ) : (
+            <>
+              <p style={{ marginTop: 0 }}><b>{missing.length}</b> pupils have no mark for this term. Their class will show a lower graded count.</p>
+              <p className="muted" style={{ marginBottom: 0 }}>{missing.slice(0, 6).map((s) => s.name).join(", ")}{missing.length > 6 ? " and others" : ""}</p>
+            </>
+          )}
         </div>
       </Card>
     </>

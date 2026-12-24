@@ -844,7 +844,7 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
   /* A sheet that runs to a second page keeps each box and row in one piece. */
   .report.sheet .sheet-box, .report.sheet .sheet-signs, .report.sheet .sheet-legends,
   .report.sheet .sheet-summary, .report.sheet .sheet-table tr { break-inside: avoid; }
-  .sheet-watermark { opacity: 0.07 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet-watermark { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .sheet-band, .sheet-table th, .sheet-table td, .ges-cell, .sheet-summary > div, .sheet-box, .sheet-section, .grade-cell {
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
   }
@@ -1661,3 +1661,41 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
   background: #fff; border-top: 1px solid #eef2f8;
 }
 @media print { .multi-pick-panel { display: none !important; } }
+
+/* ---------- admin print watermark ---------- */
+/* One $mark$ for every sheet and printed page. The admin sets the picture, words and ink strength. */
+.print-watermark { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.print-watermark img { width: 58%; height: 58%; object-fit: contain; }
+.print-watermark span { font-weight: 800; color: #1a2a44; text-align: center; line-height: 1.15; letter-spacing: 0.08em; transform: rotate(-24deg); padding: 0 6%; max-width: 100%; overflow-wrap: anywhere; }
+.sheet-watermark img { width: 58%; height: 58%; object-fit: contain; }
+.sheet-watermark span { color: var(--navy-800); }
+.record-sheet { position: relative; overflow: hidden; }
+.record-watermark span { font-size: 76px; }
+.record-watermark img { width: 55%; height: 70%; }
+.adm-watermark { z-index: 0; }
+.adm-watermark span { font-size: 92px; }
+.adm-watermark img { width: 52%; height: 52%; }
+.adm-sheet > *:not(.adm-watermark) { position: relative; z-index: 1; }
+/* Printed pages without their own sheet get the same mark on paper. It stays off the screen. */
+.page-print-watermark { display: none; }
+@media print {
+  .page-print-watermark { display: flex !important; position: fixed; inset: 0; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; z-index: 9999; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .page-print-watermark span { font-size: 26mm; font-weight: 800; letter-spacing: 1.5mm; line-height: 1.15; color: #1a2a44; text-align: center; transform: rotate(-26deg); padding: 0 14mm; max-width: 180mm; overflow-wrap: anywhere; }
+  .page-print-watermark img { width: 95mm; max-height: 130mm; object-fit: contain; }
+  body:has(.sheet-watermark) .page-print-watermark, body:has(.record-watermark) .page-print-watermark, body.adm-printing .page-print-watermark { display: none !important; }
+}
+/* Watermark editor in Admin Settings */
+.wm-editor { display: flex; flex-direction: column; gap: 10px; }
+.wm-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.wm-check input { width: 17px; height: 17px; max-width: 17px; }
+.wm-line { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-soft); flex: 1; min-width: 140px; }
+.wm-preview { position: relative; height: 92px; border: 1px dashed var(--line-strong); border-radius: 8px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.wm-preview-ink { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.wm-preview-ink img { max-width: 46%; max-height: 78%; object-fit: contain; }
+.wm-preview-ink span { font-size: 26px; font-weight: 800; letter-spacing: 0.08em; color: #1a2a44; transform: rotate(-20deg); text-align: center; max-width: 90%; overflow-wrap: anywhere; }
+.wm-preview small { position: absolute; right: 8px; bottom: 6px; font-size: 10.5px; color: var(--ink-soft); background: rgba(255,255,255,0.85); padding: 1px 5px; border-radius: 4px; }
+/* Insights & Analytics shared tabs */
+.insights-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.insights-nav a { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); background: #fff; text-decoration: none; }
+.insights-nav a:hover { border-color: var(--navy-700); color: var(--navy-800); }
+.insights-nav a.is-active { background: var(--navy-800); border-color: var(--navy-800); color: #fff; }

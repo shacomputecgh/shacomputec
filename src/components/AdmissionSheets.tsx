@@ -2,8 +2,15 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { saveSheetsIn, printSheetsIn } from "../lib/pdf";
 import DeveloperFooter from "./DeveloperFooter";
+import Watermark from "./Watermark";
 import { formatAdmissionDate, levelConfig } from "../lib/admissions";
 import type { AdmissionApplication, AdmissionLevel, AdmissionSettings, ApplicantData } from "../lib/admissions";
+import type { PrintWatermark } from "../lib/types";
+
+/** The watermark source for an admission sheet: local admin setting first, then the saved one. */
+function watermarkSource(settings: AdmissionSettings, watermark?: PrintWatermark) {
+  return { name: settings.school.name, logo: settings.school.logo, watermark: watermark ?? settings.watermark };
+}
 
 const SHEET_STAGE_ID = "adm-pdf-stage";
 const SHEET_SELECTOR = ".adm-sheet";
@@ -160,12 +167,14 @@ export function AdmissionFormSheets({
   data,
   reference,
   blank = false,
+  watermark,
 }: {
   settings: AdmissionSettings;
   level: AdmissionLevel;
   data?: Partial<ApplicantData>;
   reference?: string;
   blank?: boolean;
+  watermark?: PrintWatermark;
 }) {
   const config = levelConfig(settings, level);
   const raw = (data ?? {}) as Record<string, unknown>;
@@ -194,6 +203,7 @@ export function AdmissionFormSheets({
     <>
       {/* ---------------- Page 1 ---------------- */}
       <article className={sheetClass}>
+        <Watermark source={watermarkSource(settings, watermark)} className="adm-watermark" />
         <SheetHead settings={settings} level={level} />
         <div className="af-title">
           <h1>ADMISSION APPLICATION FORM</h1>
@@ -237,6 +247,7 @@ export function AdmissionFormSheets({
 
       {/* ---------------- Page 2 ---------------- */}
       <article className={sheetClass}>
+        <Watermark source={watermarkSource(settings, watermark)} className="adm-watermark" />
         <SheetHead settings={settings} level={level} />
         <div className="af-cont">
           <strong>ADMISSION APPLICATION FORM</strong>
@@ -347,11 +358,13 @@ export function AdmissionRegisterSheets({
   rows,
   title,
   filterNote,
+  watermark,
 }: {
   settings: AdmissionSettings;
   rows: AdmissionApplication[];
   title?: string;
   filterNote?: string;
+  watermark?: PrintWatermark;
 }) {
   const school = settings.school;
   const schoolName = school.name || "School";
@@ -366,6 +379,7 @@ export function AdmissionRegisterSheets({
     <>
       {pages.map((pageRows, pageIndex) => (
         <article className="adm-sheet af-sheet af-reg" key={pageIndex}>
+          <Watermark source={watermarkSource(settings, watermark)} className="adm-watermark" />
           <div className="af-reg-head">
             <div className="af-crest">{school.logo ? <img src={school.logo} alt="" /> : <span>{schoolName.slice(0, 1).toUpperCase()}</span>}</div>
             <div>
@@ -448,7 +462,15 @@ export function AdmissionRegisterSheets({
 /* Admission letter (after approval)                                  */
 /* ------------------------------------------------------------------ */
 
-export function AdmissionLetterSheet({ settings, application }: { settings: AdmissionSettings; application: AdmissionApplication }) {
+export function AdmissionLetterSheet({
+  settings,
+  application,
+  watermark,
+}: {
+  settings: AdmissionSettings;
+  application: AdmissionApplication;
+  watermark?: PrintWatermark;
+}) {
   const school = settings.school;
   const config = levelConfig(settings, application.level);
   const data = application.data || {};
@@ -461,6 +483,7 @@ export function AdmissionLetterSheet({ settings, application }: { settings: Admi
   const dateText = formatAdmissionDate(application.updatedAt || application.createdAt);
   return (
     <article className="adm-sheet af-sheet">
+      <Watermark source={watermarkSource(settings, watermark)} className="adm-watermark" />
       <SheetHead settings={settings} level={application.level} />
       <div className="af-title">
         <h1>LETTER OF ADMISSION</h1>

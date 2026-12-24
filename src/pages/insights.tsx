@@ -5,71 +5,114 @@ import {
   appraisalTotal,
   attendanceRate,
   balanceFor,
-  classAverage,
   defaultClassId,
   displayClass,
   formatPercent,
-  predictTermAverage,
   sortClasses,
   studentsInClass,
-  studentTotal,
   teacherClasses,
-  termAverages,
 } from "../lib/store";
+import {
+  classTermAverage,
+  pupilMarks,
+  pupilTermAverage,
+  pupilTermSeries,
+  schoolTermSummary,
+  signed,
+  subjectAverages,
+} from "../lib/insights";
+import type { Subject } from "../lib/types";
 import { Badge, Bar, Card, CardHead, Empty, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
+import InsightsNav from "../components/InsightsNav";
 
 /* ---------------- AI insights ---------------- */
 
 export function AIInsights() {
   const { db } = useStore();
   const term = db.school.term;
-  const ids = db.students.filter((s) => s.active);
-  const scores = db.scores.filter((s) => s.term === term);
+  const pupils = db.students.filter((s) => s.active);
+  const pupilIds = pupils.map((s) => s.id);
+  const summary = schoolTermSummary(db, term);
+  const attendance = attendanceRate(db, pupilIds);
 
   const classRows = db.classes
-    .map((c) => ({ c, avg: classAverage(db, c.id, term) }))
+    .map((c) => ({ c, avg: classTermAverage(db, c.id, term), count: studentsInClass(db, c.id).length }))
     .filter((row) => row.avg > 0)
     .sort((a, b) => a.avg - b.avg);
-  const subjectRows = db.subjects
-    .map((s) => {
-      const rows = scores.filter((x) => x.subjectId === s.id);
-      return { s, avg: rows.length ? rows.reduce((sum, r) => sum + r.score, 0) / rows.length : 0, count: rows.length };
-    })
-    .filter((row) => row.count > 0)
-    .sort((a, b) => a.avg - b.avg);
+  const subjectRows = subjectAverages(db, term, pupilIds).sort((a, b) => a.average - b.average);
 
-  const lowAttendance = ids.filter(
-    (s) => db.attendance.some((a) => a.studentId === s.id) && attendanceRate(db, [s.id]) < 80
-  );
+  const lowAttendance = pupils
+    .filter((s) => db.attendance.some((a) => a.studentId === s.id) && attendanceRate(db, [s.id]) < 80)
+    .sort((a, b) => attendanceRate(db, [a.id]) - attendanceRate(db, [b.id]));
+
   // Compare the last two terms that have marks, so a term with no marks is not read as a drop.
-  const declining = ids
+  const declining = pupils
     .map((s) => {
-      const t = termAverages(db, s.id).filter((x) => x.average > 0);
+      const t = pupilTermSeries(db, s.id);
       const drop = t.length >= 2 ? t[t.length - 2].average - t[t.length - 1].average : 0;
       return { s, drop };
     })
     .filter((x) => x.drop > 8)
     .sort((a, b) => b.drop - a.drop)
     .slice(0, 5);
-  const owing = ids.filter((s) => balanceFor(db, s, term) > 0);
+  const rising = pupils
+    .map((s) => {
+      const t = pupilTermSeries(db, s.id);
+      const gain = t.length >= 2 ? t[t.length - 1].average - t[t.length - 2].average : 0;
+      return { s, gain };
+    })
+    .filter((x) => x.gain > 8)
+    .sort((a, b) => b.gain - a.gain)
+    .slice(0, 5);
+  const top = pupils
+    .map((s) => ({ s, average: pupilTermAverage(db, s.id, term) }))
+    .filter((x) => x.average > 0)
+    .sort((a, b) => b.average - a.average)
+    .slice(0, 5);
+  const owing = pupils
+    .map((s) => ({ s, owed: balanceFor(db, s, term) }))
+    .filter((x) => x.owed > 0)
+    .sort((a, b) => b.owed - a.owed);
   const weakestTeacher = [...db.appraisals].sort((a, b) => appraisalTotal(a) - appraisalTotal(b))[0];
+  const classOf = (studentId: string) => {
+    const s = db.students.find((x) => x.id === studentId);
+    const c = db.classes.find((x) => x.id === s?.classId);
+    return c ? displayClass(db, c) : "—";
+  };
 
   return (
     <>
-      <PageHead title="AI Insights" subtitle="The system looks for patterns in your own records. These are rules, not a paid AI service." />
+      <InsightsNav />
+      <PageHead
+        title="AI Insights"
+        subtitle="The system reads the marks and records on this computer and points to what needs attention. These are rules, not a paid AI service."
+      />
+
+      <div className="grid grid-stats" style={{ marginBottom: 16 }}>
+        <Stat label="School average" value={summary.marks ? summary.average.toFixed(1) : "—"} foot={<span>Term {term} · all subjects</span>} />
+        <Stat label="Pass rate" value={summary.marks ? `${summary.passRate.toFixed(0)}%` : "—"} foot={<span>Marks of 50 and above</span>} />
+        <Stat label="Pupils with marks" value={`${summary.pupils}/${pupils.length}`} foot={<span>Active pupils</span>} />
+        <Stat label="Attendance" value={pupilIds.length ? formatPercent(attendance) : "—"} foot={<span>All active pupils</span>} />
+      </div>
+
       <div className="grid grid-2">
         <Card>
           <CardHead title="Results" />
           <div className="card-body">
             {classRows.length ? (
-              <p><b>{displayClass(db, classRows[0].c)}</b> has the lowest class average ({classRows[0].avg.toFixed(1)}). Check its subject scores and attendance.</p>
+              <p>
+                <b>{displayClass(db, classRows[0].c)}</b> has the lowest class average ({classRows[0].avg.toFixed(1)}). Check its subject scores and attendance.
+                {classRows.length > 1 ? (
+                  <> The strongest class is <b>{displayClass(db, classRows[classRows.length - 1].c)}</b> ({classRows[classRows.length - 1].avg.toFixed(1)}).</>
+                ) : null}
+              </p>
             ) : (
               <p>No class has marks for term {term} yet.</p>
             )}
             {subjectRows.length ? (
               <>
-                <p><b>{subjectRows[0].s.name}</b> is the weakest subject across the school ({subjectRows[0].avg.toFixed(1)}).</p>
-                <p style={{ marginBottom: 0 }}>The strongest subject is <b>{subjectRows[subjectRows.length - 1].s.name}</b>. Share what works in its classes.</p>
+                <p><b>{subjectRows[0].subject.name}</b> is the weakest subject across the school ({subjectRows[0].average.toFixed(1)}, {subjectRows[0].passRate.toFixed(0)}% pass).</p>
+                <p style={{ marginBottom: 0 }}>The strongest subject is <b>{subjectRows[subjectRows.length - 1].subject.name}</b> ({subjectRows[subjectRows.length - 1].average.toFixed(1)}). Share what works in its classes.</p>
               </>
             ) : (
               <p style={{ marginBottom: 0 }}>No subject has marks for term {term} yet.</p>
@@ -79,9 +122,10 @@ export function AIInsights() {
         <Card>
           <CardHead title="Watch list" />
           <div className="card-body">
-            <p><b>{lowAttendance.length}</b> pupils are below 80% attendance. Attendance below 80% usually pulls marks down.</p>
-            <p><b>{declining.length}</b> pupils dropped by more than 8 marks between their last two terms with marks.</p>
-            <p style={{ marginBottom: 0 }}><b>{owing.length}</b> pupils still owe fees. {weakestTeacher ? `The lowest appraisal is ${appraisalTotal(weakestTeacher)}%.` : ""}</p>
+            <p><b>{lowAttendance.length}</b> {plural(lowAttendance.length, "pupil")} below 80% attendance. Attendance below 80% usually pulls marks down.</p>
+            <p><b>{declining.length}</b> {plural(declining.length, "pupil")} dropped by more than 8 marks between their last two terms with marks.</p>
+            <p><b>{owing.length}</b> {plural(owing.length, "pupil")} still {owing.length === 1 ? "owes" : "owe"} fees. {weakestTeacher ? `The lowest staff appraisal is ${appraisalTotal(weakestTeacher)}%.` : ""}</p>
+            <p style={{ marginBottom: 0 }}><b>{rising.length}</b> {plural(rising.length, "pupil")} improved by more than 8 marks between their last two terms with marks.</p>
           </div>
         </Card>
       </div>
@@ -96,7 +140,7 @@ export function AIInsights() {
                 {declining.map((d) => (
                   <tr key={d.s.id}>
                     <td><Link className="link" to={`/students/${d.s.id}`}>{d.s.name}</Link></td>
-                    <td>{displayClass(db, db.classes.find((c) => c.id === d.s.classId) ?? { name: "—" })}</td>
+                    <td>{classOf(d.s.id)}</td>
                     <td className="num" style={{ color: "var(--red)" }}>-{d.drop.toFixed(1)}</td>
                   </tr>
                 ))}
@@ -114,11 +158,51 @@ export function AIInsights() {
                 {lowAttendance.slice(0, 8).map((s) => (
                   <tr key={s.id}>
                     <td><Link className="link" to={`/students/${s.id}`}>{s.name}</Link></td>
-                    <td>{displayClass(db, db.classes.find((c) => c.id === s.classId) ?? { name: "—" })}</td>
+                    <td>{classOf(s.id)}</td>
                     <td className="num">{attendanceRate(db, [s.id]).toFixed(0)}%</td>
                   </tr>
                 ))}
                 {lowAttendance.length === 0 ? <tr><td colSpan={3}>All pupils are above 80%.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+
+      <div className="grid-2 grid" style={{ marginTop: 16 }}>
+        <Card>
+          <CardHead title="Top pupils" action={<span className="muted">Term {term}</span>} />
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Pupil</th><th>Class</th><th className="num">Average</th></tr></thead>
+              <tbody>
+                {top.map((row, i) => (
+                  <tr key={row.s.id}>
+                    <td>{i + 1}</td>
+                    <td><Link className="link" to={`/students/${row.s.id}`}>{row.s.name}</Link></td>
+                    <td>{classOf(row.s.id)}</td>
+                    <td className="num">{row.average.toFixed(1)}</td>
+                  </tr>
+                ))}
+                {top.length === 0 ? <tr><td colSpan={4}>No marks for term {term} yet.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+        <Card>
+          <CardHead title="Fees still owed" action={<span className="muted">{owing.length} pupils</span>} />
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Pupil</th><th>Class</th><th className="num">Balance (GH₵)</th></tr></thead>
+              <tbody>
+                {owing.slice(0, 5).map((row) => (
+                  <tr key={row.s.id}>
+                    <td><Link className="link" to={`/students/${row.s.id}`}>{row.s.name}</Link></td>
+                    <td>{classOf(row.s.id)}</td>
+                    <td className="num">{row.owed.toFixed(2)}</td>
+                  </tr>
+                ))}
+                {owing.length === 0 ? <tr><td colSpan={3}>No pupil owes fees for term {term}.</td></tr> : null}
               </tbody>
             </table>
           </div>
@@ -142,13 +226,15 @@ export function StudentCompare() {
   const studentA = db.students.find((s) => s.id === a);
   const studentB = db.students.find((s) => s.id === b);
   // Show only the subjects that at least one of the two pupils has a mark for.
-  const subjectsCompared = db.subjects.filter((s) =>
-    db.scores.some((x) => (x.studentId === a || x.studentId === b) && x.subjectId === s.id && x.term === term)
+  const subjectsCompared = db.subjects.filter(
+    (s) => pupilMarks(db, a, term).some((r) => r.subject.id === s.id) || pupilMarks(db, b, term).some((r) => r.subject.id === s.id)
   );
+  const totalOf = (studentId: string, subjectId: string) => pupilMarks(db, studentId, term).find((r) => r.subject.id === subjectId)?.total;
 
   return (
     <>
-      <PageHead title="Student Comparison" subtitle="Put two pupils side by side." />
+      <InsightsNav />
+      <PageHead title="Student Comparison" subtitle="Put two pupils side by side, subject by subject, using the same totals as the report sheet." />
       <Card style={{ marginBottom: 16 }}>
         <div className="card-body">
           <div className="filter-row" style={{ marginBottom: 0 }}>
@@ -165,8 +251,8 @@ export function StudentCompare() {
       </Card>
 
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
-        <Stat label="Pupil A average" value={studentA ? studentTotal(db, studentA.id, term).average.toFixed(1) : "—"} />
-        <Stat label="Pupil B average" value={studentB ? studentTotal(db, studentB.id, term).average.toFixed(1) : "—"} />
+        <Stat label="Pupil A average" value={studentA ? pupilTermAverage(db, studentA.id, term).toFixed(1) : "—"} />
+        <Stat label="Pupil B average" value={studentB ? pupilTermAverage(db, studentB.id, term).toFixed(1) : "—"} />
         <Stat label="A attendance" value={studentA ? `${attendanceRate(db, [studentA.id]).toFixed(0)}%` : "—"} />
         <Stat label="B attendance" value={studentB ? `${attendanceRate(db, [studentB.id]).toFixed(0)}%` : "—"} />
       </div>
@@ -178,15 +264,15 @@ export function StudentCompare() {
             <thead><tr><th>Subject</th><th className="num">{studentA?.name ?? "A"}</th><th className="num">{studentB?.name ?? "B"}</th><th className="num">Difference</th><th>Ahead</th></tr></thead>
             <tbody>
               {subjectsCompared.map((s) => {
-                const scoreA = db.scores.find((x) => x.studentId === a && x.subjectId === s.id && x.term === term)?.score;
-                const scoreB = db.scores.find((x) => x.studentId === b && x.subjectId === s.id && x.term === term)?.score;
+                const scoreA = totalOf(a, s.id);
+                const scoreB = totalOf(b, s.id);
                 const diff = scoreA !== undefined && scoreB !== undefined ? scoreA - scoreB : undefined;
                 return (
                   <tr key={s.id}>
                     <td>{s.name}</td>
-                    <td className="num">{scoreA ?? "—"}</td>
-                    <td className="num">{scoreB ?? "—"}</td>
-                    <td className="num">{diff === undefined ? "—" : diff > 0 ? `+${diff}` : diff}</td>
+                    <td className="num">{scoreA !== undefined ? scoreA.toFixed(1) : "—"}</td>
+                    <td className="num">{scoreB !== undefined ? scoreB.toFixed(1) : "—"}</td>
+                    <td className="num">{diff === undefined ? "—" : signed(diff)}</td>
                     <td>
                       {diff === undefined ? (
                         <span className="muted">One mark missing</span>
@@ -206,59 +292,98 @@ export function StudentCompare() {
   );
 }
 
-/* ---------------- Year over year ---------------- */
+/* ---------------- Year progress (real marks only) ---------------- */
 
 export function YearOverYear() {
   const { db } = useStore();
   const term = db.school.term;
-  const rows = db.classes.map((c, i) => {
-    const current = classAverage(db, c.id, term);
-    const lastYear = Math.max(0, current - ((i * 3) % 9) - 1.5);
-    return { c, current, lastYear, change: current - lastYear };
+  const rows = db.classes.map((c) => {
+    const series = [1, 2, 3]
+      .map((t) => ({ t, avg: classTermAverage(db, c.id, t) }))
+      .filter((x) => x.avg > 0);
+    const first = series[0];
+    const last = series[series.length - 1];
+    return {
+      c,
+      terms: series.length,
+      first: first?.avg ?? 0,
+      firstTerm: first?.t ?? 0,
+      last: last?.avg ?? 0,
+      lastTerm: last?.t ?? 0,
+      change: (last?.avg ?? 0) - (first?.avg ?? 0),
+    };
   });
+  const marked = rows.filter((r) => r.terms > 0);
+  const withChange = marked.filter((r) => r.terms > 1);
+  const avgFirst = withChange.length ? withChange.reduce((sum, r) => sum + r.first, 0) / withChange.length : 0;
+  const avgLast = withChange.length ? withChange.reduce((sum, r) => sum + r.last, 0) / withChange.length : 0;
 
   return (
     <>
-      <PageHead title="Year-over-Year" subtitle="This year against the same term last year. Last-year figures are sample figures." />
-      <Card>
-        <CardHead title="Class comparison" />
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Class</th><th className="num">Last year</th><th className="num">This year</th><th className="num">Change</th><th>Direction</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.c.id}>
-                  <td>{displayClass(db, r.c)}</td>
-                  <td className="num">{r.lastYear.toFixed(1)}</td>
-                  <td className="num">{r.current.toFixed(1)}</td>
-                  <td className="num">{r.change >= 0 ? `+${r.change.toFixed(1)}` : r.change.toFixed(1)}</td>
-                  <td><Badge tone={r.change >= 0 ? "green" : "red"}>{r.change >= 0 ? "Improved" : "Lower"}</Badge></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <div className="grid-2 grid" style={{ marginTop: 16 }}>
-        <Card>
-          <CardHead title="School average" />
-          <div className="card-body">
-            <Bar label="Last year" value={rows.reduce((sum, r) => sum + r.lastYear, 0) / Math.max(1, rows.length)} max={100} />
-            <Bar label="This year" value={rows.reduce((sum, r) => sum + r.current, 0) / Math.max(1, rows.length)} max={100} gold />
+      <InsightsNav />
+      <PageHead
+        title="Year-over-Year"
+        subtitle={`Real progress this year, term ${term}. Each class compares its first term with marks and its latest term with marks.`}
+      />
+      {marked.length === 0 ? (
+        <Card><Empty text={`No class has marks yet this year. Enter scores to see the progress of each class.`} /></Card>
+      ) : (
+        <>
+          <div className="grid grid-stats" style={{ marginBottom: 16 }}>
+            <Stat label="Classes with marks" value={marked.length} />
+            <Stat label="Classes that improved" value={withChange.filter((r) => r.change > 0).length} foot={<span>Of {withChange.length} with two or more terms</span>} />
+            <Stat label="School first average" value={withChange.length ? avgFirst.toFixed(1) : "—"} />
+            <Stat label="School latest average" value={withChange.length ? avgLast.toFixed(1) : "—"} foot={<span className={avgLast >= avgFirst ? "trend-up" : "trend-down"}>{withChange.length ? signed(avgLast - avgFirst) : ""}</span>} />
           </div>
-        </Card>
-        <Card>
-          <CardHead title="Note" />
-          <div className="card-body">
-            <p className="muted" style={{ marginTop: 0 }}>
-              {rows.filter((r) => r.change >= 0).length} of {plural(rows.length, "class")} improved against last year.
-            </p>
-            <p className="muted" style={{ marginBottom: 0 }}>
-              This page needs real last-year records to be useful. The sample figures come from the current marks, so replace them with your own file.
-            </p>
+          <Card>
+            <CardHead title="Class progress this year" action={<span className="muted">Saved marks only</span>} />
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Class</th><th className="num">First term</th><th className="num">Latest term</th><th className="num">Change</th><th>Direction</th></tr></thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.c.id}>
+                      <td>{displayClass(db, r.c)}</td>
+                      <td className="num">{r.terms ? r.first.toFixed(1) : "—"}{r.terms ? <span className="muted"> · T{r.firstTerm}</span> : null}</td>
+                      <td className="num">{r.terms ? r.last.toFixed(1) : "—"}{r.terms ? <span className="muted"> · T{r.lastTerm}</span> : null}</td>
+                      <td className="num">{r.terms > 1 ? signed(r.change) : "—"}</td>
+                      <td>
+                        {r.terms === 0 ? (
+                          <span className="muted">No marks</span>
+                        ) : r.terms === 1 ? (
+                          <Badge tone="neutral">One term only</Badge>
+                        ) : (
+                          <Badge tone={r.change > 0 ? "green" : r.change < 0 ? "red" : "neutral"}>{r.change > 0 ? "Improved" : r.change < 0 ? "Lower" : "Same"}</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          <div className="grid-2 grid" style={{ marginTop: 16 }}>
+            <Card>
+              <CardHead title="School average" action={<span className="muted">Classes with two or more terms</span>} />
+              <div className="card-body">
+                <Bar label="First term with marks" value={Number(avgFirst.toFixed(1))} max={100} />
+                <Bar label="Latest term with marks" value={Number(avgLast.toFixed(1))} max={100} gold />
+              </div>
+            </Card>
+            <Card>
+              <CardHead title="Note" />
+              <div className="card-body">
+                <p className="muted" style={{ marginTop: 0 }}>
+                  {withChange.filter((r) => r.change > 0).length} of {plural(withChange.length, "class")} improved between their first and latest term with marks this year.
+                </p>
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  The system does not keep last year's marks, so this page uses only real saved marks. It does not invent sample figures.
+                </p>
+              </div>
+            </Card>
           </div>
-        </Card>
-      </div>
+        </>
+      )}
     </>
   );
 }
@@ -267,16 +392,49 @@ export function YearOverYear() {
 
 export function TermComparison() {
   const { db } = useStore();
+  const term = db.school.term;
+  const pupils = db.students.filter((s) => s.active);
+  const summary = [1, 2, 3].map((t) => ({ t, ...schoolTermSummary(db, t) }));
+
   const rows = db.classes.map((c) => ({
     c,
-    t1: classAverage(db, c.id, 1),
-    t2: classAverage(db, c.id, 2),
-    t3: classAverage(db, c.id, 3),
+    t1: classTermAverage(db, c.id, 1),
+    t2: classTermAverage(db, c.id, 2),
+    t3: classTermAverage(db, c.id, 3),
   }));
+
+  // One pass over the marks of each term keeps the page fast on large schools.
+  const pupilIds = pupils.map((p) => p.id);
+  const subjectMap = new Map<string, { s: Subject; t1: number; t2: number; t3: number }>();
+  for (const t of [1, 2, 3] as const) {
+    for (const row of subjectAverages(db, t, pupilIds)) {
+      const entry = subjectMap.get(row.subject.id) ?? { s: row.subject, t1: 0, t2: 0, t3: 0 };
+      entry[`t${t}`] = row.average;
+      subjectMap.set(row.subject.id, entry);
+    }
+  }
+  const subjectRows = Array.from(subjectMap.values()).filter((r) => r.t1 > 0 || r.t2 > 0 || r.t3 > 0);
+
+  const latestOf = (r: { t1: number; t2: number; t3: number }) => (r.t3 > 0 ? r.t3 : r.t2 > 0 ? r.t2 : r.t1);
+  const earliestOf = (r: { t1: number; t2: number; t3: number }) => (r.t1 > 0 ? r.t1 : r.t2 > 0 ? r.t2 : r.t3);
+  const cell = (v: number) => (v > 0 ? v.toFixed(1) : "—");
 
   return (
     <>
-      <PageHead title="Term Comparison" subtitle="How each class moved from term 1 to term 3." />
+      <InsightsNav />
+      <PageHead title="Term Comparison" subtitle="How each class and each subject moved from term 1 to term 3. Current term is shown on the right." />
+
+      <div className="grid grid-stats" style={{ marginBottom: 16 }}>
+        {summary.map((s) => (
+          <Stat
+            key={s.t}
+            label={`Term ${s.t} average`}
+            value={s.average > 0 ? s.average.toFixed(1) : "—"}
+            foot={<span>{s.marks ? `${s.marks} marks · ${s.passRate.toFixed(0)}% pass` : "No marks"} · {s.t === term ? "Current" : " "}</span>}
+          />
+        ))}
+      </div>
+
       <Card>
         <CardHead title="Class averages by term" />
         <div className="table-wrap">
@@ -286,27 +444,44 @@ export function TermComparison() {
               {rows.map((r) => (
                 <tr key={r.c.id}>
                   <td>{displayClass(db, r.c)}</td>
-                  <td className="num">{r.t1.toFixed(1)}</td>
-                  <td className="num">{r.t2.toFixed(1)}</td>
-                  <td className="num">{r.t3.toFixed(1)}</td>
-                  <td className="num">{r.t3 - r.t1 >= 0 ? `+${(r.t3 - r.t1).toFixed(1)}` : (r.t3 - r.t1).toFixed(1)}</td>
+                  <td className="num">{cell(r.t1)}</td>
+                  <td className="num">{cell(r.t2)}</td>
+                  <td className="num">{cell(r.t3)}</td>
+                  <td className="num">{r.t1 > 0 && r.t3 > 0 ? signed(r.t3 - r.t1) : "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </Card>
+
       <Card style={{ marginTop: 16 }}>
-        <CardHead title="Subject movement" action={<span className="muted">Whole school</span>} />
-        <div className="card-body">
-          {db.subjects.map((s) => {
-            const avg = (term: number) => {
-              const rows2 = db.scores.filter((x) => x.subjectId === s.id && x.term === term);
-              return rows2.length ? rows2.reduce((sum, r) => sum + r.score, 0) / rows2.length : 0;
-            };
-            return <Bar key={s.id} label={`${s.name.replace("Religious and Moral Education", "R.M.E.")} (T3)`} value={avg(3)} max={100} gold />;
-          })}
-        </div>
+        <CardHead title="Subject movement" action={<span className="muted">Whole school · last term shown in bold</span>} />
+        {subjectRows.length === 0 ? (
+          <Empty text="No subject has marks yet this year." />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Subject</th><th className="num">Term 1</th><th className="num">Term 2</th><th className="num">Term 3</th><th className="num">Change</th><th>Direction</th></tr></thead>
+              <tbody>
+                {subjectRows.map((r) => {
+                  const change = latestOf(r) - earliestOf(r);
+                  const moved = (r.t1 > 0 ? 1 : 0) + (r.t2 > 0 ? 1 : 0) + (r.t3 > 0 ? 1 : 0) > 1;
+                  return (
+                    <tr key={r.s.id}>
+                      <td>{r.s.name}</td>
+                      <td className="num">{cell(r.t1)}</td>
+                      <td className="num">{cell(r.t2)}</td>
+                      <td className="num"><b>{cell(r.t3)}</b></td>
+                      <td className="num">{moved ? signed(change) : "—"}</td>
+                      <td>{moved ? <Badge tone={change > 0 ? "green" : change < 0 ? "red" : "neutral"}>{change > 0 ? "Up" : change < 0 ? "Down" : "Same"}</Badge> : <span className="muted">One term only</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </>
   );
@@ -322,13 +497,14 @@ export function Predictive() {
   const rows = db.students
     .filter((s) => s.active && scope.includes(s.classId))
     .map((s) => {
-      const predicted = predictTermAverage(db, s.id);
-      const current = studentTotal(db, s.id, term).average;
+      const series = pupilTermSeries(db, s.id);
+      const predicted = series.length >= 2 ? Math.max(0, Math.min(100, series[series.length - 1].average + (series[series.length - 1].average - series[series.length - 2].average))) : series[series.length - 1]?.average ?? 0;
+      const current = pupilTermAverage(db, s.id, term);
       return { s, predicted, current, change: predicted - current };
     })
     .sort((a, b) => a.predicted - b.predicted);
 
-  const atRisk = rows.filter((r) => r.predicted < 50).length;
+  const atRisk = rows.filter((r) => r.predicted > 0 && r.predicted < 50).length;
   const [query, setQuery] = useState("");
   const [filterClass, setFilterClass] = useState("all");
   const q = query.trim().toLowerCase();
@@ -336,7 +512,8 @@ export function Predictive() {
 
   return (
     <>
-      <PageHead title="Predictive Analytics" subtitle="A straight-line estimate from the three terms. Treat it as a warning sign only." />
+      <InsightsNav />
+      <PageHead title="Predictive Analytics" subtitle="A straight-line estimate from the terms that have marks. Treat it as a warning sign only." />
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
         <Stat label="Pupils" value={rows.length} />
         <Stat label="Likely below 50" value={atRisk} foot={<span className="trend-down">Need support</span>} />
@@ -348,7 +525,7 @@ export function Predictive() {
           title={q || filterClass !== "all" ? `Next term estimate · ${shown.length} of ${rows.length}` : "Next term estimate"}
           action={
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <select value={filterClass} onChange={(e) => setFilterClass(e.target.value)} style={{ width: 160 }}>
+              <select value={filterClass} onChange={(e) => setFilterClass(e.target.value)} style={{ width: 160 }} aria-label="Class filter">
                 <option value="all">All classes</option>
                 <ClassOptions classes={scopeClasses} />
               </select>
@@ -360,23 +537,29 @@ export function Predictive() {
           }
         />
         {shown.length === 0 ? <Empty text="No pupil matches that search." /> : (
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Pupil</th><th>Class</th><th className="num">Term {term}</th><th className="num">Estimate</th><th className="num">Change</th><th>Risk</th></tr></thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.s.id}>
-                  <td><Link className="link" to={`/students/${r.s.id}`}>{r.s.name}</Link></td>
-                  <td>{displayClass(db, db.classes.find((c) => c.id === r.s.classId) ?? { name: "—" })}</td>
-                  <td className="num">{r.current.toFixed(1)}</td>
-                  <td className="num">{r.predicted.toFixed(1)}</td>
-                  <td className="num">{r.change >= 0 ? `+${r.change.toFixed(1)}` : r.change.toFixed(1)}</td>
-                  <td><Badge tone={r.predicted < 50 ? "red" : r.predicted < 65 ? "amber" : "green"}>{r.predicted < 50 ? "High" : r.predicted < 65 ? "Medium" : "Low"}</Badge></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Pupil</th><th>Class</th><th className="num">Term {term}</th><th className="num">Estimate</th><th className="num">Change</th><th>Risk</th></tr></thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.s.id}>
+                    <td><Link className="link" to={`/students/${r.s.id}`}>{r.s.name}</Link></td>
+                    <td>{displayClass(db, db.classes.find((c) => c.id === r.s.classId) ?? { name: "—" })}</td>
+                    <td className="num">{r.current > 0 ? r.current.toFixed(1) : "—"}</td>
+                    <td className="num">{r.predicted > 0 ? r.predicted.toFixed(1) : "—"}</td>
+                    <td className="num">{r.predicted > 0 ? signed(r.change) : "—"}</td>
+                    <td>
+                      {r.predicted > 0 ? (
+                        <Badge tone={r.predicted < 50 ? "red" : r.predicted < 65 ? "amber" : "green"}>{r.predicted < 50 ? "High" : r.predicted < 65 ? "Medium" : "Low"}</Badge>
+                      ) : (
+                        <span className="muted">No marks</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
       <p className="muted" style={{ marginTop: 12 }}>

@@ -3,7 +3,6 @@ import {
   attendanceRate,
   collectedFor,
   expectedFor,
-  classAverage,
   displayClass,
   feeFor,
   gradeSpread,
@@ -11,23 +10,40 @@ import {
   scholarshipFor,
   studentsInClass,
 } from "../lib/store";
+import { pupilMarks, schoolTermSummary, signed, subjectAverages } from "../lib/insights";
 import { Bar, Card, CardHead, PageHead, Stat } from "../components/ui";
+import InsightsNav from "../components/InsightsNav";
 
 export default function Analytics() {
   const { db } = useStore();
   const term = db.school.term;
-  const allIds = db.students.filter((s) => s.active).map((s) => s.id);
-  const scores = db.scores.filter((s) => s.term === term && allIds.includes(s.studentId));
-  const average = scores.length ? scores.reduce((sum, s) => sum + s.score, 0) / scores.length : 0;
-  const passes = scores.filter((s) => s.score >= 50).length;
-  const passRate = scores.length ? (passes / scores.length) * 100 : 0;
+  const activePupils = db.students.filter((s) => s.active);
+  const allIds = activePupils.map((s) => s.id);
+  const summary = schoolTermSummary(db, term);
+  const bestBySubject = new Map<string, { name: string; avg: number }>();
 
+  // Read the marks of each pupil once, so the page stays fast on large schools.
   const classRows = db.classes
     .map((c) => {
       const pupils = studentsInClass(db, c.id);
-      const pupilsAverage = classAverage(db, c.id, term);
-      const pupilScores = db.scores.filter((s) => s.term === term && pupils.some((p) => p.id === s.studentId));
-      const pass = pupilScores.length ? (pupilScores.filter((s) => s.score >= 50).length / pupilScores.length) * 100 : 0;
+      const marks: number[] = [];
+      const bySubject = new Map<string, { sum: number; count: number }>();
+      for (const p of pupils) {
+        for (const m of pupilMarks(db, p.id, term)) {
+          marks.push(m.total);
+          const entry = bySubject.get(m.subject.id) ?? { sum: 0, count: 0 };
+          entry.sum += m.total;
+          entry.count += 1;
+          bySubject.set(m.subject.id, entry);
+        }
+      }
+      for (const [subjectId, entry] of bySubject) {
+        const avg = entry.count ? entry.sum / entry.count : 0;
+        const prev = bestBySubject.get(subjectId);
+        if (avg > 0 && (!prev || avg > prev.avg)) bestBySubject.set(subjectId, { name: c.name, avg });
+      }
+      const pupilsAverage = marks.length ? marks.reduce((sum, v) => sum + v, 0) / marks.length : 0;
+      const pass = marks.length ? (marks.filter((v) => v >= 50).length / marks.length) * 100 : 0;
       // Awards lower the fee, so a fully paid class reaches 100% and no more.
       const netFee = (p: (typeof pupils)[number]) => Math.max(0, feeFor(db, p.classId) - scholarshipFor(db, p.id, term));
       const billed = pupils.reduce((sum, p) => sum + netFee(p), 0);
@@ -43,38 +59,34 @@ export default function Analytics() {
     })
     .sort((a, b) => b.average - a.average);
 
-  const subjectRows = db.subjects
-    .map((subject) => {
-      const rows = scores.filter((s) => s.subjectId === subject.id);
-      const avg = rows.length ? rows.reduce((sum, r) => sum + r.score, 0) / rows.length : 0;
-      const best = db.classes
-        .map((c) => {
-          const ids = new Set(studentsInClass(db, c.id).map((p) => p.id));
-          const list = rows.filter((r) => ids.has(r.studentId));
-          return { name: c.name, avg: list.length ? list.reduce((sum, r) => sum + r.score, 0) / list.length : 0, marked: list.length > 0 };
-        })
-        .filter((x) => x.marked)
-        .sort((a, b) => b.avg - a.avg)[0];
-      return { subject, avg, best, entries: rows.length };
-    })
+  const subjectRows = subjectAverages(db, term, allIds)
+    .map((row) => ({
+      subject: row.subject,
+      avg: row.average,
+      passRate: row.passRate,
+      best: bestBySubject.get(row.subject.id) ?? null,
+      entries: row.entries,
+    }))
     .sort((a, b) => b.avg - a.avg);
 
   const gradedSubjects = subjectRows.filter((row) => row.entries > 0);
   const weakestSubject = gradedSubjects[gradedSubjects.length - 1];
   const spread = gradeSpread(db, db.classes.map((c) => c.id), term);
-  const topClass = classRows[0];
-  const lowClass = classRows[classRows.length - 1];
+  const withMarks = classRows.filter((row) => row.average > 0);
+  const topClass = withMarks[0];
+  const lowClass = withMarks[withMarks.length - 1];
   const feesTarget = expectedFor(db, term);
   const feesCollected = collectedFor(db, term);
 
   return (
     <>
-      <PageHead title="Analytics" subtitle={`Whole school picture for term ${term}.`} />
+      <InsightsNav />
+      <PageHead title="School Analytics" subtitle={`Whole school picture for term ${term}, from the same totals as the report sheet.`} />
 
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
-        <Stat label="School average" value={average.toFixed(1)} foot={<span>All classes, all subjects</span>} />
-        <Stat label="Pass rate" value={`${passRate.toFixed(0)}%`} foot={<span>Marks of 50 and above</span>} />
-        <Stat label="Best class" value={topClass ? displayClass(db, topClass.classroom) : "—"} foot={<span>{topClass ? topClass.average.toFixed(1) : ""} average</span>} />
+        <Stat label="School average" value={summary.marks ? summary.average.toFixed(1) : "—"} foot={<span>All classes, all subjects</span>} />
+        <Stat label="Pass rate" value={summary.marks ? `${summary.passRate.toFixed(0)}%` : "—"} foot={<span>Marks of 50 and above</span>} />
+        <Stat label="Best class" value={topClass ? displayClass(db, topClass.classroom) : "—"} foot={<span>{topClass ? `${topClass.average.toFixed(1)} average` : "No marks yet"}</span>} />
         <Stat
           label="Fee collection"
           value={feesTarget ? `${((feesCollected / feesTarget) * 100).toFixed(0)}%` : "—"}
@@ -105,9 +117,9 @@ export default function Analytics() {
                   <td>{displayClass(db, row.classroom)}</td>
                   <td>{row.classroom.level}</td>
                   <td className="num">{row.pupils}</td>
-                  <td className="num">{row.average.toFixed(1)}</td>
-                  <td className="num">{row.pass.toFixed(0)}%</td>
-                  <td className="num">{row.attendance.toFixed(0)}%</td>
+                  <td className="num">{row.average > 0 ? row.average.toFixed(1) : "—"}</td>
+                  <td className="num">{row.average > 0 ? `${row.pass.toFixed(0)}%` : "—"}</td>
+                  <td className="num">{row.attendance > 0 ? `${row.attendance.toFixed(0)}%` : "—"}</td>
                   <td className="num">{row.collection.toFixed(0)}%</td>
                 </tr>
               ))}
@@ -137,6 +149,7 @@ export default function Analytics() {
                 <tr>
                   <th>Subject</th>
                   <th className="num">Average</th>
+                  <th className="num">Pass rate</th>
                   <th>Best class</th>
                 </tr>
               </thead>
@@ -145,9 +158,11 @@ export default function Analytics() {
                   <tr key={row.subject.id}>
                     <td>{row.subject.name}</td>
                     <td className="num">{row.entries ? row.avg.toFixed(1) : "—"}</td>
+                    <td className="num">{row.entries ? `${row.passRate.toFixed(0)}%` : "—"}</td>
                     <td>{row.best?.name ?? "—"}</td>
                   </tr>
                 ))}
+                {subjectRows.length === 0 ? <tr><td colSpan={4}>No subject has marks for this term yet.</td></tr> : null}
               </tbody>
             </table>
           </div>
@@ -157,10 +172,17 @@ export default function Analytics() {
       <Card style={{ marginTop: 16 }}>
         <CardHead title="What needs attention" />
         <div className="card-body">
-          <p style={{ marginTop: 0 }}>
-            <strong>{lowClass ? displayClass(db, lowClass.classroom) : ""}</strong> has the lowest average ({lowClass?.average.toFixed(1)}). Check its
-            subject scores and attendance first.
-          </p>
+          {lowClass ? (
+            <p style={{ marginTop: 0 }}>
+              <strong>{displayClass(db, lowClass.classroom)}</strong> has the lowest average ({lowClass.average.toFixed(1)}). Check its
+              subject scores and attendance first.
+              {topClass && topClass !== lowClass ? (
+                <> <strong>{displayClass(db, topClass.classroom)}</strong> leads with {topClass.average.toFixed(1)}.</>
+              ) : null}
+            </p>
+          ) : (
+            <p style={{ marginTop: 0 }}>No class has marks for term {term} yet. Enter scores to compare classes.</p>
+          )}
           <p style={{ marginBottom: 0 }}>
             {weakestSubject ? (
               <>
@@ -173,6 +195,11 @@ export default function Analytics() {
           </p>
         </div>
       </Card>
+      {topClass && lowClass ? (
+        <p className="muted" style={{ marginTop: 10 }}>
+          Gap between the best and the lowest class: {signed(topClass.average - lowClass.average)} marks.
+        </p>
+      ) : null}
     </>
   );
 }

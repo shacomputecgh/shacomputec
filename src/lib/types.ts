@@ -64,6 +64,16 @@ export interface User {
   signature?: string;
 }
 
+/** The light mark the admin sets behind report sheets and printed pages. */
+export interface PrintWatermark {
+  enabled: boolean;
+  /** "logo" uses the school logo, "text" uses the words below. */
+  kind: "logo" | "text";
+  text: string;
+  /** Ink strength in percent, 2 to 25. */
+  opacity: number;
+}
+
 export interface School {
   name: string;
   motto: string;
@@ -73,8 +83,10 @@ export interface School {
   term: number;
   district?: string;
   region?: string;
-  /** School logo as a data URL. It is also the watermark on the report sheet. */
+  /** School logo as a data URL. */
   logo?: string;
+  /** Watermark for the report sheet, admission sheets and printed pages. */
+  watermark?: PrintWatermark;
   vacationDate?: string;
   nextTermDate?: string;
   /** School level: basic (KG to JHS) or shs (SHS 1 to 3). */

@@ -1,5 +1,6 @@
-import type { PersonalRecord } from "../lib/types";
+import type { PersonalRecord, School } from "../lib/types";
 import DeveloperFooter from "./DeveloperFooter";
+import Watermark from "./Watermark";
 
 function dateText(value?: string): string {
   if (!value) return "";
@@ -21,15 +22,19 @@ export default function RecordSheet({
   record,
   schoolName,
   schoolAddress,
+  school,
 }: {
   record: PersonalRecord;
   schoolName: string;
   schoolAddress: string;
+  /** School record with the admin watermark, when it is known. */
+  school?: School;
 }) {
   const name = [record.title, record.otherNames, record.surname].filter(Boolean).join(" ");
 
   return (
     <div className="record-sheet" id="record-sheet">
+      <Watermark source={school ?? { name: schoolName }} className="record-watermark" />
       <div className="record-head">
         <h1>{schoolName}</h1>
         <p>{schoolAddress}</p>
