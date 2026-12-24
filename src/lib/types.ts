@@ -458,6 +458,8 @@ export interface TeacherAttendance {
   movements?: TeacherMovement[];
   /** True when times were recorded after a fingerprint or device screen-lock check. */
   biometric?: boolean;
+  /** How the times were confirmed: fingerprint touch, or password on a device with no sensor. */
+  method?: "fingerprint" | "password";
 }
 
 export interface Appraisal {

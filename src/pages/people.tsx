@@ -305,12 +305,26 @@ export function TeacherAttendance() {
                       <td>
                         {isEditing ? (
                           <input type="time" aria-label={`Reporting time for ${t.name}`} value={editDraft.reportingTime} onChange={(e) => setDraftTime("reportingTime", e.target.value)} style={{ width: 112 }} />
-                        ) : (row?.reportingTime ?? "—")}
+                        ) : (
+                          <>
+                            {row?.reportingTime ?? "—"}
+                            {row?.reportingTime && row.method === "password" ? (
+                              <span className="muted" style={{ fontSize: 11 }}> password</span>
+                            ) : null}
+                          </>
+                        )}
                       </td>
                       <td>
                         {isEditing ? (
                           <input type="time" aria-label={`Leaving time for ${t.name}`} value={editDraft.leavingTime} onChange={(e) => setDraftTime("leavingTime", e.target.value)} style={{ width: 112 }} />
-                        ) : (row?.leavingTime ?? "—")}
+                        ) : (
+                          <>
+                            {row?.leavingTime ?? "—"}
+                            {row?.leavingTime && row.method === "password" ? (
+                              <span className="muted" style={{ fontSize: 11 }}> password</span>
+                            ) : null}
+                          </>
+                        )}
                       </td>
                       <td>
                         {row?.movements?.length ? row.movements.map((m) => {

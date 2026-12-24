@@ -19,7 +19,7 @@ const STEPS = [
   },
   {
     title: "4. Keep the register",
-    body: "Every school day, open Pupil Attendance and mark the class. Teachers touch the fingerprint sensor in My Attendance (Fingerprint) to record reporting, movement and leaving times. Teacher Attendance records the staff and shows those times. The admin or head teacher can correct a wrong time with Edit times.",
+    body: "Every school day, open Pupil Attendance and mark the class. Teachers touch the fingerprint sensor in My Attendance (Fingerprint) to record reporting, movement and leaving times. If a device has no fingerprint sensor, the teacher confirms each time with the account password and the record shows that. Teacher Attendance records the staff and shows those times. The admin or head teacher can correct a wrong time with Edit times.",
     links: [{ to: "/attendance", label: "Pupil Attendance" }, { to: "/my-attendance", label: "My Attendance (Fingerprint)" }, { to: "/teacher-attendance", label: "Teacher Attendance" }],
   },
   {

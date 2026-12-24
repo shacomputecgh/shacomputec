@@ -39,6 +39,7 @@ export default function StaffAttendance() {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [destination, setDestination] = useState("");
   const [reason, setReason] = useState("");
+  const [password, setPassword] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -53,6 +54,7 @@ export default function StaffAttendance() {
   useEffect(() => {
     setEnrollment(teacher ? getBiometricEnrollment(teacher.id) : null);
     setNote(null);
+    setPassword("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacher?.id]);
 
@@ -78,6 +80,10 @@ export default function StaffAttendance() {
   const sensorReady = Boolean(support?.supported);
   // The touch buttons turn on after the teacher sets up their fingerprint on this device.
   const ready = sensorReady && Boolean(enrollment);
+  // On a device with no fingerprint sensor, the teacher confirms each time with the account password.
+  const passwordMode = support !== null && !sensorReady;
+  const canRecord = ready || passwordMode;
+  const busyText = ready ? "Touch sensor…" : "Checking…";
   const history = db.teacherAttendance
     .filter((a) => a.teacherId === teacher.id && (a.reportingTime || a.leavingTime || (a.movements?.length ?? 0) > 0))
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -111,41 +117,57 @@ export default function StaffAttendance() {
 
   async function perform(action: ClockAction) {
     if (!teacher || busy) return;
-    if (!ready) {
+    if (!canRecord) {
       setNote({ ok: false, text: support?.reason || "Fingerprint is not ready on this device." });
       return;
     }
     const place = destination.trim();
     if (action === "out" && !place) {
-      setNote({ ok: false, text: "Type where you are going before you touch the sensor." });
+      setNote({
+        ok: false,
+        text: ready ? "Type where you are going before you touch the sensor." : "Type where you are going first.",
+      });
       return;
     }
     setBusy(action);
     setNote(null);
-    const check = await verifyFingerprint(teacher.id);
-    if (!check.ok) {
-      setBusy(null);
-      const again = enrollment ? " If this keeps failing, press Remove from this device, then Set up fingerprint again." : "";
-      setNote({ ok: false, text: (check.error || "Fingerprint check did not finish. Try again.") + again });
-      return;
+    let via: "fingerprint" | "password" = "fingerprint";
+    if (ready) {
+      const check = await verifyFingerprint(teacher.id);
+      if (!check.ok) {
+        setBusy(null);
+        const again = enrollment ? " If this keeps failing, press Remove from this device, then Set up fingerprint again." : "";
+        setNote({ ok: false, text: (check.error || "Fingerprint check did not finish. Try again.") + again });
+        return;
+      }
+    } else {
+      if (!password || password !== (user?.password ?? "")) {
+        setBusy(null);
+        setNote({ ok: false, text: "The password is not correct. Type your account password to record the time." });
+        return;
+      }
+      via = "password";
     }
     const time = timeNow();
+    const how = via === "password" ? " with password confirmation" : "";
+    const againWord = via === "password" ? "Confirm again" : "Touch again";
     if (action === "report") {
-      update((current) => recordReporting(current, teacher.id, date, time));
-      setNote({ ok: true, text: `Morning reporting time saved at ${time}.` });
+      update((current) => recordReporting(current, teacher.id, date, time, via));
+      setNote({ ok: true, text: `Morning reporting time saved at ${time}${how}.` });
     } else if (action === "out") {
-      update((current) => recordMovementOut(current, teacher.id, date, time, place, reason));
+      update((current) => recordMovementOut(current, teacher.id, date, time, place, reason, via));
       setDestination("");
       setReason("");
-      setNote({ ok: true, text: `Movement out saved at ${time} to ${place}. Touch again when you return.` });
+      setNote({ ok: true, text: `Movement out saved at ${time} to ${place}${how}. ${againWord} when you return.` });
     } else if (action === "in") {
       const from = open?.destination ?? "your movement";
-      update((current) => recordMovementIn(current, teacher.id, date, time));
-      setNote({ ok: true, text: `Return from ${from} saved at ${time}.` });
+      update((current) => recordMovementIn(current, teacher.id, date, time, via));
+      setNote({ ok: true, text: `Return from ${from} saved at ${time}${how}.` });
     } else if (action === "leave") {
-      update((current) => recordLeaving(current, teacher.id, date, time));
-      setNote({ ok: true, text: `Leaving time saved at ${time}.` });
+      update((current) => recordLeaving(current, teacher.id, date, time, via));
+      setNote({ ok: true, text: `Leaving time saved at ${time}${how}.` });
     }
+    if (via === "password") setPassword("");
     setBusy(null);
   }
 
@@ -162,7 +184,7 @@ export default function StaffAttendance() {
     <>
       <PageHead
         title="My Attendance (Fingerprint)"
-        subtitle="Use your fingerprint touch to record morning reporting, movement and leaving time."
+        subtitle="Touch the sensor to record reporting, movement and leaving times."
       />
 
       <div className="grid grid-2" style={{ alignItems: "start" }}>
@@ -245,14 +267,28 @@ export default function StaffAttendance() {
                 Set up your fingerprint in the box on the left first. The touch buttons turn on after setup.
               </div>
             ) : null}
-            {support && !support.supported ? (
-              <div className="alert alert-error">{support.reason}</div>
+            {passwordMode ? (
+              <>
+                <div className="alert alert-info">
+                  No fingerprint sensor is ready on this device. Enter your account password to confirm each time.
+                  The school admin can see that the time was not confirmed by fingerprint.
+                </div>
+                <Field label="Your account password">
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Type your password to confirm a time"
+                    autoComplete="current-password"
+                  />
+                </Field>
+              </>
             ) : null}
 
             {!row?.reportingTime ? (
               <div className="actions">
-                <button className="btn btn-primary" onClick={() => void perform("report")} disabled={!ready || Boolean(busy)}>
-                  {busy === "report" ? "Touch sensor…" : "Touch to record reporting time"}
+                <button className="btn btn-primary" onClick={() => void perform("report")} disabled={!canRecord || Boolean(busy)}>
+                  {busy === "report" ? busyText : ready ? "Touch to record reporting time" : "Record reporting time with password"}
                 </button>
               </div>
             ) : null}
@@ -261,8 +297,12 @@ export default function StaffAttendance() {
               <>
                 {open ? (
                   <div className="actions" style={{ marginTop: 12 }}>
-                    <button className="btn btn-primary" onClick={() => void perform("in")} disabled={!ready || Boolean(busy)}>
-                      {busy === "in" ? "Touch sensor…" : `Touch to record return from ${open.destination}`}
+                    <button className="btn btn-primary" onClick={() => void perform("in")} disabled={!canRecord || Boolean(busy)}>
+                      {busy === "in"
+                        ? busyText
+                        : ready
+                        ? `Touch to record return from ${open.destination}`
+                        : `Record return from ${open.destination} with password`}
                     </button>
                   </div>
                 ) : (
@@ -279,15 +319,15 @@ export default function StaffAttendance() {
                       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional note" />
                     </Field>
                     <div className="actions">
-                      <button className="btn" onClick={() => void perform("out")} disabled={!ready || Boolean(busy)}>
-                        {busy === "out" ? "Touch sensor…" : "Touch to record movement out"}
+                      <button className="btn" onClick={() => void perform("out")} disabled={!canRecord || Boolean(busy)}>
+                        {busy === "out" ? busyText : ready ? "Touch to record movement out" : "Record movement out with password"}
                       </button>
                     </div>
                   </>
                 )}
                 <div className="actions" style={{ marginTop: 8 }}>
-                  <button className="btn btn-primary" onClick={() => void perform("leave")} disabled={!ready || Boolean(busy)}>
-                    {busy === "leave" ? "Touch sensor…" : "Touch to record leaving time"}
+                  <button className="btn btn-primary" onClick={() => void perform("leave")} disabled={!canRecord || Boolean(busy)}>
+                    {busy === "leave" ? busyText : ready ? "Touch to record leaving time" : "Record leaving time with password"}
                   </button>
                 </div>
               </>

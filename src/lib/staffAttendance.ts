@@ -111,28 +111,38 @@ export function applyTimeCorrection(row: TeacherAttendance, input: TimeCorrectio
   };
 }
 
+/** How a time was confirmed: a fingerprint touch, or the account password on a device with no sensor. */
+export type ConfirmMethod = "fingerprint" | "password";
+
 function withAttendance(
   current: DB,
   teacherId: string,
   date: string,
+  via: ConfirmMethod,
   change: (row: TeacherAttendance) => TeacherAttendance,
 ): DB {
   const existing = attendanceFor(current, teacherId, date);
   const base: TeacherAttendance = existing ?? { teacherId, date, status: "present" };
   const next = change({ ...base, movements: (base.movements ?? []).map((m) => ({ ...m })) });
   const rest = current.teacherAttendance.filter((a) => !(a.teacherId === teacherId && a.date === date));
-  return { ...current, teacherAttendance: [...rest, next] };
+  const marked: TeacherAttendance = { ...next, method: via, biometric: via === "fingerprint" };
+  return { ...current, teacherAttendance: [...rest, marked] };
 }
 
 /** Save the morning reporting time. An absent mark becomes present. */
-export function recordReporting(current: DB, teacherId: string, date: string, time: string): DB {
-  return withAttendance(current, teacherId, date, (row) => {
+export function recordReporting(
+  current: DB,
+  teacherId: string,
+  date: string,
+  time: string,
+  via: ConfirmMethod = "fingerprint",
+): DB {
+  return withAttendance(current, teacherId, date, via, (row) => {
     if (row.reportingTime) return row;
     return {
       ...row,
       reportingTime: time,
       status: row.status === "absent" || row.status === "late" ? "present" : row.status,
-      biometric: true,
     };
   });
 }
@@ -145,8 +155,9 @@ export function recordMovementOut(
   time: string,
   destination: string,
   reason = "",
+  via: ConfirmMethod = "fingerprint",
 ): DB {
-  return withAttendance(current, teacherId, date, (row) => {
+  return withAttendance(current, teacherId, date, via, (row) => {
     if (openMovement(row) || row.leavingTime) return row;
     const movement: TeacherMovement = {
       id: `mv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -154,32 +165,42 @@ export function recordMovementOut(
       destination: destination.trim(),
       reason: reason.trim() || undefined,
     };
-    return { ...row, movements: [...(row.movements ?? []), movement], biometric: true };
+    return { ...row, movements: [...(row.movements ?? []), movement] };
   });
 }
 
 /** Close the open movement when the teacher returns. */
-export function recordMovementIn(current: DB, teacherId: string, date: string, time: string): DB {
-  return withAttendance(current, teacherId, date, (row) => {
+export function recordMovementIn(
+  current: DB,
+  teacherId: string,
+  date: string,
+  time: string,
+  via: ConfirmMethod = "fingerprint",
+): DB {
+  return withAttendance(current, teacherId, date, via, (row) => {
     const open = openMovement(row);
     if (!open) return row;
     return {
       ...row,
       movements: (row.movements ?? []).map((m) => (m.id === open.id ? { ...m, inTime: time } : m)),
-      biometric: true,
     };
   });
 }
 
 /** Save the leaving time for the day and close any open movement at that time. */
-export function recordLeaving(current: DB, teacherId: string, date: string, time: string): DB {
-  return withAttendance(current, teacherId, date, (row) => {
+export function recordLeaving(
+  current: DB,
+  teacherId: string,
+  date: string,
+  time: string,
+  via: ConfirmMethod = "fingerprint",
+): DB {
+  return withAttendance(current, teacherId, date, via, (row) => {
     if (row.leavingTime) return row;
     return {
       ...row,
       leavingTime: time,
       movements: (row.movements ?? []).map((m) => (m.inTime ? m : { ...m, inTime: time })),
-      biometric: true,
     };
   });
 }
