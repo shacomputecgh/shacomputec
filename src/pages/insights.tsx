@@ -122,10 +122,10 @@ export function AIInsights() {
         <Card>
           <CardHead title="Watch list" />
           <div className="card-body">
-            <p><b>{lowAttendance.length}</b> {plural(lowAttendance.length, "pupil")} below 80% attendance. Attendance below 80% usually pulls marks down.</p>
-            <p><b>{declining.length}</b> {plural(declining.length, "pupil")} dropped by more than 8 marks between their last two terms with marks.</p>
-            <p><b>{owing.length}</b> {plural(owing.length, "pupil")} still {owing.length === 1 ? "owes" : "owe"} fees. {weakestTeacher ? `The lowest staff appraisal is ${appraisalTotal(weakestTeacher)}%.` : ""}</p>
-            <p style={{ marginBottom: 0 }}><b>{rising.length}</b> {plural(rising.length, "pupil")} improved by more than 8 marks between their last two terms with marks.</p>
+            <p><b>{plural(lowAttendance.length, "pupil")}</b> below 80% attendance. Attendance below 80% usually pulls marks down.</p>
+            <p><b>{plural(declining.length, "pupil")}</b> dropped by more than 8 marks between their last two terms with marks.</p>
+            <p><b>{plural(owing.length, "pupil")}</b> still {owing.length === 1 ? "owes" : "owe"} fees. {weakestTeacher ? `The lowest staff appraisal is ${appraisalTotal(weakestTeacher)}%.` : ""}</p>
+            <p style={{ marginBottom: 0 }}><b>{plural(rising.length, "pupil")}</b> improved by more than 8 marks between their last two terms with marks.</p>
           </div>
         </Card>
       </div>

@@ -66,6 +66,7 @@ import {
 } from "./pages/people";
 import {
   Broadsheet,
+  ClassMasterSheet,
   ESPIndicators,
   PerformanceProfile,
   SchoolOverview,
@@ -197,6 +198,7 @@ function Router() {
         <Route path="overview" element={<SchoolOverview />} />
         <Route path="performance" element={<PerformanceProfile />} />
         <Route path="broadsheet" element={<Broadsheet />} />
+        <Route path="master-sheet" element={<ClassMasterSheet />} />
         <Route path="school-report" element={isTeacher ? <Navigate to="/" replace /> : <SchoolReport />} />
         <Route path="spip" element={isTeacher ? <Navigate to="/" replace /> : <SPIP />} />
         <Route path="esp" element={<ESPIndicators />} />

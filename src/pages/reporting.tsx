@@ -15,6 +15,7 @@ import {
   money,
   newId,
   rankedClass,
+  sbaParts,
   shortSubject,
   studentsInClass,
   studentTotal,
@@ -22,7 +23,7 @@ import {
   teacherClasses,
   todayISO,
 } from "../lib/store";
-import { grade } from "../lib/types";
+import { grade, wasceGrade } from "../lib/types";
 import { printPage, saveFitPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
 import type { SPIPItem } from "../lib/types";
@@ -280,6 +281,142 @@ export function Broadsheet() {
             Science, Social Studies) and the two best elective grades, added. A lower number is better.
           </p>
         ) : null}
+        <DeveloperFooter embedded />
+      </div>
+    </>
+  );
+}
+
+/* ---------------- Class master sheet ---------------- */
+
+export function ClassMasterSheet() {
+  const { db, user } = useStore();
+  const classes = teacherClasses(db, user!);
+  const [classId, setClassId] = useState(defaultClassId(db, classes));
+  const [term, setTerm] = useState(db.school.term);
+  const [busy, setBusy] = useState(false);
+  const classroom = db.classes.find((c) => c.id === classId);
+  const isShs = classroom?.level === "SHS";
+  const listed = classId ? subjectsForClass(db, classId) : [];
+
+  /** The raw mark and the grade of one pupil in one subject, from the report-sheet totals. */
+  function cellFor(studentId: string, subjectId: string) {
+    const parts = sbaParts(db, studentId, subjectId, term);
+    const recorded = isShs ? parts.shsStatus === "complete" : parts.total > 0;
+    if (!recorded) return { mark: "—", grade: "—", total: 0, recorded: false };
+    return {
+      mark: parts.total.toFixed(1),
+      grade: isShs ? wasceGrade(parts.total).label : String(grade(parts.total).grade),
+      total: parts.total,
+      recorded: true,
+    };
+  }
+
+  const pupils = classId ? studentsInClass(db, classId) : [];
+  const rows = pupils
+    .map((student) => {
+      const cells = listed.map((s) => ({ s, ...cellFor(student.id, s.id) }));
+      const done = cells.filter((c) => c.recorded);
+      const total = done.reduce((sum, c) => sum + c.total, 0);
+      return { student, cells, total, average: done.length ? total / done.length : 0 };
+    })
+    .sort((a, b) => b.average - a.average)
+    .map((row, index) => ({ ...row, position: index + 1 }));
+
+  return (
+    <>
+      <div className="page-head no-print">
+        <div>
+          <h1>Class Master Sheet</h1>
+          <p>
+            Every pupil in the class, every subject. Each subject shows the raw mark first, then the grade.
+            {isShs ? " SHS grades use WASSCE letters (A1 is best, F9 is a fail)." : " Grades run from 1 (best) to 9 (fail)."}
+          </p>
+        </div>
+        <div className="actions">
+          <button
+            className="btn"
+            disabled={busy || !rows.length}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const className = (classroom ? displayClass(db, classroom) : "class").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                await saveFitPdf("master-sheet", `Class-Master-Sheet-${className}-term-${term}.pdf`, "landscape");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Making PDF…" : "Download PDF"}
+          </button>
+          <button className="btn btn-primary" onClick={printPage} disabled={!rows.length}>Print master sheet</button>
+        </div>
+      </div>
+      <Card className="no-print" style={{ marginBottom: 16 }}>
+        <div className="card-body">
+          <div className="filter-row" style={{ marginBottom: 0 }}>
+            <div className="field"><label>Class</label><select value={classId} onChange={(e) => setClassId(e.target.value)}><ClassOptions classes={classes} /></select></div>
+            <div className="field"><label>Term</label><select value={term} onChange={(e) => setTerm(Number(e.target.value))}>{[1, 2, 3].map((t) => <option key={t} value={t}>Term {t}</option>)}</select></div>
+            <div style={{ marginLeft: "auto", paddingBottom: 9 }} className="muted">
+              {plural(rows.length, "pupil")} · {plural(listed.length, "subject")}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <div className="report" id="master-sheet" style={{ maxWidth: "none" }}>
+        <div className="report-head">
+          <h1>{db.school.name}</h1>
+          <div className="motto">{db.school.motto}</div>
+          <h2>
+            Class master sheet — {classroom ? displayClass(db, classroom) : "—"}, term {term} · {db.school.academicYear}
+          </h2>
+        </div>
+        {rows.length === 0 || listed.length === 0 ? (
+          <Empty text="Choose a class with pupils and subjects to see the master sheet." />
+        ) : (
+          <div className="table-wrap">
+            <table className="broadsheet-table master-table">
+              <thead>
+                <tr>
+                  <th rowSpan={2}>#</th>
+                  <th rowSpan={2}>Student</th>
+                  {listed.map((s) => (
+                    <th key={s.id} colSpan={2} className="num master-sub">{shortSubject(s.name)}</th>
+                  ))}
+                  <th rowSpan={2} className="num master-total">Total</th>
+                  <th rowSpan={2} className="num master-total">Average</th>
+                  <th rowSpan={2} className="num master-total">Pos.</th>
+                </tr>
+                <tr>
+                  {listed.flatMap((s) => [
+                    <th key={`${s.id}-mark`} className="num master-mark">Mark</th>,
+                    <th key={`${s.id}-grade`} className="num master-grade">Grade</th>,
+                  ])}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.student.id}>
+                    <td className="num">{r.average > 0 ? r.position : "—"}</td>
+                    <td>{r.student.name}</td>
+                    {r.cells.flatMap((c) => [
+                      <td key={`${r.student.id}-${c.s.id}-mark`} className="num master-mark">{c.mark}</td>,
+                      <td key={`${r.student.id}-${c.s.id}-grade`} className={`num master-grade${c.grade !== "—" ? ` g-${c.grade}` : ""}`}>{c.grade}</td>,
+                    ])}
+                    <td className="num master-total">{r.total ? r.total.toFixed(1) : "—"}</td>
+                    <td className="num master-total">{r.average > 0 ? r.average.toFixed(1) : "—"}</td>
+                    <td className="num master-total">{r.average > 0 ? r.position : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p style={{ margin: "6px 4px 0", fontSize: 11, color: "#33415c" }}>
+          Each subject: raw mark first, then the grade. Total and average use only the subjects with a mark.
+          {isShs ? " SHS grades: A1 is best, F9 is a fail." : " Grades: 1 is best, 9 is a fail."}
+        </p>
         <DeveloperFooter embedded />
       </div>
     </>

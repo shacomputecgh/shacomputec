@@ -496,6 +496,9 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 /* The PDF file copies the screen. Print the JHS broadsheet as dense as the paper, so it fits A4. */
 .pdf-mode .broadsheet-table, .pdf-mode .broadsheet-table th, .pdf-mode .broadsheet-table td { font-size: 10px !important; }
 .pdf-mode .broadsheet-table th, .pdf-mode .broadsheet-table td { padding: 3px 4px !important; }
+/* The master sheet carries two columns (mark and grade) for each subject. */
+.pdf-mode .master-table, .pdf-mode .master-table th, .pdf-mode .master-table td { font-size: 9px !important; }
+.pdf-mode .master-table th, .pdf-mode .master-table td { padding: 2px 3px !important; }
 /* The developer credit is part of every saved PDF. */
 .pdf-mode .print-footer { display: flex !important; }
 
@@ -537,6 +540,8 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
   /* The JHS broadsheet has up to 18 columns. Print it denser, so it stays A4 size. */
   .broadsheet-table, .broadsheet-table th, .broadsheet-table td { font-size: 10px !important; }
   .broadsheet-table th, .broadsheet-table td { padding: 3px 4px !important; }
+  .master-table, .master-table th, .master-table td { font-size: 9px !important; }
+  .master-table th, .master-table td { padding: 2px 3px !important; }
   .table-wrap thead th, .table-wrap tbody tr:nth-child(even) td {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
@@ -1699,3 +1704,13 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .insights-nav a { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); background: #fff; text-decoration: none; }
 .insights-nav a:hover { border-color: var(--navy-700); color: var(--navy-800); }
 .insights-nav a.is-active { background: var(--navy-800); border-color: var(--navy-800); color: #fff; }
+/* Class master sheet: raw mark then grade for each subject, in pairs. */
+.report .master-table th, .report .master-table td { font-size: 11px; padding: 3px 4px; white-space: nowrap; }
+.master-table thead th { vertical-align: middle; }
+.master-table .master-sub { border-left: 2px solid #9aa8bd; background: #dbe3f0; }
+.master-table .master-mark { border-left: 2px solid #9aa8bd; }
+.master-table .master-grade { background: #f4f7fc; font-weight: 700; text-align: center; }
+.master-table tbody tr:nth-child(even) td.master-grade { background: #eef2f9; }
+.master-table .master-grade.g-1, .master-table .master-grade.g-A1 { color: #14603e; }
+.master-table .master-grade.g-9, .master-table .master-grade.g-F9 { color: #a12b2b; }
+.master-table .master-total { border-left: 2px solid #9aa8bd; font-weight: 700; background: #fbfcfe; }
