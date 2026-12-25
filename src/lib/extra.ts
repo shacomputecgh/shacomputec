@@ -12,7 +12,9 @@ import type {
   CommentTemplate,
   Dropout,
   GuardianMeeting,
+  PayrollProfile,
   PayrollRecord,
+  PayrollStatus,
   Question,
   Requisition,
   Scholarship,
@@ -44,6 +46,7 @@ import type {
   Teacher,
 } from "./types";
 import { beceAggregateOf } from "./store";
+import { defaultPayrollSettings, recordFromPay } from "./payroll";
 
 export const KG_SKILLS = [
   { id: "k1", name: "Speaks clearly in short sentences" },
@@ -447,18 +450,40 @@ export function buildExtra(
 
   const now = new Date();
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const paySettings = defaultPayrollSettings(month);
   const payroll: PayrollRecord[] = teachers.map((t, i) => {
     const basic = 1800 + (i % 8) * 320;
-    const allowance = 180 + (i % 4) * 60;
-    const deduction = 120 + (i % 3) * 45;
-    return {
+    const housingAllowance = 120 + (i % 3) * 40;
+    const transportAllowance = 100 + (i % 4) * 30;
+    const otherAllowance = i % 5 === 0 ? 150 : 0;
+    const loanDeduction = i % 7 === 0 ? 200 : 0;
+    const status: PayrollStatus = i < teachers.length - 5 ? "Paid" : i < teachers.length - 2 ? "Approved" : "Draft";
+    return recordFromPay({
       id: `py${i + 1}`,
       teacherId: t.id,
       month,
-      basic,
-      allowance,
-      deduction,
+      pay: { basic, housingAllowance, transportAllowance, otherAllowance, loanDeduction },
+      settings: paySettings,
+      status,
+      paidOn: status === "Paid" ? `${month}-25` : undefined,
+      payMethod: "Bank Transfer",
       note: i % 6 === 0 ? "Extra classes paid this month." : "",
+    });
+  });
+  const payrollProfiles: PayrollProfile[] = teachers.map((t, i) => {
+    const row = payroll[i];
+    return {
+      teacherId: t.id,
+      basic: row.basic,
+      housingAllowance: row.housingAllowance ?? 0,
+      transportAllowance: row.transportAllowance ?? 0,
+      otherAllowance: row.otherAllowance ?? 0,
+      ssnitNo: staff[i]?.ssnit ?? "",
+      tin: `TIN-C${String(1000000 + i * 3571).slice(0, 7)}`,
+      bank: staff[i]?.bank ?? "",
+      bankAccount: `012${String(1000000 + i * 7919).slice(0, 7)}`,
+      active: true,
+      updatedAt: now.toISOString(),
     };
   });
 
@@ -597,6 +622,7 @@ export function buildExtra(
     staffMeetings,
     ratings,
     payroll,
+    payrollProfiles,
     questions,
     comments,
     requisitions,

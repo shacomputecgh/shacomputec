@@ -848,14 +848,65 @@ export interface GuardianMeeting {
   followUp: string;
 }
 
+export type PayrollStatus = "Draft" | "Approved" | "Paid";
+export type PayrollPayMethod = "Bank Transfer" | "Cash" | "Cheque" | "Mobile Money";
+
 export interface PayrollRecord {
   id: string;
   teacherId: string;
   month: string;
   basic: number;
+  /** Total allowances. Older records store only this total. */
   allowance: number;
+  /** Total deductions. Older records store only this total. */
   deduction: number;
   note: string;
+  /** Detailed allowance breakdown. Missing on older records. */
+  housingAllowance?: number;
+  transportAllowance?: number;
+  otherAllowance?: number;
+  /** SSNIT employee share (5.5% of basic by default). */
+  ssnitEmployee?: number;
+  /** PAYE income tax for the month. */
+  paye?: number;
+  loanDeduction?: number;
+  otherDeduction?: number;
+  /** Missing on older records, which count as approved. */
+  status?: PayrollStatus;
+  /** Date the net pay was given to the staff member. */
+  paidOn?: string;
+  payMethod?: PayrollPayMethod;
+}
+
+/** The monthly salary setup of one staff member. */
+export interface PayrollProfile {
+  teacherId: string;
+  basic: number;
+  housingAllowance: number;
+  transportAllowance: number;
+  otherAllowance: number;
+  ssnitNo?: string;
+  tin?: string;
+  bank?: string;
+  bankAccount?: string;
+  /** False skips this staff member when a month's payroll is generated. */
+  active: boolean;
+  updatedAt?: string;
+}
+
+/** One monthly PAYE band. `upTo` is the top of the band; null means no limit. */
+export interface PayrollTaxBand {
+  upTo: number | null;
+  /** Tax rate in percent. */
+  rate: number;
+}
+
+/** Rates the school uses to work out SSNIT and PAYE. */
+export interface PayrollSettings {
+  ssnitEmployeeRate: number;
+  ssnitEmployerRate: number;
+  bands: PayrollTaxBand[];
+  updatedAt?: string;
 }
 
 export type QuestionType = "Objective" | "Short answer" | "Essay";
@@ -977,6 +1028,10 @@ export interface DB {
   staffMeetings: StaffMeeting[];
   ratings: SystemRating[];
   payroll: PayrollRecord[];
+  /** Monthly salary setup for each staff member. */
+  payrollProfiles: PayrollProfile[];
+  /** School rates for SSNIT and PAYE. Missing means the GRA defaults. */
+  payrollSettings?: PayrollSettings;
   questions: Question[];
   comments: CommentTemplate[];
   requisitions: Requisition[];

@@ -172,7 +172,14 @@ export function printSheetsIn(parentId: string, selector: string): void {
   document.getElementById("adm-print-root")?.remove();
   const root = document.createElement("div");
   root.id = "adm-print-root";
-  for (const sheet of sheets) root.appendChild(sheet.cloneNode(true));
+  for (const sheet of sheets) {
+    // A copy must not keep the same id as the sheet on the page, so buttons that
+    // work on the visible sheet (for example Save PDF) still find the right one.
+    const copy = sheet.cloneNode(true) as HTMLElement;
+    copy.removeAttribute("id");
+    for (const node of Array.from(copy.querySelectorAll("[id]"))) node.removeAttribute("id");
+    root.appendChild(copy);
+  }
   document.body.appendChild(root);
   document.body.classList.add("adm-printing");
   const clean = () => {

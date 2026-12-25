@@ -28,7 +28,8 @@ import { Expenses, Health, Inventory, Library, Messages, Visitors } from "./page
 import MyTimetable from "./pages/MyTimetable";
 import { Exams, HomeworkBoard, SchoolCalendar, Transport } from "./pages/extras";
 import { Clubs, DutyRoster, GuardianMeetings, Scholarships } from "./pages/extras2";
-import { CommentBank, Payroll, QuestionBank, Requisitions } from "./pages/extras3";
+import { CommentBank, QuestionBank, Requisitions } from "./pages/extras3";
+import Payroll from "./pages/Payroll";
 import { FindTeacher, PassRate, RateSystem, SubjectPerformance } from "./pages/extras4";
 import { Dropouts, SituationalReport, StaffMeetings } from "./pages/extras5";
 import {

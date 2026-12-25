@@ -16,7 +16,7 @@ export function loadDB(seed: DB): DB {
     const seeded = structuredClone(seed);
     const record = parsed as unknown as Record<string, unknown>;
     const listKeys = [
-      "dropouts", "staffMeetings", "ratings", "payroll", "questions", "comments", "requisitions",
+      "dropouts", "staffMeetings", "ratings", "payroll", "payrollProfiles", "questions", "comments", "requisitions",
       "scholarships", "clubs", "clubMembers", "duty", "meetings", "exams", "homework", "routes",
       "riders", "events", "assignments", "expenses", "health", "visitors", "library", "loans",
       "inventory", "leave", "messages", "promotions", "subjects", "classes", "teachers", "students",
@@ -354,8 +354,13 @@ export function resetDB(seed: DB): DB {
   return fresh;
 }
 
+let idCounter = 0;
+
 export function newId(prefix: string): string {
-  return `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+  // A running counter keeps ids from different records in the same list apart,
+  // even when many are made in the same millisecond (for example a payroll run).
+  idCounter = (idCounter + 1) % 1679616;
+  return `${prefix}${Date.now().toString(36)}${idCounter.toString(36).padStart(4, "0")}${Math.floor(Math.random() * 1000)}`;
 }
 
 export const roleLabel: Record<Role, string> = {
