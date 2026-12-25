@@ -12,9 +12,11 @@ import type {
   CommentTemplate,
   Dropout,
   GuardianMeeting,
+  PayrollMomoNetwork,
   PayrollProfile,
   PayrollRecord,
   PayrollStatus,
+  PayrollWorker,
   Question,
   Requisition,
   Scholarship,
@@ -451,6 +453,12 @@ export function buildExtra(
   const now = new Date();
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const paySettings = defaultPayrollSettings(month);
+  const momoNetworks: PayrollMomoNetwork[] = ["MTN MoMo", "Telecel Cash", "AT Money"];
+  const momoPrefix: Record<PayrollMomoNetwork, string> = { "MTN MoMo": "024", "Telecel Cash": "020", "AT Money": "027" };
+  const momoDetails = (index: number): { network: PayrollMomoNetwork; number: string } => {
+    const network = momoNetworks[index % momoNetworks.length];
+    return { network, number: `${momoPrefix[network]}${String(4000000 + index * 137).slice(-7)}` };
+  };
   const payroll: PayrollRecord[] = teachers.map((t, i) => {
     const basic = 1800 + (i % 8) * 320;
     const housingAllowance = 120 + (i % 3) * 40;
@@ -458,6 +466,8 @@ export function buildExtra(
     const otherAllowance = i % 5 === 0 ? 150 : 0;
     const loanDeduction = i % 7 === 0 ? 200 : 0;
     const status: PayrollStatus = i < teachers.length - 5 ? "Paid" : i < teachers.length - 2 ? "Approved" : "Draft";
+    const payMethod = i % 3 === 2 ? "Mobile Money" : "Bank Transfer";
+    const momo = payMethod === "Mobile Money" ? momoDetails(i) : undefined;
     return recordFromPay({
       id: `py${i + 1}`,
       teacherId: t.id,
@@ -466,12 +476,16 @@ export function buildExtra(
       settings: paySettings,
       status,
       paidOn: status === "Paid" ? `${month}-25` : undefined,
-      payMethod: "Bank Transfer",
+      payMethod,
+      momoNetwork: momo?.network,
+      momoNumber: momo?.number,
+      paymentRef: status === "Paid" && payMethod === "Mobile Money" ? `MM${month.replace("-", "")}${1000 + i}` : undefined,
       note: i % 6 === 0 ? "Extra classes paid this month." : "",
     });
   });
   const payrollProfiles: PayrollProfile[] = teachers.map((t, i) => {
     const row = payroll[i];
+    const momo = row.payMethod === "Mobile Money" ? momoDetails(i) : undefined;
     return {
       teacherId: t.id,
       basic: row.basic,
@@ -482,9 +496,65 @@ export function buildExtra(
       tin: `TIN-C${String(1000000 + i * 3571).slice(0, 7)}`,
       bank: staff[i]?.bank ?? "",
       bankAccount: `012${String(1000000 + i * 7919).slice(0, 7)}`,
+      payMethod: row.payMethod ?? "Bank Transfer",
+      momoNetwork: momo?.network,
+      momoNumber: momo?.number,
       active: true,
       updatedAt: now.toISOString(),
     };
+  });
+
+  // Non-teaching workers are paid through the same monthly payroll.
+  const payrollWorkers: PayrollWorker[] = [
+    { id: "w1", name: "Kwesi Amankwah", position: "Accountant", phone: "0244000801" },
+    { id: "w2", name: "Joyce Tetteh", position: "School Secretary", phone: "0208000802" },
+    { id: "w3", name: "Musah Fuseini", position: "Security Guard", phone: "0244000803" },
+    { id: "w4", name: "Mary Sackey", position: "Cook", phone: "0208000804" },
+    { id: "w5", name: "Kofi Boateng", position: "Driver", phone: "0244000805" },
+    { id: "w6", name: "Efua Quaye", position: "Cleaner", phone: "0208000806" },
+  ];
+  const workerPay: { basic: number; housing: number; transport: number; method: "Bank Transfer" | "Mobile Money"; status: PayrollStatus }[] = [
+    { basic: 2600, housing: 260, transport: 180, method: "Bank Transfer", status: "Paid" },
+    { basic: 1900, housing: 180, transport: 140, method: "Bank Transfer", status: "Paid" },
+    { basic: 1400, housing: 120, transport: 100, method: "Mobile Money", status: "Paid" },
+    { basic: 1300, housing: 100, transport: 90, method: "Mobile Money", status: "Approved" },
+    { basic: 1600, housing: 130, transport: 120, method: "Mobile Money", status: "Paid" },
+    { basic: 1250, housing: 100, transport: 80, method: "Mobile Money", status: "Draft" },
+  ];
+  payrollWorkers.forEach((worker, i) => {
+    const info = workerPay[i];
+    const momo = info.method === "Mobile Money" ? momoDetails(teachers.length + i) : undefined;
+    const record = recordFromPay({
+      id: `pyw${i + 1}`,
+      teacherId: worker.id,
+      month,
+      pay: { basic: info.basic, housingAllowance: info.housing, transportAllowance: info.transport },
+      settings: paySettings,
+      status: info.status,
+      paidOn: info.status === "Paid" ? `${month}-25` : undefined,
+      payMethod: info.method,
+      momoNetwork: momo?.network,
+      momoNumber: momo?.number,
+      paymentRef: info.status === "Paid" && info.method === "Mobile Money" ? `MM${month.replace("-", "")}${2000 + i}` : undefined,
+      note: "",
+    });
+    payroll.push(record);
+    payrollProfiles.push({
+      teacherId: worker.id,
+      basic: info.basic,
+      housingAllowance: info.housing,
+      transportAllowance: info.transport,
+      otherAllowance: 0,
+      ssnitNo: `W${String(100000 + (i + 1) * 37)}`,
+      tin: `TIN-W${String(1000000 + i * 4111).slice(0, 7)}`,
+      bank: info.method === "Bank Transfer" ? "GCB Bank" : "",
+      bankAccount: info.method === "Bank Transfer" ? `014${String(1000000 + i * 6113).slice(0, 7)}` : "",
+      payMethod: info.method,
+      momoNetwork: momo?.network,
+      momoNumber: momo?.number,
+      active: true,
+      updatedAt: now.toISOString(),
+    });
   });
 
   const questionData: [string, Question["level"], Question["type"], string, number][] = [
@@ -623,6 +693,7 @@ export function buildExtra(
     ratings,
     payroll,
     payrollProfiles,
+    payrollWorkers,
     questions,
     comments,
     requisitions,

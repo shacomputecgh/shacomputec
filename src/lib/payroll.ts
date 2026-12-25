@@ -1,5 +1,6 @@
 import type {
   DB,
+  PayrollMomoNetwork,
   PayrollPayMethod,
   PayrollProfile,
   PayrollRecord,
@@ -9,6 +10,59 @@ import type {
 } from "./types";
 
 export const PAY_METHODS: PayrollPayMethod[] = ["Bank Transfer", "Cash", "Cheque", "Mobile Money"];
+export const MOMO_NETWORKS: PayrollMomoNetwork[] = ["MTN MoMo", "Telecel Cash", "AT Money"];
+
+/** Keep only digits. Turn +233 / 233 numbers into the local 10-digit form. */
+export function normalizeMomoNumber(raw: string): string {
+  let digits = String(raw ?? "").replace(/[^\d]/g, "");
+  if (digits.startsWith("233") && digits.length === 12) digits = `0${digits.slice(3)}`;
+  if (digits.length === 9) digits = `0${digits}`;
+  return digits;
+}
+
+/** A Ghana Mobile Money number: 10 digits starting with 0 (for example 0244000000). */
+export function isValidMomoNumber(raw: string): boolean {
+  return /^0\d{9}$/.test(normalizeMomoNumber(raw));
+}
+
+/** Everyone who can be paid: teaching staff and non-teaching workers. */
+export interface PayrollPerson {
+  id: string;
+  name: string;
+  position: string;
+  phone: string;
+  isWorker: boolean;
+}
+
+export function payrollPeople(db: DB): PayrollPerson[] {
+  const teaching: PayrollPerson[] = db.teachers.map((teacher) => ({
+    id: teacher.id,
+    name: teacher.name,
+    position: db.staff.find((s) => s.teacherId === teacher.id)?.position ?? "Teacher",
+    phone: teacher.phone ?? "",
+    isWorker: false,
+  }));
+  const others: PayrollPerson[] = (db.payrollWorkers ?? []).map((worker) => ({
+    id: worker.id,
+    name: worker.name,
+    position: worker.position || "Support staff",
+    phone: worker.phone ?? "",
+    isWorker: true,
+  }));
+  return [...teaching, ...others];
+}
+
+export function payrollPerson(db: DB, id: string): PayrollPerson {
+  return (
+    payrollPeople(db).find((person) => person.id === id) ?? {
+      id,
+      name: "—",
+      position: "Staff",
+      phone: "",
+      isWorker: false,
+    }
+  );
+}
 
 /**
  * GRA monthly PAYE bands for resident employees from 1 September 2026
@@ -342,8 +396,11 @@ export function recordFromPay(args: {
   settings: PayrollSettings;
   note?: string;
   payMethod?: PayrollPayMethod;
+  momoNetwork?: PayrollMomoNetwork;
+  momoNumber?: string;
   status?: PayrollStatus;
   paidOn?: string;
+  paymentRef?: string;
 }): PayrollRecord {
   const b = calcPay(args.pay, args.settings);
   return {
@@ -363,13 +420,17 @@ export function recordFromPay(args: {
     status: args.status ?? "Draft",
     paidOn: args.paidOn,
     payMethod: args.payMethod ?? "Bank Transfer",
+    momoNetwork: args.momoNetwork,
+    momoNumber: args.momoNumber,
+    paymentRef: args.paymentRef,
     note: args.note ?? "",
   };
 }
 
 /**
- * Draft pay records for every teacher with an active salary setup who has no
- * record for the month yet. Existing records and staff with no setup are skipped.
+ * Draft pay records for every worker (teaching and non-teaching) with an active
+ * salary setup who has no record for the month yet. Existing records and staff
+ * with no setup are skipped.
  */
 export function buildMonthlyPayroll(
   db: DB,
@@ -380,20 +441,21 @@ export function buildMonthlyPayroll(
   const entries: PayrollRecord[] = [];
   let skipped = 0;
   let noSetup = 0;
-  for (const teacher of db.teachers) {
-    if (db.payroll.some((p) => p.teacherId === teacher.id && p.month === month)) {
+  for (const person of payrollPeople(db)) {
+    if (db.payroll.some((p) => p.teacherId === person.id && p.month === month)) {
       skipped += 1;
       continue;
     }
-    const profile = profileOf(db, teacher.id);
+    const profile = profileOf(db, person.id);
     if (!profile || profile.active === false || !(profile.basic > 0)) {
       noSetup += 1;
       continue;
     }
+    const payMethod = profile.payMethod ?? "Bank Transfer";
     entries.push(
       recordFromPay({
         id: makeId(),
-        teacherId: teacher.id,
+        teacherId: person.id,
         month,
         pay: {
           basic: profile.basic,
@@ -403,7 +465,9 @@ export function buildMonthlyPayroll(
         },
         settings,
         status: "Draft",
-        payMethod: "Bank Transfer",
+        payMethod,
+        momoNetwork: payMethod === "Mobile Money" ? profile.momoNetwork ?? "MTN MoMo" : undefined,
+        momoNumber: payMethod === "Mobile Money" ? profile.momoNumber ?? "" : undefined,
       })
     );
   }

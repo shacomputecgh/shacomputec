@@ -26,6 +26,12 @@ export function loadDB(seed: DB): DB {
       "spip", "trainings", "trainingAttendance", "plc", "tickets", "referrals", "accessCodes", "surveys",
     ] as const;
     let filledLists = false;
+    // Older school files had no separate list of non-teaching workers. Start it empty
+    // so demo workers are never added to a real school's payroll.
+    if (!Array.isArray(record["payrollWorkers"])) {
+      record["payrollWorkers"] = [];
+      filledLists = true;
+    }
     for (const key of listKeys) {
       if (!Array.isArray(record[key])) {
         record[key] = seeded[key];

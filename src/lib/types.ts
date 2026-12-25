@@ -850,6 +850,15 @@ export interface GuardianMeeting {
 
 export type PayrollStatus = "Draft" | "Approved" | "Paid";
 export type PayrollPayMethod = "Bank Transfer" | "Cash" | "Cheque" | "Mobile Money";
+export type PayrollMomoNetwork = "MTN MoMo" | "Telecel Cash" | "AT Money";
+
+/** A non-teaching worker paid through Staff Payroll (accountant, cook, driver, security…). */
+export interface PayrollWorker {
+  id: string;
+  name: string;
+  position: string;
+  phone?: string;
+}
 
 export interface PayrollRecord {
   id: string;
@@ -876,6 +885,11 @@ export interface PayrollRecord {
   /** Date the net pay was given to the staff member. */
   paidOn?: string;
   payMethod?: PayrollPayMethod;
+  /** Mobile Money details saved on the pay record when it is paid by Mobile Money. */
+  momoNetwork?: PayrollMomoNetwork;
+  momoNumber?: string;
+  /** Transaction ID or Paystack transfer reference for the payment. */
+  paymentRef?: string;
 }
 
 /** The monthly salary setup of one staff member. */
@@ -889,6 +903,10 @@ export interface PayrollProfile {
   tin?: string;
   bank?: string;
   bankAccount?: string;
+  /** Mobile Money network, number and the usual payment method for this worker. */
+  payMethod?: PayrollPayMethod;
+  momoNetwork?: PayrollMomoNetwork;
+  momoNumber?: string;
   /** False skips this staff member when a month's payroll is generated. */
   active: boolean;
   updatedAt?: string;
@@ -1030,6 +1048,8 @@ export interface DB {
   payroll: PayrollRecord[];
   /** Monthly salary setup for each staff member. */
   payrollProfiles: PayrollProfile[];
+  /** Non-teaching workers who are paid with the teaching staff. */
+  payrollWorkers: PayrollWorker[];
   /** School rates for SSNIT and PAYE. Missing means the GRA defaults. */
   payrollSettings?: PayrollSettings;
   questions: Question[];

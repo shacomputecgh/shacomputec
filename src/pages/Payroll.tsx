@@ -6,8 +6,13 @@ import {
   calcPay,
   defaultPayrollSettings,
   isDetailedPay,
+  isValidMomoNumber,
+  MOMO_NETWORKS,
+  normalizeMomoNumber,
   payBreakdownOf,
   payrollMonthLabel,
+  payrollPeople,
+  payrollPerson,
   payrollSettingsFor,
   payrollTotals,
   roundMoney,
@@ -16,7 +21,10 @@ import {
   thisPayMonth,
   PAY_METHODS,
 } from "../lib/payroll";
+import { finishPaystackOtp, sendPaystackMomo } from "../lib/payrollPay";
+import { loadSchoolIntegrations } from "../lib/integrations";
 import type {
+  PayrollMomoNetwork,
   PayrollPayMethod,
   PayrollProfile,
   PayrollRecord,
@@ -41,6 +49,8 @@ interface PayForm {
   otherDeduction: string;
   note: string;
   payMethod: PayrollPayMethod;
+  momoNetwork: PayrollMomoNetwork;
+  momoNumber: string;
 }
 
 const emptyPayForm = (teacherId: string, month: string): PayForm => ({
@@ -54,6 +64,8 @@ const emptyPayForm = (teacherId: string, month: string): PayForm => ({
   otherDeduction: "",
   note: "",
   payMethod: "Bank Transfer",
+  momoNetwork: "MTN MoMo",
+  momoNumber: "",
 });
 
 /** Read a typed amount for the live preview. Bad text counts as zero. */
@@ -96,14 +108,30 @@ export default function Payroll() {
   const [payslipId, setPayslipId] = useState<string | null>(null);
   const slipRef = useRef<HTMLDivElement | null>(null);
 
-  const teachersSorted = useMemo(() => [...db.teachers].sort((a, b) => a.name.localeCompare(b.name)), [db.teachers]);
+  // Mark as paid / Mobile Money payout dialog.
+  const [payingId, setPayingId] = useState<string | null>(null);
+  const [payForm, setPayForm] = useState({
+    method: "Bank Transfer" as PayrollPayMethod,
+    momoNetwork: "MTN MoMo" as PayrollMomoNetwork,
+    momoNumber: "",
+    paidOn: todayISO(),
+    reference: "",
+    otp: "",
+  });
+  const [payError, setPayError] = useState("");
+  const [payInfo, setPayInfo] = useState("");
+  const [payBusy, setPayBusy] = useState(false);
+  const [paySecret, setPaySecret] = useState("");
+  const [pendingTransfer, setPendingTransfer] = useState<{ transferCode: string; reference: string } | null>(null);
+
+  const peopleSorted = useMemo(() => payrollPeople(db).sort((a, b) => a.name.localeCompare(b.name)), [db]);
   const settings = useMemo(() => payrollSettingsFor(db, month), [db, month]);
   const rows = useMemo(() => {
-    const name = (id: string) => db.teachers.find((t) => t.id === id)?.name ?? "";
+    const name = (id: string) => payrollPerson(db, id).name;
     return db.payroll
       .filter((p) => p.month === month)
       .sort((a, b) => name(a.teacherId).localeCompare(name(b.teacherId)));
-  }, [db.payroll, db.teachers, month]);
+  }, [db, month]);
   const totals = useMemo(() => payrollTotals(rows, settings), [rows, settings]);
   const history = useMemo(() => {
     const byMonth = new Map<string, PayrollRecord[]>();
@@ -126,6 +154,7 @@ export default function Payroll() {
   }, [db]);
 
   const payslip = rows.find((r) => r.id === payslipId) ?? null;
+  const payingRecord = payingId ? db.payroll.find((p) => p.id === payingId) ?? null : null;
   useEffect(() => {
     if (payslipId) slipRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [payslipId]);
@@ -135,18 +164,33 @@ export default function Payroll() {
   const paidCount = rows.filter((r) => statusOf(r) === "Paid").length;
 
   function teacherName(id: string): string {
-    return db.teachers.find((t) => t.id === id)?.name ?? "—";
+    return payrollPerson(db, id).name;
   }
   function positionOf(id: string): string {
-    return db.staff.find((s) => s.teacherId === id)?.position ?? "Staff";
+    return payrollPerson(db, id).position;
+  }
+  function phoneOf(id: string): string {
+    return payrollPerson(db, id).phone;
   }
   function profileFor(id: string): PayrollProfile | undefined {
     return (db.payrollProfiles ?? []).find((p) => p.teacherId === id);
+  }
+  /** Payment method saved on a record, or from salary setup for older records. */
+  function methodOf(record: PayrollRecord): PayrollPayMethod {
+    return record.payMethod ?? profileFor(record.teacherId)?.payMethod ?? "Bank Transfer";
+  }
+  function momoOf(record: PayrollRecord): { network: PayrollMomoNetwork; number: string } {
+    const profile = profileFor(record.teacherId);
+    return {
+      network: record.momoNetwork ?? profile?.momoNetwork ?? "MTN MoMo",
+      number: record.momoNumber ?? profile?.momoNumber ?? "",
+    };
   }
 
   function changeMonth(next: string) {
     setMonth(next);
     setPayslipId(null);
+    setPayingId(null);
   }
 
   // Fields for a new record, filled from the staff member's salary setup.
@@ -158,12 +202,16 @@ export default function Payroll() {
       housing: p && p.housingAllowance > 0 ? String(p.housingAllowance) : "",
       transport: p && p.transportAllowance > 0 ? String(p.transportAllowance) : "",
       other: p && p.otherAllowance > 0 ? String(p.otherAllowance) : "",
+      payMethod: p?.payMethod ?? "Bank Transfer",
+      momoNetwork: p?.momoNetwork ?? "MTN MoMo",
+      momoNumber: p?.momoNumber ?? "",
     };
   }
 
   // Fields for an existing record. Older records show their allowance and deduction totals.
   function recordForm(record: PayrollRecord): PayForm {
     const b = payBreakdownOf(record, payrollSettingsFor(db, record.month));
+    const profile = profileFor(record.teacherId);
     return {
       teacherId: record.teacherId,
       month: record.month,
@@ -174,7 +222,9 @@ export default function Payroll() {
       loan: b.loanDeduction ? String(b.loanDeduction) : "",
       otherDeduction: b.otherDeduction ? String(b.otherDeduction) : "",
       note: record.note ?? "",
-      payMethod: record.payMethod ?? "Bank Transfer",
+      payMethod: record.payMethod ?? profile?.payMethod ?? "Bank Transfer",
+      momoNetwork: record.momoNetwork ?? profile?.momoNetwork ?? "MTN MoMo",
+      momoNumber: record.momoNumber ?? profile?.momoNumber ?? "",
     };
   }
 
@@ -188,15 +238,18 @@ export default function Payroll() {
         housing: p && p.housingAllowance > 0 ? String(p.housingAllowance) : "",
         transport: p && p.transportAllowance > 0 ? String(p.transportAllowance) : "",
         other: p && p.otherAllowance > 0 ? String(p.otherAllowance) : "",
+        payMethod: p?.payMethod ?? "Bank Transfer",
+        momoNetwork: p?.momoNetwork ?? "MTN MoMo",
+        momoNumber: p?.momoNumber ?? "",
       };
     });
   }
 
   function openAdd() {
-    const teacher =
-      teachersSorted.find((t) => !db.payroll.some((p) => p.teacherId === t.id && p.month === month)) ?? teachersSorted[0];
+    const person =
+      peopleSorted.find((p) => !db.payroll.some((row) => row.teacherId === p.id && row.month === month)) ?? peopleSorted[0];
     setEditingId(null);
-    setForm(teacher ? profileForm(teacher.id, month) : emptyPayForm("", month));
+    setForm(person ? profileForm(person.id, month) : emptyPayForm("", month));
     setFormError("");
     setEditOpen(true);
   }
@@ -267,6 +320,15 @@ export default function Payroll() {
       );
       return;
     }
+    const useMomo = form.payMethod === "Mobile Money";
+    let momoNumber = "";
+    if (useMomo) {
+      momoNumber = normalizeMomoNumber(form.momoNumber);
+      if (!isValidMomoNumber(form.momoNumber)) {
+        setFormError("Enter a valid 10-digit Mobile Money number, for example 0244000000.");
+        return;
+      }
+    }
     const old = editingId ? db.payroll.find((p) => p.id === editingId) : undefined;
     const entry: PayrollRecord = {
       id: editingId ?? newId("py"),
@@ -285,6 +347,9 @@ export default function Payroll() {
       status: old ? statusOf(old) : "Draft",
       paidOn: old?.paidOn,
       payMethod: form.payMethod,
+      momoNetwork: useMomo ? form.momoNetwork : undefined,
+      momoNumber: useMomo ? momoNumber : undefined,
+      paymentRef: old?.paymentRef,
       note: form.note.trim(),
     };
     update((current) => ({
@@ -307,21 +372,19 @@ export default function Payroll() {
     setMsg({ ok: true, text: "Pay record removed." });
   }
 
-  function setRecordStatus(record: PayrollRecord, status: PayrollStatus) {
+  function setRecordStatus(record: PayrollRecord, status: "Draft" | "Approved") {
     update((current) => ({
       ...current,
       payroll: current.payroll.map((p) =>
-        p.id === record.id ? { ...p, status, paidOn: status === "Paid" ? p.paidOn ?? todayISO() : undefined } : p
+        p.id === record.id ? { ...p, status, paidOn: undefined, paymentRef: undefined } : p
       ),
     }));
     setMsg({
       ok: true,
       text:
-        status === "Paid"
-          ? `${teacherName(record.teacherId)} marked as paid.`
-          : status === "Approved"
-            ? `${teacherName(record.teacherId)} is ready for payment.`
-            : "",
+        status === "Approved"
+          ? `${teacherName(record.teacherId)} is ready for payment.`
+          : `${teacherName(record.teacherId)} reopened as a draft.`,
     });
   }
 
@@ -344,6 +407,194 @@ export default function Payroll() {
       payroll: current.payroll.map((p) => (ids.has(p.id) ? { ...p, status: "Paid", paidOn: p.paidOn ?? day } : p)),
     }));
     setMsg({ ok: true, text: `${ids.size} approved ${ids.size === 1 ? "record" : "records"} marked as paid.` });
+  }
+
+  function openPay(record: PayrollRecord) {
+    const momo = momoOf(record);
+    setPayForm({
+      method: methodOf(record),
+      momoNetwork: momo.network,
+      momoNumber: momo.number,
+      paidOn: todayISO(),
+      reference: "",
+      otp: "",
+    });
+    setPayError("");
+    setPayInfo("");
+    setPayBusy(false);
+    setPendingTransfer(null);
+    setPaySecret(loadSchoolIntegrations().paystackSecretKey.trim());
+    setPayingId(record.id);
+  }
+
+  function closePay() {
+    if (payBusy) return;
+    setPayingId(null);
+    setPayError("");
+    setPayInfo("");
+    setPendingTransfer(null);
+  }
+
+  function savePaid(
+    record: PayrollRecord,
+    details: { method: PayrollPayMethod; momoNetwork?: PayrollMomoNetwork; momoNumber?: string; paidOn: string; reference: string }
+  ) {
+    const isMomo = details.method === "Mobile Money";
+    update((current) => ({
+      ...current,
+      payroll: current.payroll.map((p) =>
+        p.id === record.id
+          ? {
+              ...p,
+              status: "Paid" as PayrollStatus,
+              paidOn: details.paidOn,
+              payMethod: details.method,
+              momoNetwork: isMomo ? details.momoNetwork : undefined,
+              momoNumber: isMomo ? details.momoNumber : undefined,
+              paymentRef: details.reference.trim() || undefined,
+            }
+          : p
+      ),
+    }));
+  }
+
+  function confirmPaid() {
+    const record = payingRecord;
+    if (!record) return;
+    const paidOn = payForm.paidOn || todayISO();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) {
+      setPayError("Choose the payment date.");
+      return;
+    }
+    const isMomo = payForm.method === "Mobile Money";
+    let momoNumber = "";
+    if (isMomo) {
+      momoNumber = normalizeMomoNumber(payForm.momoNumber);
+      if (!isValidMomoNumber(payForm.momoNumber)) {
+        setPayError("Enter a valid 10-digit Mobile Money number, for example 0244000000.");
+        return;
+      }
+      if (!payForm.reference.trim()) {
+        setPayError("Enter the Mobile Money transaction ID from the payment message.");
+        return;
+      }
+    }
+    savePaid(record, {
+      method: payForm.method,
+      momoNetwork: isMomo ? payForm.momoNetwork : undefined,
+      momoNumber: isMomo ? momoNumber : undefined,
+      paidOn,
+      reference: payForm.reference,
+    });
+    const ref = payForm.reference.trim();
+    setPayingId(null);
+    setPayError("");
+    setPayInfo("");
+    setMsg({
+      ok: true,
+      text: isMomo
+        ? `${teacherName(record.teacherId)} marked as paid by ${payForm.momoNetwork} (${momoNumber}). Transaction ID ${ref}.`
+        : `${teacherName(record.teacherId)} marked as paid${ref ? ` (ref ${ref})` : ""}.`,
+    });
+  }
+
+  function paystackReference(record: PayrollRecord): string {
+    return `SAL-${record.month.replace("-", "")}-${record.teacherId}-${Date.now().toString(36)}`;
+  }
+
+  async function payViaPaystack() {
+    const record = payingRecord;
+    if (!record || payBusy || payForm.method !== "Mobile Money") return;
+    const momoNumber = normalizeMomoNumber(payForm.momoNumber);
+    if (!isValidMomoNumber(payForm.momoNumber)) {
+      setPayError("Enter a valid 10-digit Mobile Money number, for example 0244000000.");
+      return;
+    }
+    if (!paySecret) {
+      setPayError("Add your school Paystack secret key in Settings to send Mobile Money payments.");
+      return;
+    }
+    const b = payBreakdownOf(record, payrollSettingsFor(db, record.month));
+    if (!(b.net > 0)) {
+      setPayError("The net pay must be above zero to send money.");
+      return;
+    }
+    if (!window.confirm(`Send ${money(b.net)} to ${teacherName(record.teacherId)} on ${payForm.momoNetwork} ${momoNumber} through Paystack?`)) return;
+    setPayBusy(true);
+    setPayError("");
+    setPayInfo("");
+    const reference = paystackReference(record);
+    try {
+      const result = await sendPaystackMomo({
+        secretKey: paySecret,
+        name: teacherName(record.teacherId),
+        network: payForm.momoNetwork,
+        number: momoNumber,
+        amountGhs: b.net,
+        reference,
+        reason: `Salary ${payrollMonthLabel(record.month)} ${record.teacherId}`,
+      });
+      if (result.status === "otp") {
+        setPendingTransfer({ transferCode: result.transferCode, reference: result.reference || reference });
+        setPayInfo(result.message);
+        return;
+      }
+      savePaid(record, {
+        method: "Mobile Money",
+        momoNetwork: payForm.momoNetwork,
+        momoNumber,
+        paidOn: payForm.paidOn || todayISO(),
+        reference: result.reference || reference,
+      });
+      setPayingId(null);
+      setPendingTransfer(null);
+      setMsg({
+        ok: true,
+        text: `${teacherName(record.teacherId)} paid ${money(b.net)} by ${payForm.momoNetwork} through Paystack. ${
+          result.status === "pending" ? "Transfer is pending. " : ""
+        }Reference ${result.reference || reference}.`,
+      });
+    } catch (error) {
+      setPayError(error instanceof Error ? error.message : "Paystack could not send the payment.");
+    } finally {
+      setPayBusy(false);
+    }
+  }
+
+  async function submitPaystackOtp() {
+    const record = payingRecord;
+    if (!record || payBusy || !pendingTransfer) return;
+    const otp = payForm.otp.trim();
+    if (!otp) {
+      setPayError("Enter the one-time code (OTP) from Paystack.");
+      return;
+    }
+    const b = payBreakdownOf(record, payrollSettingsFor(db, record.month));
+    const momoNumber = normalizeMomoNumber(payForm.momoNumber);
+    const reference = pendingTransfer.reference || paystackReference(record);
+    setPayBusy(true);
+    setPayError("");
+    try {
+      const result = await finishPaystackOtp({ secretKey: paySecret, transferCode: pendingTransfer.transferCode, otp });
+      savePaid(record, {
+        method: "Mobile Money",
+        momoNetwork: payForm.momoNetwork,
+        momoNumber,
+        paidOn: payForm.paidOn || todayISO(),
+        reference: result.reference || reference,
+      });
+      setPayingId(null);
+      setPendingTransfer(null);
+      setPayInfo("");
+      setMsg({
+        ok: true,
+        text: `${teacherName(record.teacherId)} paid ${money(b.net)} by ${payForm.momoNetwork} through Paystack. Reference ${result.reference || reference}.`,
+      });
+    } catch (error) {
+      setPayError(error instanceof Error ? error.message : "Paystack could not finish the payment.");
+    } finally {
+      setPayBusy(false);
+    }
   }
 
   function generateDrafts() {
@@ -373,19 +624,53 @@ export default function Payroll() {
       [
         "Month", "Staff", "Position", "Basic", "Housing allowance", "Transport allowance", "Other allowance",
         "Gross pay", "SSNIT employee", "PAYE", "Loan deduction", "Other deduction", "Total deductions",
-        "Net pay", "Employer SSNIT", "Status", "Paid on", "Pay method", "Note",
+        "Net pay", "Employer SSNIT", "Status", "Paid on", "Pay method", "Mobile Money network", "Mobile Money number",
+        "Payment reference", "Note",
       ],
       rows.map((r) => {
         const b = payBreakdownOf(r, settings);
+        const method = methodOf(r);
+        const momo = momoOf(r);
         return [
           payrollMonthLabel(r.month), teacherName(r.teacherId), positionOf(r.teacherId), b.basic,
           b.housingAllowance, b.transportAllowance, b.otherAllowance, b.gross, b.ssnitEmployee, b.paye,
           b.loanDeduction, b.otherDeduction, b.totalDeductions, b.net, b.ssnitEmployer, statusOf(r),
-          r.paidOn ?? "", r.payMethod ?? "", r.note ?? "",
+          r.paidOn ?? "", method,
+          method === "Mobile Money" ? momo.network : "", method === "Mobile Money" ? momo.number : "",
+          r.paymentRef ?? "", r.note ?? "",
         ];
       })
     );
     setMsg({ ok: true, text: `Payroll for ${payrollMonthLabel(month)} saved as a CSV file.` });
+  }
+
+  function exportMomoList() {
+    const list = rows
+      .filter((r) => statusOf(r) === "Approved" && methodOf(r) === "Mobile Money")
+      .map((r) => ({ row: r, momo: momoOf(r), net: payBreakdownOf(r, settings).net }))
+      .filter((item) => item.net > 0);
+    if (!list.length) {
+      setMsg({
+        ok: false,
+        text: `No approved Mobile Money payments for ${payrollMonthLabel(month)}. Set the pay method to Mobile Money in Salary setup, generate drafts and approve them first.`,
+      });
+      return;
+    }
+    const total = roundMoney(list.reduce((sum, item) => sum + item.net, 0));
+    downloadCSV(
+      `MobileMoney-${month}.csv`,
+      ["Month", "Staff", "Position", "MoMo network", "MoMo number", "Amount", "Payment reference", "Phone"],
+      list.map(({ row, momo, net }) => [
+        payrollMonthLabel(row.month), teacherName(row.teacherId), positionOf(row.teacherId), momo.network,
+        momo.number, net, `SAL-${row.month.replace("-", "")}-${row.teacherId}`, phoneOf(row.teacherId),
+      ])
+    );
+    setMsg({
+      ok: true,
+      text: `Mobile Money list for ${payrollMonthLabel(month)} saved as a CSV file: ${list.length} ${
+        list.length === 1 ? "worker" : "workers"
+      }, total ${money(total)}.`,
+    });
   }
 
   function downloadPayslip(record: PayrollRecord) {
@@ -413,6 +698,14 @@ export default function Payroll() {
         </button>
         <button className="btn" onClick={exportCsv} disabled={!rows.length}>
           Export CSV
+        </button>
+        <button
+          className="btn"
+          onClick={exportMomoList}
+          disabled={!rows.length}
+          title="Download a Mobile Money payment list for approved workers who are paid by Mobile Money."
+        >
+          MoMo list
         </button>
         <button
           className="btn btn-primary"
@@ -576,6 +869,7 @@ export default function Payroll() {
                             {teacherName(r.teacherId)}
                             <small style={{ display: "block", color: "var(--ink-soft)" }}>
                               {positionOf(r.teacherId)}
+                              {methodOf(r) === "Mobile Money" ? " · Mobile Money" : ""}
                               {r.paidOn ? ` · paid ${r.paidOn}` : ""}
                               {r.note ? ` · ${r.note}` : ""}
                             </small>
@@ -608,7 +902,7 @@ export default function Payroll() {
                                 </button>
                               ) : null}
                               {st === "Approved" ? (
-                                <button className="btn btn-sm btn-primary" onClick={() => setRecordStatus(r, "Paid")}>
+                                <button className="btn btn-sm btn-primary" onClick={() => openPay(r)}>
                                   Mark paid
                                 </button>
                               ) : null}
@@ -735,11 +1029,28 @@ export default function Payroll() {
                     <input value={teacherName(form.teacherId)} disabled />
                   ) : (
                     <select value={form.teacherId} onChange={(e) => chooseTeacher(e.target.value)}>
-                      {teachersSorted.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
+                      {peopleSorted.some((p) => !p.isWorker) ? (
+                        <optgroup label="Teaching staff">
+                          {peopleSorted
+                            .filter((p) => !p.isWorker)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                        </optgroup>
+                      ) : null}
+                      {peopleSorted.some((p) => p.isWorker) ? (
+                        <optgroup label="Other workers">
+                          {peopleSorted
+                            .filter((p) => p.isWorker)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} — {p.position}
+                              </option>
+                            ))}
+                        </optgroup>
+                      ) : null}
                     </select>
                   )}
                 </Field>
@@ -794,6 +1105,28 @@ export default function Payroll() {
                   <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Extra classes, arrears…" />
                 </Field>
               </div>
+              {form.payMethod === "Mobile Money" ? (
+                <div className="form-row">
+                  <Field label="Mobile Money network">
+                    <select
+                      value={form.momoNetwork}
+                      onChange={(e) => setForm({ ...form, momoNetwork: e.target.value as PayrollMomoNetwork })}
+                    >
+                      {MOMO_NETWORKS.map((n) => (
+                        <option key={n}>{n}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Mobile Money number">
+                    <input
+                      value={form.momoNumber}
+                      onChange={(e) => setForm({ ...form, momoNumber: e.target.value })}
+                      placeholder="0244000000"
+                      inputMode="tel"
+                    />
+                  </Field>
+                </div>
+              ) : null}
               <div className="pay-preview">
                 <div>
                   <span>Gross pay</span>
@@ -822,6 +1155,148 @@ export default function Payroll() {
               </div>
             </Modal>
           ) : null}
+
+          {payingRecord ? (
+            <Modal
+              title={`Mark as paid — ${teacherName(payingRecord.teacherId)}`}
+              error={payError}
+              onClose={closePay}
+              footer={
+                <>
+                  <button className="btn" onClick={closePay} disabled={payBusy}>
+                    Cancel
+                  </button>
+                  {payForm.method === "Mobile Money" && paySecret && !pendingTransfer ? (
+                    <button className="btn btn-primary" onClick={() => void payViaPaystack()} disabled={payBusy}>
+                      {payBusy
+                        ? "Sending…"
+                        : `Pay ${money(payBreakdownOf(payingRecord, payrollSettingsFor(db, payingRecord.month)).net)} with Paystack`}
+                    </button>
+                  ) : null}
+                  {pendingTransfer ? (
+                    <button className="btn btn-primary" onClick={() => void submitPaystackOtp()} disabled={payBusy}>
+                      {payBusy ? "Checking…" : "Submit code and finish"}
+                    </button>
+                  ) : (
+                    <button
+                      className={`btn${payForm.method === "Mobile Money" && paySecret ? "" : " btn-primary"}`}
+                      onClick={confirmPaid}
+                      disabled={payBusy}
+                    >
+                      Mark as paid
+                    </button>
+                  )}
+                </>
+              }
+            >
+              <div className="pay-preview" style={{ marginBottom: 12 }}>
+                <div>
+                  <span>Staff</span>
+                  <strong>{teacherName(payingRecord.teacherId)}</strong>
+                </div>
+                <div>
+                  <span>Net pay</span>
+                  <strong>{money(payBreakdownOf(payingRecord, payrollSettingsFor(db, payingRecord.month)).net)}</strong>
+                </div>
+                <div>
+                  <span>Position</span>
+                  <strong>{positionOf(payingRecord.teacherId)}</strong>
+                </div>
+                <div>
+                  <span>Pay month</span>
+                  <strong>{payrollMonthLabel(payingRecord.month)}</strong>
+                </div>
+              </div>
+              {payInfo ? <div className="alert alert-info">{payInfo}</div> : null}
+              <div className="form-row">
+                <Field label="Payment method">
+                  <select
+                    value={payForm.method}
+                    onChange={(e) => setPayForm({ ...payForm, method: e.target.value as PayrollPayMethod })}
+                    disabled={Boolean(pendingTransfer)}
+                  >
+                    {PAY_METHODS.map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Payment date">
+                  <input
+                    type="date"
+                    value={payForm.paidOn}
+                    onChange={(e) => setPayForm({ ...payForm, paidOn: e.target.value })}
+                  />
+                </Field>
+              </div>
+              {payForm.method === "Mobile Money" ? (
+                <div className="form-row">
+                  <Field label="Mobile Money network">
+                    <select
+                      value={payForm.momoNetwork}
+                      onChange={(e) => setPayForm({ ...payForm, momoNetwork: e.target.value as PayrollMomoNetwork })}
+                      disabled={Boolean(pendingTransfer)}
+                    >
+                      {MOMO_NETWORKS.map((n) => (
+                        <option key={n}>{n}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Mobile Money number">
+                    <input
+                      value={payForm.momoNumber}
+                      onChange={(e) => setPayForm({ ...payForm, momoNumber: e.target.value })}
+                      placeholder="0244000000"
+                      inputMode="tel"
+                      disabled={Boolean(pendingTransfer)}
+                    />
+                  </Field>
+                </div>
+              ) : null}
+              {pendingTransfer ? (
+                <Field
+                  label="Paystack one-time code (OTP)"
+                  hint="Paystack sends this code to the phone or email on the Paystack account."
+                >
+                  <input
+                    value={payForm.otp}
+                    onChange={(e) => setPayForm({ ...payForm, otp: e.target.value })}
+                    placeholder="Enter OTP"
+                    inputMode="numeric"
+                  />
+                </Field>
+              ) : (
+                <Field
+                  label={
+                    payForm.method === "Mobile Money"
+                      ? "Mobile Money transaction ID"
+                      : payForm.method === "Bank Transfer"
+                        ? "Bank transfer reference (optional)"
+                        : payForm.method === "Cheque"
+                          ? "Cheque number (optional)"
+                          : "Receipt number (optional)"
+                  }
+                  hint={
+                    payForm.method === "Mobile Money"
+                      ? "Copy the transaction ID from the Mobile Money payment message. Required when you mark the payment by hand."
+                      : "Keep a reference for your records. You can leave it empty."
+                  }
+                >
+                  <input
+                    value={payForm.reference}
+                    onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })}
+                    placeholder={payForm.method === "Mobile Money" ? "For example 1234567890" : "Optional"}
+                  />
+                </Field>
+              )}
+              {payForm.method === "Mobile Money" ? (
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  {paySecret
+                    ? "Use Paystack to send the net pay straight to the Mobile Money number, or mark it as paid after you send it from your Mobile Money or bank app. Paystack Transfers must be enabled on your Paystack account."
+                    : "To send money automatically, add your school Paystack secret key in Settings. You can still mark the payment as paid by hand and enter its transaction ID."}
+                </p>
+              ) : null}
+            </Modal>
+          ) : null}
         </>
       ) : tab === "setup" ? (
         <SalarySetupPanel />
@@ -837,12 +1312,15 @@ export default function Payroll() {
 function PayslipSheet({ record, settings }: { record: PayrollRecord; settings: PayrollSettings }) {
   const { db } = useStore();
   const b = payBreakdownOf(record, settings);
-  const teacher = db.teachers.find((t) => t.id === record.teacherId);
+  const person = payrollPerson(db, record.teacherId);
   const staff = db.staff.find((s) => s.teacherId === record.teacherId);
   const profile = (db.payrollProfiles ?? []).find((p) => p.teacherId === record.teacherId);
   const st = statusOf(record);
   const logo = db.school.logo;
-  const account = [profile?.bank || staff?.bank, profile?.bankAccount].filter(Boolean).join(" · ");
+  const method = record.payMethod ?? profile?.payMethod ?? "Bank Transfer";
+  const momoNetwork = record.momoNetwork ?? profile?.momoNetwork ?? "MTN MoMo";
+  const momoNumber = record.momoNumber ?? profile?.momoNumber ?? "";
+  const account = [profile?.bank, profile?.bankAccount].filter(Boolean).join(" · ");
   const printed = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
   return (
@@ -871,11 +1349,11 @@ function PayslipSheet({ record, settings }: { record: PayrollRecord; settings: P
       <div className="payslip-meta">
         <div>
           <span>Staff name</span>
-          <strong>{teacher?.name ?? "—"}</strong>
+          <strong>{person.name}</strong>
         </div>
         <div>
           <span>Position</span>
-          <strong>{staff?.position ?? "Staff"}</strong>
+          <strong>{person.position}</strong>
         </div>
         <div>
           <span>Staff ID</span>
@@ -889,13 +1367,22 @@ function PayslipSheet({ record, settings }: { record: PayrollRecord; settings: P
           <span>TIN</span>
           <strong>{profile?.tin || "—"}</strong>
         </div>
-        <div>
-          <span>Bank</span>
-          <strong>{account || "—"}</strong>
-        </div>
+        {method === "Mobile Money" ? (
+          <div>
+            <span>Mobile Money</span>
+            <strong>
+              {momoNetwork} · {momoNumber || "—"}
+            </strong>
+          </div>
+        ) : (
+          <div>
+            <span>Bank</span>
+            <strong>{account || "—"}</strong>
+          </div>
+        )}
         <div>
           <span>Payment method</span>
-          <strong>{record.payMethod ?? "Bank Transfer"}</strong>
+          <strong>{method}</strong>
         </div>
         <div>
           <span>Pay month</span>
@@ -980,6 +1467,11 @@ function PayslipSheet({ record, settings }: { record: PayrollRecord; settings: P
         </span>
       </div>
 
+      {record.paymentRef?.trim() ? (
+        <p className="payslip-note">
+          <strong>Payment reference:</strong> {record.paymentRef}
+        </p>
+      ) : null}
       {record.note?.trim() ? (
         <p className="payslip-note">
           <strong>Note:</strong> {record.note}
@@ -1018,7 +1510,7 @@ function PayslipSheet({ record, settings }: { record: PayrollRecord; settings: P
 
 function SalarySetupPanel() {
   const { db, update } = useStore();
-  const teachers = useMemo(() => [...db.teachers].sort((a, b) => a.name.localeCompare(b.name)), [db.teachers]);
+  const people = useMemo(() => payrollPeople(db).sort((a, b) => a.name.localeCompare(b.name)), [db]);
   const profiles = db.payrollProfiles ?? [];
   const configured = profiles.filter((p) => p.active !== false && p.basic > 0);
   const totalBasic = configured.reduce((sum, p) => sum + p.basic, 0);
@@ -1035,13 +1527,22 @@ function SalarySetupPanel() {
     tin: "",
     bank: "",
     bankAccount: "",
+    payMethod: "Bank Transfer" as PayrollPayMethod,
+    momoNetwork: "MTN MoMo" as PayrollMomoNetwork,
+    momoNumber: "",
     active: "yes",
   });
   const [error, setError] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const teacherName = (id: string) => db.teachers.find((t) => t.id === id)?.name ?? "—";
-  const positionOf = (id: string) => db.staff.find((s) => s.teacherId === id)?.position ?? "Staff";
+  // Add or edit a non-teaching worker's details.
+  const [workerOpen, setWorkerOpen] = useState(false);
+  const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
+  const [workerForm, setWorkerForm] = useState({ name: "", position: "", phone: "" });
+  const [workerError, setWorkerError] = useState("");
+  const [workerMsg, setWorkerMsg] = useState("");
+
+  const teacherName = (id: string) => payrollPerson(db, id).name;
 
   function openFor(id: string) {
     const p = profiles.find((row) => row.teacherId === id);
@@ -1056,6 +1557,9 @@ function SalarySetupPanel() {
       tin: p?.tin ?? "",
       bank: p?.bank ?? staff?.bank ?? "",
       bankAccount: p?.bankAccount ?? "",
+      payMethod: p?.payMethod ?? "Bank Transfer",
+      momoNetwork: p?.momoNetwork ?? "MTN MoMo",
+      momoNumber: p?.momoNumber ?? "",
       active: p?.active === false ? "no" : "yes",
     });
     setError("");
@@ -1075,6 +1579,18 @@ function SalarySetupPanel() {
       setError("Enter the basic salary above zero.");
       return;
     }
+    const useMomo = form.payMethod === "Mobile Money";
+    let momoNumber = "";
+    if (useMomo) {
+      momoNumber = normalizeMomoNumber(form.momoNumber);
+      if (!isValidMomoNumber(form.momoNumber)) {
+        setError("Enter a valid 10-digit Mobile Money number, for example 0244000000.");
+        return;
+      }
+    } else if (form.momoNumber.trim()) {
+      const digits = normalizeMomoNumber(form.momoNumber);
+      momoNumber = isValidMomoNumber(digits) ? digits : form.momoNumber.trim();
+    }
     const entry: PayrollProfile = {
       teacherId,
       basic,
@@ -1085,6 +1601,9 @@ function SalarySetupPanel() {
       tin: form.tin.trim(),
       bank: form.bank.trim(),
       bankAccount: form.bankAccount.trim(),
+      payMethod: form.payMethod,
+      momoNetwork: form.momoNetwork,
+      momoNumber,
       active: form.active === "yes",
       updatedAt: new Date().toISOString(),
     };
@@ -1101,28 +1620,100 @@ function SalarySetupPanel() {
     setMsg({ ok: true, text: `Salary setup saved for ${teacherName(teacherId)}.` });
   }
 
+  function openAddWorker() {
+    setEditingWorkerId(null);
+    setWorkerForm({ name: "", position: "", phone: "" });
+    setWorkerError("");
+    setWorkerOpen(true);
+  }
+
+  function openEditWorker(id: string) {
+    const worker = (db.payrollWorkers ?? []).find((w) => w.id === id);
+    if (!worker) return;
+    setEditingWorkerId(id);
+    setWorkerForm({ name: worker.name, position: worker.position, phone: worker.phone ?? "" });
+    setWorkerError("");
+    setWorkerOpen(true);
+  }
+
+  function saveWorker() {
+    const name = workerForm.name.trim();
+    if (!name) {
+      setWorkerError("Enter the worker's name.");
+      return;
+    }
+    const position = workerForm.position.trim() || "Support staff";
+    const digits = normalizeMomoNumber(workerForm.phone);
+    const phone = workerForm.phone.trim() ? digits.length >= 9 ? digits : workerForm.phone.trim() : "";
+    if (editingWorkerId) {
+      update((current) => ({
+        ...current,
+        payrollWorkers: (current.payrollWorkers ?? []).map((w) =>
+          w.id === editingWorkerId ? { ...w, name, position, phone } : w
+        ),
+      }));
+      setWorkerMsg(`${name} updated.`);
+    } else {
+      const id = newId("w");
+      update((current) => ({
+        ...current,
+        payrollWorkers: [...(current.payrollWorkers ?? []), { id, name, position, phone }],
+      }));
+      setWorkerMsg(`${name} added. Click Set pay to set the salary and Mobile Money number.`);
+    }
+    setWorkerOpen(false);
+    setWorkerError("");
+  }
+
+  function removeWorker() {
+    if (!editingWorkerId) return;
+    if (db.payroll.some((p) => p.teacherId === editingWorkerId)) {
+      setWorkerError("This worker has pay records. Remove the pay records first, then remove the worker.");
+      return;
+    }
+    if (!window.confirm(`Remove ${workerForm.name || "this worker"}?`)) return;
+    const id = editingWorkerId;
+    update((current) => ({
+      ...current,
+      payrollWorkers: (current.payrollWorkers ?? []).filter((w) => w.id !== id),
+      payrollProfiles: (current.payrollProfiles ?? []).filter((p) => p.teacherId !== id),
+    }));
+    setWorkerOpen(false);
+    setWorkerMsg("Worker removed.");
+  }
+
   const setupGross = (p: PayrollProfile) => roundMoney(p.basic + p.housingAllowance + p.transportAllowance + p.otherAllowance);
   const formGross = typedAmount(form.basic) + typedAmount(form.housing) + typedAmount(form.transport) + typedAmount(form.other);
 
   return (
     <>
       <p className="muted" style={{ marginTop: 0 }}>
-        Set each staff member&apos;s monthly salary and allowances. Monthly payroll uses these amounts to build draft pay
-        records, SSNIT and PAYE. Payroll covers all staff, in both Basic and SHS.
+        Set each worker&apos;s monthly salary, allowances, payment method and Mobile Money number. Monthly payroll uses these
+        amounts to build draft pay records, SSNIT and PAYE for teaching staff and non-teaching workers, in both Basic and SHS.
+        Use <strong>Add worker</strong> to add anyone who is not a teacher: accountant, secretary, security guard, cook, driver,
+        cleaner and others.
       </p>
+      {workerMsg ? <div className="alert alert-info">{workerMsg}</div> : null}
       {msg ? <div className={`alert ${msg.ok ? "alert-info" : "alert-error"}`}>{msg.text}</div> : null}
 
       <div className="grid-stats grid" style={{ marginBottom: 16 }}>
-        <Stat label="Staff with setup" value={configured.length} foot={<span>{teachers.length} staff in total</span>} />
+        <Stat label="Workers with setup" value={configured.length} foot={<span>{people.length} workers in total</span>} />
         <Stat label="Monthly basic" value={money(totalBasic)} />
         <Stat label="Monthly allowances" value={money(totalAllowances)} />
         <Stat label="Monthly gross" value={money(roundMoney(totalBasic + totalAllowances))} />
       </div>
 
       <Card>
-        <CardHead title="Staff salary setup" />
-        {teachers.length === 0 ? (
-          <Empty text="No staff records yet. Add teachers first." />
+        <CardHead
+          title="Staff salary setup"
+          action={
+            <button className="btn btn-sm" onClick={openAddWorker}>
+              Add worker
+            </button>
+          }
+        />
+        {people.length === 0 ? (
+          <Empty text="No staff records yet. Add teachers first, or use Add worker to add other workers." />
         ) : (
           <div className="table-wrap">
             <table className="payroll-table">
@@ -1134,37 +1725,57 @@ function SalarySetupPanel() {
                   <th className="num">Transport</th>
                   <th className="num">Other</th>
                   <th className="num">Gross</th>
-                  <th>Bank</th>
+                  <th>Payment</th>
                   <th>SSNIT No.</th>
                   <th>Status</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {teachers.map((t) => {
+                {people.map((t) => {
                   const p = profiles.find((row) => row.teacherId === t.id);
                   const hasPay = Boolean(p && p.basic > 0);
                   const status = !hasPay ? "Not set" : p?.active === false ? "Not included" : "Active";
+                  const method = p?.payMethod ?? "Bank Transfer";
+                  const staff = db.staff.find((s) => s.teacherId === t.id);
                   return (
                     <tr key={t.id}>
                       <td>
                         {t.name}
-                        <small style={{ display: "block", color: "var(--ink-soft)" }}>{positionOf(t.id)}</small>
+                        <small style={{ display: "block", color: "var(--ink-soft)" }}>
+                          {t.position}
+                          {t.isWorker ? ` · non-teaching${t.phone ? ` · ${t.phone}` : ""}` : ""}
+                        </small>
                       </td>
                       <td className="num">{hasPay ? money(p!.basic) : "—"}</td>
                       <td className="num">{hasPay ? money(p!.housingAllowance) : "—"}</td>
                       <td className="num">{hasPay ? money(p!.transportAllowance) : "—"}</td>
                       <td className="num">{hasPay ? money(p!.otherAllowance) : "—"}</td>
                       <td className="num">{hasPay ? <strong>{money(setupGross(p!))}</strong> : "—"}</td>
-                      <td>{p?.bank || db.staff.find((s) => s.teacherId === t.id)?.bank || "—"}</td>
-                      <td>{p?.ssnitNo || db.staff.find((s) => s.teacherId === t.id)?.ssnit || "—"}</td>
+                      <td>
+                        {hasPay && method === "Mobile Money"
+                          ? `Mobile Money · ${p?.momoNetwork ?? "MTN MoMo"}${p?.momoNumber ? ` · ${p.momoNumber}` : ""}`
+                          : p?.bank || staff?.bank || (hasPay ? method : "—")}
+                      </td>
+                      <td>{p?.ssnitNo || staff?.ssnit || "—"}</td>
                       <td>
                         <Badge tone={status === "Active" ? "green" : status === "Not included" ? "amber" : "neutral"}>{status}</Badge>
                       </td>
-                      <td className="num">
-                        <button className="btn btn-sm" onClick={() => openFor(t.id)}>
-                          {hasPay ? "Edit salary" : "Set salary"}
-                        </button>
+                      <td className="num pay-actions">
+                        <span style={{ display: "inline-flex", gap: 4 }}>
+                          <button className="btn btn-sm" onClick={() => openFor(t.id)}>
+                            {hasPay ? "Edit pay" : "Set pay"}
+                          </button>
+                          {t.isWorker ? (
+                            <button
+                              className="btn btn-sm"
+                              onClick={() => openEditWorker(t.id)}
+                              title="Edit worker name, position and phone."
+                            >
+                              Edit
+                            </button>
+                          ) : null}
+                        </span>
                       </td>
                     </tr>
                   );
@@ -1232,6 +1843,33 @@ function SalarySetupPanel() {
               <input value={form.bankAccount} onChange={(e) => setForm({ ...form, bankAccount: e.target.value })} />
             </Field>
           </div>
+          <div className="form-row">
+            <Field label="Payment method">
+              <select value={form.payMethod} onChange={(e) => setForm({ ...form, payMethod: e.target.value as PayrollPayMethod })}>
+                {PAY_METHODS.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Mobile Money network">
+              <select
+                value={form.momoNetwork}
+                onChange={(e) => setForm({ ...form, momoNetwork: e.target.value as PayrollMomoNetwork })}
+              >
+                {MOMO_NETWORKS.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field label="Mobile Money number" hint="10 digits, for example 0244000000. Required when the payment method is Mobile Money.">
+            <input
+              value={form.momoNumber}
+              onChange={(e) => setForm({ ...form, momoNumber: e.target.value })}
+              placeholder="0244000000"
+              inputMode="tel"
+            />
+          </Field>
           <Field label="Include in monthly payroll">
             <select value={form.active} onChange={(e) => setForm({ ...form, active: e.target.value })}>
               <option value="yes">Yes — include in monthly payroll</option>
@@ -1241,6 +1879,67 @@ function SalarySetupPanel() {
           <p className="muted" style={{ marginBottom: 0 }}>
             Gross monthly pay: <strong>{money(roundMoney(formGross))}</strong>
           </p>
+        </Modal>
+      ) : null}
+
+      {workerOpen ? (
+        <Modal
+          title={editingWorkerId ? "Edit worker" : "Add worker"}
+          error={workerError}
+          onClose={() => {
+            setWorkerOpen(false);
+            setWorkerError("");
+          }}
+          footer={
+            <>
+              {editingWorkerId ? (
+                <button className="btn btn-danger" style={{ marginRight: "auto" }} onClick={removeWorker}>
+                  Remove
+                </button>
+              ) : null}
+              <button
+                className="btn"
+                onClick={() => {
+                  setWorkerOpen(false);
+                  setWorkerError("");
+                }}
+              >
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={saveWorker}>
+                Save worker
+              </button>
+            </>
+          }
+        >
+          <p className="muted" style={{ marginTop: 0 }}>
+            Add any worker who is not a teacher: accountant, secretary, security guard, cook, driver, cleaner and others. They
+            are paid in the same monthly payroll as teaching staff.
+          </p>
+          <Field label="Worker name">
+            <input
+              value={workerForm.name}
+              onChange={(e) => setWorkerForm({ ...workerForm, name: e.target.value })}
+              placeholder="Full name"
+            />
+          </Field>
+          <div className="form-row">
+            <Field label="Position">
+              <input
+                value={workerForm.position}
+                onChange={(e) => setWorkerForm({ ...workerForm, position: e.target.value })}
+                placeholder="Accountant, Cook, Driver…"
+              />
+            </Field>
+            <Field label="Phone">
+              <input
+                value={workerForm.phone}
+                onChange={(e) => setWorkerForm({ ...workerForm, phone: e.target.value })}
+                placeholder="0244000000"
+                inputMode="tel"
+              />
+            </Field>
+          </div>
         </Modal>
       ) : null}
     </>

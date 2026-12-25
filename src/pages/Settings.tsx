@@ -434,9 +434,9 @@ export default function Settings() {
             />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                Only a school admin can set this. Use your school's own Paystack account. School fees use only the keys
-                you enter here. The app's live Paystack keys for license sales are never used for school fees. Keys are
-                saved on this computer only.
+                Only a school admin can set this. Use your school's own Paystack account. School fees and Staff Payroll
+                Mobile Money payments use only the keys you enter here. The app's live Paystack keys for license sales are
+                never used for school fees or salaries. Keys are saved on this computer only.
               </p>
               <Field label="Paystack public key" hint="Starts with pk_live_ or pk_test_. When saved, Paystack shows as a payment method on School fees and Quick Payment.">
                 <input
@@ -446,7 +446,7 @@ export default function Settings() {
                   autoComplete="off"
                 />
               </Field>
-              <Field label="Paystack secret key (optional)" hint="Starts with sk_live_ or sk_test_. When saved, each school-fee payment is checked with Paystack before the system records it. Keep it on this computer only and never share it.">
+              <Field label="Paystack secret key (optional)" hint="Starts with sk_live_ or sk_test_. When saved, each school-fee payment is checked with Paystack before the system records it. Staff Payroll also uses it to send salary Mobile Money payments through Paystack Transfers when Transfers is enabled on your Paystack account. Keep it on this computer only and never share it.">
                 <input
                   type="password"
                   value={paystackSecret}
