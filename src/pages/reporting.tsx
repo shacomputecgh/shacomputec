@@ -23,6 +23,7 @@ import {
   subjectsForClass,
   teacherClasses,
   todayISO,
+  wasceAggregateOf,
 } from "../lib/store";
 import { grade, wasceGrade } from "../lib/types";
 import { printPage, saveFitPdf } from "../lib/pdf";
@@ -304,10 +305,12 @@ export function ClassMasterSheet() {
   function cellFor(studentId: string, subjectId: string) {
     const parts = sbaParts(db, studentId, subjectId, term);
     const recorded = isShs ? parts.shsStatus === "complete" : parts.total > 0;
-    if (!recorded) return { mark: "—", grade: "—", total: 0, recorded: false };
+    if (!recorded) return { mark: "—", grade: "—", gradeNum: null, total: 0, recorded: false };
+    const g = isShs ? wasceGrade(parts.total) : grade(parts.total);
     return {
       mark: parts.total.toFixed(1),
-      grade: isShs ? wasceGrade(parts.total).label : String(grade(parts.total).grade),
+      grade: isShs ? wasceGrade(parts.total).label : String(g.grade),
+      gradeNum: g.grade,
       total: parts.total,
       recorded: true,
     };
@@ -332,7 +335,16 @@ export function ClassMasterSheet() {
       const cells = listed.map((s) => ({ s, ...cellFor(student.id, s.id) }));
       const done = cells.filter((c) => c.recorded);
       const total = done.reduce((sum, c) => sum + c.total, 0);
-      return { student, cells, total, average: done.length ? total / done.length : 0 };
+      // Aggregate: like the report sheet. SHS takes the best three core grades
+      // plus the best three elective grades. Basic takes the six best grades.
+      // A lower number is better. "—" until enough grades are in.
+      const grades = done.map((c) => ({ subjectId: c.s.id, grade: c.gradeNum }));
+      const aggregate = isShs
+        ? wasceAggregateOf(grades)
+        : done.length
+        ? [...grades].map((g) => g.grade ?? 0).sort((a, b) => a - b).slice(0, 6).reduce((sum, g) => sum + g, 0)
+        : null;
+      return { student, cells, total, aggregate, average: done.length ? total / done.length : 0 };
     })
     .sort((a, b) => b.average - a.average)
     .map((row, index) => ({ ...row, position: index + 1 }));
@@ -363,7 +375,7 @@ export function ClassMasterSheet() {
           >
             {busy ? "Making PDF…" : "Download PDF"}
           </button>
-          <button className="btn btn-primary" onClick={printPage} disabled={!rows.length}>Print master sheet</button>
+          <button className="btn btn-primary" onClick={() => printPage({ landscape: true })} disabled={!rows.length}>Print master sheet</button>
         </div>
       </div>
       <Card className="no-print" style={{ marginBottom: 16 }}>
@@ -399,6 +411,7 @@ export function ClassMasterSheet() {
                     <th key={s.id} colSpan={2} className="num master-sub">{shortSubject(s.name)}</th>
                   ))}
                   <th rowSpan={2} className="num master-total">Total</th>
+                  <th rowSpan={2} className="num master-total">Aggregate</th>
                   <th rowSpan={2} className="num master-total">Average</th>
                   <th rowSpan={2} className="num master-total">Pos.</th>
                 </tr>
@@ -419,6 +432,7 @@ export function ClassMasterSheet() {
                       <td key={`${r.student.id}-${c.s.id}-grade`} className={`num master-grade${c.grade !== "—" ? ` g-${c.grade}` : ""}`}>{c.grade}</td>,
                     ])}
                     <td className="num master-total">{r.total ? r.total.toFixed(1) : "—"}</td>
+                    <td className="num master-total">{r.aggregate ?? "—"}</td>
                     <td className="num master-total">{r.average > 0 ? r.average.toFixed(1) : "—"}</td>
                     <td className="num master-total">{r.average > 0 ? r.position : "—"}</td>
                   </tr>
@@ -429,7 +443,9 @@ export function ClassMasterSheet() {
         )}
         <p style={{ margin: "6px 4px 0", fontSize: 11, color: "#33415c" }}>
           Each subject: raw mark first, then the grade. Total and average use only the subjects with a mark.
-          {isShs ? " SHS grades: A1 is best, F9 is a fail." : " Grades: 1 is best, 9 is a fail."}
+          {isShs
+            ? " SHS grades: A1 is best, F9 is a fail. Aggregate: best three core grades plus best three elective grades; lower is better."
+            : " Grades: 1 is best, 9 is a fail. Aggregate: sum of the six best grades; lower is better."}
         </p>
         <DeveloperFooter embedded />
       </div>

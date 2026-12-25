@@ -497,8 +497,8 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .pdf-mode .broadsheet-table, .pdf-mode .broadsheet-table th, .pdf-mode .broadsheet-table td { font-size: 10px !important; }
 .pdf-mode .broadsheet-table th, .pdf-mode .broadsheet-table td { padding: 3px 4px !important; }
 /* The master sheet carries two columns (mark and grade) for each subject. */
-.pdf-mode .master-table, .pdf-mode .master-table th, .pdf-mode .master-table td { font-size: 9px !important; }
-.pdf-mode .master-table th, .pdf-mode .master-table td { padding: 2px 3px !important; }
+.pdf-mode .master-table, .pdf-mode .master-table th, .pdf-mode .master-table td { font-size: 8.5px !important; }
+.pdf-mode .master-table th, .pdf-mode .master-table td { padding: 1px 2px !important; }
 /* The developer credit is part of every saved PDF. */
 .pdf-mode .print-footer { display: flex !important; }
 
@@ -540,8 +540,9 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
   /* The JHS broadsheet has up to 18 columns. Print it denser, so it stays A4 size. */
   .broadsheet-table, .broadsheet-table th, .broadsheet-table td { font-size: 10px !important; }
   .broadsheet-table th, .broadsheet-table td { padding: 3px 4px !important; }
-  .master-table, .master-table th, .master-table td { font-size: 9px !important; }
-  .master-table th, .master-table td { padding: 2px 3px !important; }
+  /* The master sheet has up to 27 columns. Dense text lets it print across A4 landscape. */
+  .master-table, .master-table th, .master-table td { font-size: 8.5px !important; }
+  .master-table th, .master-table td { padding: 1px 2px !important; }
   .table-wrap thead th, .table-wrap tbody tr:nth-child(even) td {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
