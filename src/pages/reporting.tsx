@@ -15,6 +15,7 @@ import {
   money,
   newId,
   rankedClass,
+  SHS_CORE_SUBJECTS,
   sbaParts,
   shortSubject,
   studentsInClass,
@@ -297,7 +298,7 @@ export function ClassMasterSheet() {
   const [busy, setBusy] = useState(false);
   const classroom = db.classes.find((c) => c.id === classId);
   const isShs = classroom?.level === "SHS";
-  const listed = classId ? subjectsForClass(db, classId) : [];
+  const pupils = classId ? studentsInClass(db, classId) : [];
 
   /** The raw mark and the grade of one pupil in one subject, from the report-sheet totals. */
   function cellFor(studentId: string, subjectId: string) {
@@ -312,7 +313,20 @@ export function ClassMasterSheet() {
     };
   }
 
-  const pupils = classId ? studentsInClass(db, classId) : [];
+  // Show the subjects the class really studies: SHS core subjects and the
+  // electives chosen for the class, and a language only when the class has a
+  // mark in it. Each active subject gets one column pair: mark, then grade.
+  const electives = classroom?.level === "SHS" ? classroom.electives ?? [] : [];
+  const classHasMark = (subjectId: string) =>
+    pupils.some((p) => {
+      const parts = sbaParts(db, p.id, subjectId, term);
+      return isShs ? parts.shsStatus === "complete" : parts.total > 0;
+    });
+  const listed = (classId ? subjectsForClass(db, classId) : []).filter((s) => {
+    if (s.id.startsWith("gh-") || s.id === "fre" || s.id === "arabic") return classHasMark(s.id);
+    if (!isShs || SHS_CORE_SUBJECTS.includes(s.id)) return true;
+    return electives.length ? electives.includes(s.id) : classHasMark(s.id);
+  });
   const rows = pupils
     .map((student) => {
       const cells = listed.map((s) => ({ s, ...cellFor(student.id, s.id) }));
