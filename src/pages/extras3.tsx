@@ -301,6 +301,7 @@ export function CommentBank() {
   const [error, setError] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
+  const [copyMsg, setCopyMsg] = useState("");
 
   async function aiDraft() {
     setAiBusy(true);
@@ -331,8 +332,29 @@ export function CommentBank() {
     update((current) => ({ ...current, comments: current.comments.filter((c) => c.id !== id) }));
   }
 
-  function copy(text: string) {
-    void navigator.clipboard?.writeText(text);
+  async function copy(text: string) {
+    setCopyMsg("");
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard is not available.");
+      await navigator.clipboard.writeText(text);
+      setCopyMsg("Comment copied.");
+    } catch {
+      // Some browsers block the clipboard. Try the older copy command instead.
+      try {
+        const box = document.createElement("textarea");
+        box.value = text;
+        box.setAttribute("readonly", "");
+        box.style.position = "fixed";
+        box.style.opacity = "0";
+        document.body.appendChild(box);
+        box.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(box);
+        setCopyMsg(ok ? "Comment copied." : "Could not copy. Select the comment text and copy it by hand.");
+      } catch {
+        setCopyMsg("Could not copy. Select the comment text and copy it by hand.");
+      }
+    }
   }
 
   return (
@@ -359,6 +381,7 @@ export function CommentBank() {
             </div>
             <div style={{ marginLeft: "auto", paddingBottom: 9 }} className="muted">{rows.length} comments</div>
           </div>
+          {copyMsg ? <div className="muted" style={{ paddingBottom: 8 }}>{copyMsg}</div> : null}
         </div>
         {rows.length === 0 ? <Empty text="No comments in this band." /> : (
           <div className="table-wrap">
