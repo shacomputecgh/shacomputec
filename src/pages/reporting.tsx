@@ -26,7 +26,7 @@ import {
   wasceAggregateOf,
 } from "../lib/store";
 import { grade, wasceGrade } from "../lib/types";
-import { printPage, saveFitPdf } from "../lib/pdf";
+import { printLandscape, printPage, saveFitPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
 import type { SPIPItem } from "../lib/types";
 import { Bar, Badge, Card, CardHead, Empty, Field, Modal, PageHead, Stat, ClassOptions, plural } from "../components/ui";
@@ -375,7 +375,7 @@ export function ClassMasterSheet() {
           >
             {busy ? "Making PDF…" : "Download PDF"}
           </button>
-          <button className="btn btn-primary" onClick={() => printPage({ landscape: true })} disabled={!rows.length}>Print master sheet</button>
+          <button className="btn btn-primary" onClick={printLandscape} disabled={!rows.length}>Print master sheet</button>
         </div>
       </div>
       <Card className="no-print" style={{ marginBottom: 16 }}>

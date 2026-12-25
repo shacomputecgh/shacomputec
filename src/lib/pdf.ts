@@ -21,29 +21,35 @@ function narrowestTable(): number {
  * Print the page. A page with a wide table gets landscape paper, so no column
  * falls off the edge. A table that is still too wide is shrunk to the paper.
  */
-export function printPage(options?: { landscape?: boolean }): void {
-  if (options?.landscape) {
-    // A sheet that must fill one A4 landscape page (the class master sheet).
-    // Measure the table with the same dense style it prints with, so the sheet
-    // fits the paper without the printer shrinking it twice.
-    const probe = document.createElement("style");
-    probe.textContent =
-      ".master-table, .master-table th, .master-table td { font-size: 8.5px !important; }" +
-      ".master-table th, .master-table td { padding: 1px 2px !important; }";
-    document.head.appendChild(probe);
-    const fitted = narrowestTable();
-    probe.remove();
-    const fitZoom = fitted > LANDSCAPE ? LANDSCAPE / fitted : 1;
-    const rule = document.createElement("style");
-    rule.textContent =
-      "@page { size: A4 landscape; margin: 0; }" +
-      (fitZoom < 1 ? `@media print { .content { zoom: ${fitZoom.toFixed(3)}; } }` : "");
-    document.head.appendChild(rule);
-    window.addEventListener("afterprint", () => rule.remove(), { once: true });
-    window.setTimeout(() => rule.remove(), 60000);
-    window.print();
-    return;
-  }
+/**
+ * Print a dense table page on one A4 landscape width (the class master sheet).
+ * The table is measured with the same dense style it prints with, so it fits
+ * the paper without the printer shrinking the text twice.
+ */
+export function printLandscape(): void {
+  const probe = document.createElement("style");
+  probe.textContent =
+    ".master-table, .master-table th, .master-table td { font-size: 8.5px !important; }" +
+    ".master-table th, .master-table td { padding: 1px 2px !important; }";
+  document.head.appendChild(probe);
+  const fitted = narrowestTable();
+  probe.remove();
+  const fitZoom = fitted > LANDSCAPE ? LANDSCAPE / fitted : 1;
+  const rule = document.createElement("style");
+  rule.textContent =
+    "@page { size: A4 landscape; margin: 0; }" +
+    (fitZoom < 1 ? `@media print { .content { zoom: ${fitZoom.toFixed(3)}; } }` : "");
+  document.head.appendChild(rule);
+  window.addEventListener("afterprint", () => rule.remove(), { once: true });
+  window.setTimeout(() => rule.remove(), 60000);
+  window.print();
+}
+
+/**
+ * Print the page. A page with a wide table gets landscape paper, so no column
+ * falls off the edge. A table that is still too wide is shrunk to the paper.
+ */
+export function printPage(): void {
   const widest = narrowestTable();
   if (widest <= PORTRAIT) {
     window.print();
