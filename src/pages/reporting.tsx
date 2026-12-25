@@ -4,6 +4,7 @@ import { useStore } from "../lib/StoreContext";
 import {
   attendanceRate,
   balanceFor,
+  baseClassName,
   classAverage,
   beceAggregateOf,
   collectedFor,
@@ -18,6 +19,7 @@ import {
   SHS_CORE_SUBJECTS,
   sbaParts,
   shortSubject,
+  sortClasses,
   studentsInClass,
   studentTotal,
   subjectsForClass,
@@ -28,7 +30,7 @@ import {
 import { grade, wasceGrade } from "../lib/types";
 import { printLandscape, printPage, saveFitPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
-import type { SPIPItem } from "../lib/types";
+import type { DB, SchoolClass, SPIPItem, Student, Subject } from "../lib/types";
 import { Bar, Badge, Card, CardHead, Empty, Field, Modal, PageHead, Stat, ClassOptions, plural } from "../components/ui";
 
 /* ---------------- School overview ---------------- */
@@ -289,50 +291,36 @@ export function Broadsheet() {
   );
 }
 
-/* ---------------- Class master sheet ---------------- */
+/* ---------------- Master sheets (one class, or a whole grade) ---------------- */
 
-export function ClassMasterSheet() {
-  const { db, user } = useStore();
-  const classes = teacherClasses(db, user!);
-  const [classId, setClassId] = useState(defaultClassId(db, classes));
-  const [term, setTerm] = useState(db.school.term);
-  const [busy, setBusy] = useState(false);
-  const classroom = db.classes.find((c) => c.id === classId);
-  const isShs = classroom?.level === "SHS";
-  const pupils = classId ? studentsInClass(db, classId) : [];
+/** True for the language subjects, which only show when a class has a mark. */
+const isLanguageSubject = (subjectId: string) =>
+  subjectId.startsWith("gh-") || subjectId === "fre" || subjectId === "arabic";
 
-  /** The raw mark and the grade of one pupil in one subject, from the report-sheet totals. */
-  function cellFor(studentId: string, subjectId: string) {
-    const parts = sbaParts(db, studentId, subjectId, term);
-    const recorded = isShs ? parts.shsStatus === "complete" : parts.total > 0;
-    if (!recorded) return { mark: "—", grade: "—", gradeNum: null, total: 0, recorded: false };
-    const g = isShs ? wasceGrade(parts.total) : grade(parts.total);
-    return {
-      mark: parts.total.toFixed(1),
-      grade: isShs ? wasceGrade(parts.total).label : String(g.grade),
-      gradeNum: g.grade,
-      total: parts.total,
-      recorded: true,
-    };
-  }
-
-  // Show the subjects the class really studies: SHS core subjects and the
-  // electives chosen for the class, and a language only when the class has a
-  // mark in it. Each active subject gets one column pair: mark, then grade.
-  const electives = classroom?.level === "SHS" ? classroom.electives ?? [] : [];
-  const classHasMark = (subjectId: string) =>
-    pupils.some((p) => {
-      const parts = sbaParts(db, p.id, subjectId, term);
-      return isShs ? parts.shsStatus === "complete" : parts.total > 0;
-    });
-  const listed = (classId ? subjectsForClass(db, classId) : []).filter((s) => {
-    if (s.id.startsWith("gh-") || s.id === "fre" || s.id === "arabic") return classHasMark(s.id);
-    if (!isShs || SHS_CORE_SUBJECTS.includes(s.id)) return true;
-    return electives.length ? electives.includes(s.id) : classHasMark(s.id);
-  });
-  const rows = pupils
+/**
+ * One row for each pupil: the raw mark and the grade of each subject, the
+ * Total, the Aggregate and the Average. Rows are ordered by average, and the
+ * position runs over every pupil in the list. Basic and SHS grades both work.
+ */
+function masterRowsFor(db: DB, pupils: Student[], listed: Subject[], term: number) {
+  const shsOf = (student: Student) => db.classes.find((c) => c.id === student.classId)?.level === "SHS";
+  return pupils
     .map((student) => {
-      const cells = listed.map((s) => ({ s, ...cellFor(student.id, s.id) }));
+      const isShs = shsOf(student);
+      const cells = listed.map((s) => {
+        const parts = sbaParts(db, student.id, s.id, term);
+        const recorded = isShs ? parts.shsStatus === "complete" : parts.total > 0;
+        if (!recorded) return { s, mark: "—", grade: "—", gradeNum: null as number | null, total: 0, recorded: false };
+        const g = isShs ? wasceGrade(parts.total) : grade(parts.total);
+        return {
+          s,
+          mark: parts.total.toFixed(1),
+          grade: isShs ? wasceGrade(parts.total).label : String(g.grade),
+          gradeNum: g.grade,
+          total: parts.total,
+          recorded: true,
+        };
+      });
       const done = cells.filter((c) => c.recorded);
       const total = done.reduce((sum, c) => sum + c.total, 0);
       // Aggregate: like the report sheet. SHS takes the best three core grades
@@ -348,6 +336,35 @@ export function ClassMasterSheet() {
     })
     .sort((a, b) => b.average - a.average)
     .map((row, index) => ({ ...row, position: index + 1 }));
+}
+
+/* ---------------- Class master sheet ---------------- */
+
+export function ClassMasterSheet() {
+  const { db, user } = useStore();
+  const classes = teacherClasses(db, user!);
+  const [classId, setClassId] = useState(defaultClassId(db, classes));
+  const [term, setTerm] = useState(db.school.term);
+  const [busy, setBusy] = useState(false);
+  const classroom = db.classes.find((c) => c.id === classId);
+  const isShs = classroom?.level === "SHS";
+  const pupils = classId ? studentsInClass(db, classId) : [];
+
+  // Show the subjects the class really studies: SHS core subjects and the
+  // electives chosen for the class, and a language only when the class has a
+  // mark in it. Each active subject gets one column pair: mark, then grade.
+  const electives = classroom?.level === "SHS" ? classroom.electives ?? [] : [];
+  const classHasMark = (subjectId: string) =>
+    pupils.some((p) => {
+      const parts = sbaParts(db, p.id, subjectId, term);
+      return isShs ? parts.shsStatus === "complete" : parts.total > 0;
+    });
+  const listed = (classId ? subjectsForClass(db, classId) : []).filter((s) => {
+    if (isLanguageSubject(s.id)) return classHasMark(s.id);
+    if (!isShs || SHS_CORE_SUBJECTS.includes(s.id)) return true;
+    return electives.length ? electives.includes(s.id) : classHasMark(s.id);
+  });
+  const rows = masterRowsFor(db, pupils, listed, term);
 
   return (
     <>
@@ -444,6 +461,185 @@ export function ClassMasterSheet() {
         <p style={{ margin: "6px 4px 0", fontSize: 11, color: "#33415c" }}>
           Each subject: raw mark first, then the grade. Total and average use only the subjects with a mark.
           {isShs
+            ? " SHS grades: A1 is best, F9 is a fail. Aggregate: best three core grades plus best three elective grades; lower is better."
+            : " Grades: 1 is best, 9 is a fail. Aggregate: sum of the six best grades; lower is better."}
+        </p>
+        <DeveloperFooter embedded />
+      </div>
+    </>
+  );
+}
+
+/* ---------------- Grade master sheet (all classes of one grade) ---------------- */
+
+export function GradeMasterSheet() {
+  const { db, user } = useStore();
+  const classes = teacherClasses(db, user!);
+  // One group for each grade: every stream with the same base name, for
+  // example "JHS 3" for JHS 3A, JHS 3B and JHS 3C.
+  const grades: { name: string; classes: SchoolClass[] }[] = [];
+  for (const c of sortClasses(classes)) {
+    const name = baseClassName(c.name, c.stream);
+    const found = grades.find((g) => g.name === name);
+    if (found) found.classes.push(c);
+    else grades.push({ name, classes: [c] });
+  }
+  const firstWithPupils = grades.find((g) => g.classes.some((c) => studentsInClass(db, c.id).length > 0));
+  const [gradeName, setGradeName] = useState((firstWithPupils ?? grades[0])?.name ?? "");
+  const [term, setTerm] = useState(db.school.term);
+  const [busy, setBusy] = useState(false);
+
+  const grade = grades.find((g) => g.name === gradeName);
+  const gradeClasses = grade?.classes ?? [];
+  const pupils = gradeClasses
+    .flatMap((c) => studentsInClass(db, c.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const levelOf = (student: Student) => db.classes.find((c) => c.id === student.classId)?.level;
+  const gradeIsShs = gradeClasses.length > 0 && gradeClasses.every((c) => c.level === "SHS");
+  const gradeHasMark = (subjectId: string) =>
+    pupils.some((p) => {
+      const parts = sbaParts(db, p.id, subjectId, term);
+      return levelOf(p) === "SHS" ? parts.shsStatus === "complete" : parts.total > 0;
+    });
+
+  // Every subject studied by any class in the grade, in subject order.
+  const seen = new Set<string>();
+  const union: Subject[] = [];
+  for (const c of gradeClasses) {
+    for (const s of subjectsForClass(db, c.id)) {
+      if (seen.has(s.id)) continue;
+      seen.add(s.id);
+      union.push(s);
+    }
+  }
+  const electives = new Set(gradeClasses.flatMap((c) => (c.level === "SHS" ? c.electives ?? [] : [])));
+  const listed = union.filter((s) => {
+    if (isLanguageSubject(s.id)) return gradeHasMark(s.id);
+    if (!gradeIsShs || SHS_CORE_SUBJECTS.includes(s.id)) return true;
+    return electives.size ? electives.has(s.id) : gradeHasMark(s.id);
+  });
+  const rows = masterRowsFor(db, pupils, listed, term);
+  // Two subjects can share a short name, for example Asante Twi and Akuapem
+  // Twi. Give each one its own name in the heading.
+  const shortNames = listed.map((s) => shortSubject(s.name));
+  const labelFor = (s: Subject) => {
+    const label = shortSubject(s.name);
+    if (shortNames.filter((x) => x === label).length === 1) return label;
+    return s.name.match(/\(([^)]+)\)/)?.[1] ?? label;
+  };
+  const classList = gradeClasses.map((c) => displayClass(db, c)).join(", ");
+  const classOf = (student: Student) => {
+    const c = db.classes.find((x) => x.id === student.classId);
+    return c ? displayClass(db, c) : "—";
+  };
+
+  return (
+    <>
+      <div className="page-head no-print">
+        <div>
+          <h1>Grade Master Sheet</h1>
+          <p>
+            Every pupil in one grade, across all its classes. Each subject shows the raw mark first, then the grade.
+            {gradeIsShs ? " SHS grades use WASSCE letters (A1 is best, F9 is a fail)." : " Grades run from 1 (best) to 9 (fail)."}
+          </p>
+        </div>
+        <div className="actions">
+          <button
+            className="btn"
+            disabled={busy || !rows.length}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const safeGrade = (gradeName || "grade").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                await saveFitPdf("grade-master-sheet", `Grade-Master-Sheet-${safeGrade}-term-${term}.pdf`, "landscape");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Making PDF…" : "Download PDF"}
+          </button>
+          <button className="btn btn-primary" onClick={printLandscape} disabled={!rows.length}>Print master sheet</button>
+        </div>
+      </div>
+      <Card className="no-print" style={{ marginBottom: 16 }}>
+        <div className="card-body">
+          <div className="filter-row" style={{ marginBottom: 0 }}>
+            <div className="field">
+              <label>Grade</label>
+              <select value={gradeName} onChange={(e) => setGradeName(e.target.value)}>
+                {grades.map((g) => (
+                  <option key={g.name} value={g.name}>
+                    {g.name}{g.classes.length > 1 ? ` (${g.classes.length} classes)` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field"><label>Term</label><select value={term} onChange={(e) => setTerm(Number(e.target.value))}>{[1, 2, 3].map((t) => <option key={t} value={t}>Term {t}</option>)}</select></div>
+            <div style={{ marginLeft: "auto", paddingBottom: 9 }} className="muted">
+              {plural(rows.length, "pupil")} · {plural(gradeClasses.length, "class", "classes")} · {plural(listed.length, "subject")}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <div className="report" id="grade-master-sheet" style={{ maxWidth: "none" }}>
+        <div className="report-head">
+          <h1>{db.school.name}</h1>
+          <div className="motto">{db.school.motto}</div>
+          <h2>
+            Grade master sheet — {gradeName || "—"}{classList ? ` (${classList})` : ""}, term {term} · {db.school.academicYear}
+          </h2>
+        </div>
+        {rows.length === 0 || listed.length === 0 ? (
+          <Empty text="Choose a grade with pupils and subjects to see the master sheet." />
+        ) : (
+          <div className="table-wrap">
+            <table className="broadsheet-table master-table">
+              <thead>
+                <tr>
+                  <th rowSpan={2}>#</th>
+                  <th rowSpan={2}>Student</th>
+                  <th rowSpan={2}>Class</th>
+                  {listed.map((s) => (
+                    <th key={s.id} colSpan={2} className="num master-sub">{labelFor(s)}</th>
+                  ))}
+                  <th rowSpan={2} className="num master-total">Total</th>
+                  <th rowSpan={2} className="num master-total">Aggregate</th>
+                  <th rowSpan={2} className="num master-total">Average</th>
+                  <th rowSpan={2} className="num master-total">Pos.</th>
+                </tr>
+                <tr>
+                  {listed.flatMap((s) => [
+                    <th key={`${s.id}-mark`} className="num master-mark">Mark</th>,
+                    <th key={`${s.id}-grade`} className="num master-grade">Grade</th>,
+                  ])}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.student.id}>
+                    <td className="num">{r.average > 0 ? r.position : "—"}</td>
+                    <td>{r.student.name}</td>
+                    <td>{classOf(r.student)}</td>
+                    {r.cells.flatMap((c) => [
+                      <td key={`${r.student.id}-${c.s.id}-mark`} className="num master-mark">{c.mark}</td>,
+                      <td key={`${r.student.id}-${c.s.id}-grade`} className={`num master-grade${c.grade !== "—" ? ` g-${c.grade}` : ""}`}>{c.grade}</td>,
+                    ])}
+                    <td className="num master-total">{r.total ? r.total.toFixed(1) : "—"}</td>
+                    <td className="num master-total">{r.aggregate ?? "—"}</td>
+                    <td className="num master-total">{r.average > 0 ? r.average.toFixed(1) : "—"}</td>
+                    <td className="num master-total">{r.average > 0 ? r.position : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p style={{ margin: "6px 4px 0", fontSize: 11, color: "#33415c" }}>
+          Each subject: raw mark first, then the grade. Total and average use only the subjects with a mark.
+          Position is across the whole grade.
+          {gradeIsShs
             ? " SHS grades: A1 is best, F9 is a fail. Aggregate: best three core grades plus best three elective grades; lower is better."
             : " Grades: 1 is best, 9 is a fail. Aggregate: sum of the six best grades; lower is better."}
         </p>
