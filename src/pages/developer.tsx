@@ -393,6 +393,7 @@ export function DeveloperConsole() {
       <PageHead
         title="Developer Console"
         subtitle="Admin console for SkulFlow by shacomputec only. No school admin, head teacher or teacher can open this page."
+        actions={<button className="btn btn-primary" onClick={() => navigate("/question-bank")}>Upload past questions</button>}
       />
 
       <div className="alert alert-info">

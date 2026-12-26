@@ -145,4 +145,41 @@ const GROUPS: SubjectGroup[] = [
   ],
 ];
 
-export const WASSCE_CORE_QUESTIONS = buildBank("WASSCE", "SHS", "pwc", GROUPS);
+// Extra rows complete the topics that only had written questions. They come
+// after the first bank and use their own id prefix, so the ids in saved school
+// data stay the same.
+const EXTRA_GROUPS: SubjectGroup[] = [
+  [
+    "eng",
+    [
+      ["Letter Writing", "Which of these is found in a formal letter but NOT in an informal letter?", "The official address of the receiver", "The date", "The salutation", "The address of the writer"],
+      ["Article Writing", "The main purpose of an article for a school magazine is to ___.", "inform and entertain readers", "list school fees", "record class attendance", "send a private message"],
+      ["Article Writing", "An article should have a title, an introduction, a ___ and a conclusion.", "body", "salutation", "stamp", "signature"],
+      ["Narrative Writing", "A narrative essay mainly tells ___.", "a story", "a list of facts", "a set of instructions", "a recipe"],
+      ["Narrative Writing", "The person who tells a story is called the ___.", "narrator", "director", "editor", "printer"],
+      ["Speech Writing", "A speech is written to be ___.", "delivered to an audience", "sent by post", "kept secret", "read silently alone"],
+      ["Speech Writing", "A formal speech usually begins with ___.", "a salutation to the audience", "the writer's phone number", "a list of references", "a postage stamp"],
+      ["Voice", "Choose the passive form of: 'The committee has approved the new policy.'", "The new policy has been approved by the committee.", "The new policy approved the committee.", "The committee was approved by the new policy.", "The new policy is approving the committee."],
+      ["Voice", "Choose the active form of: 'The letter was written by Ama.'", "Ama wrote the letter.", "Ama writes the letter.", "The letter wrote Ama.", "Ama has wrote the letter."],
+    ],
+  ],
+  [
+    "mat",
+    [
+      ["Simultaneous Equations", "Solve the equations x + y = 7 and x − y = 3. Find the value of x.", "5", "4", "3", "2"],
+      ["Simultaneous Equations", "Solve the equations 2x + y = 11 and x − y = 1. Find the value of x.", "4", "3", "5", "6"],
+    ],
+  ],
+  [
+    "sci",
+    [
+      ["Energy and Work", "A force of 10 N moves a box through 5 m in the direction of the force. Find the work done.", "50 J", "2 J", "15 J", "500 J"],
+      ["Energy and Work", "Power is the rate of doing ___.", "work", "mass", "temperature", "volume"],
+    ],
+  ],
+];
+
+export const WASSCE_CORE_QUESTIONS = [
+  ...buildBank("WASSCE", "SHS", "pwc", GROUPS),
+  ...buildBank("WASSCE", "SHS", "pwx", EXTRA_GROUPS),
+];

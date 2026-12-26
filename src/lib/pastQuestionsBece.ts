@@ -327,4 +327,66 @@ const GROUPS: SubjectGroup[] = [
   ],
 ];
 
-export const BECE_PAST_QUESTIONS = buildBank("BECE", "JHS", "pb", GROUPS);
+// Extra rows complete the topics that only had written questions, and add the
+// Physical and Health Education topics. They come after the first bank and use
+// their own id prefix, so the ids in saved school data stay the same.
+const EXTRA_GROUPS: SubjectGroup[] = [
+  [
+    "eng",
+    [
+      ["Composition", "A good composition has a beginning, a middle and ___.", "an ending", "a title only", "a list of names", "no full stops"],
+      ["Composition", "Which of these is the best opening sentence for a composition about your school?", "My school is a large school with many pupils.", "School is very big.", "I am writing about school.", "There are pupils."],
+      ["Composition", "Which sentence is the best ending for a composition about a market day?", "We went home tired but happy after a busy day at the market.", "That is all I want to say.", "Market day is good.", "I like the market."],
+      ["Reported Speech", "Change to indirect speech: 'I am tired,' said Ama. Choose the best answer.", "Ama said that she was tired.", "Ama said that I am tired.", "Ama says that she is tired.", "Ama said that she is tired."],
+      ["Letter Writing", "Which of these is found at the top of an informal letter?", "The address of the writer and the date", "The stamp", "The receiver's phone number", "The school timetable"],
+      ["Letter Writing", "A letter written to a friend is called a ___ letter.", "informal", "official", "formal", "business"],
+    ],
+  ],
+  [
+    "mat",
+    [
+      ["Simultaneous Equations", "Solve the equations x + y = 5 and x − y = 1. Find the value of x.", "3", "2", "4", "5"],
+      ["Simultaneous Equations", "If x + y = 10 and x − y = 2, find the value of y.", "4", "6", "8", "5"],
+    ],
+  ],
+  [
+    "sci",
+    [
+      ["Living Things", "Which of these is a characteristic of all living things?", "They reproduce", "They rust in water", "They melt when heated", "They never change"],
+      ["Living Things", "Which of these is a non-living thing?", "Stone", "Dog", "Maize plant", "Mushroom"],
+      ["Water Cycle", "The change of water vapour into liquid water is called ___.", "condensation", "evaporation", "precipitation", "filtration"],
+      ["Water Cycle", "Heat from the sun causes water in rivers and seas to ___.", "evaporate", "freeze", "condense", "settle"],
+      ["Water", "Which of these is a source of water in a community?", "Borehole", "Cement", "Sand", "Clay"],
+      ["Water", "Which of these is a way to keep drinking water safe?", "Boil it and keep it covered", "Leave it open in the sun", "Store it in a dirty container", "Add sand to it"],
+      ["Energy and Work", "Work is done when a force moves an object through a ___.", "distance", "temperature", "colour", "sound"],
+      ["Energy and Work", "The unit of work is the ___.", "joule", "newton", "watt", "metre"],
+    ],
+  ],
+  [
+    "soc",
+    [
+      ["Development", "Which of these is an indicator of national development?", "High life expectancy", "High illiteracy rate", "High poverty rate", "High unemployment rate"],
+      ["Development", "Which of these best helps national development?", "Quality education for all citizens", "Selling all public property", "Refusing to pay taxes", "Stopping all foreign trade"],
+    ],
+  ],
+  [
+    "phe",
+    [
+      ["Athletics", "A sprint race is started by the signal of the ___.", "starter's gun", "finishing tape", "bell", "flag at the finish"],
+      ["Athletics", "Which of these is a field event in athletics?", "Long jump", "100 m dash", "400 m race", "Relay race"],
+      ["Athletics", "A relay race is run by a ___.", "team of runners", "single runner", "referee", "goalkeeper"],
+      ["Gymnastics", "A forward roll in gymnastics is also called a ___.", "somersault", "handstand", "cartwheel", "vault"],
+      ["Gymnastics", "Which of these is a piece of gymnastics apparatus?", "Vaulting horse", "Football", "Javelin", "Hockey stick"],
+      ["First Aid", "The first step in first aid for a small cut is to ___.", "wash it with clean water", "rub salt on it", "cover it with mud", "apply a hot iron"],
+      ["First Aid", "A triangular bandage is mainly used to make a ___ in first aid.", "sling", "splint", "crutch", "stretcher"],
+      ["Health Education", "Which of these is a communicable disease?", "Cholera", "Diabetes", "Rickets", "Night blindness"],
+      ["Health Education", "Which of these is a sign of good personal hygiene?", "Taking a bath every day", "Sharing a toothbrush", "Wearing dirty clothes", "Walking barefoot in dirty water"],
+      ["Sports and Games", "How many players from one football team are on the field at the start of a match?", "11", "9", "7", "10"],
+    ],
+  ],
+];
+
+export const BECE_PAST_QUESTIONS = [
+  ...buildBank("BECE", "JHS", "pb", GROUPS),
+  ...buildBank("BECE", "JHS", "pbx", EXTRA_GROUPS),
+];

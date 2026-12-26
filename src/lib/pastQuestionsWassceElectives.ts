@@ -334,4 +334,40 @@ const GROUPS: SubjectGroup[] = [
   ],
 ];
 
-export const WASSCE_ELECTIVE_QUESTIONS = buildBank("WASSCE", "SHS", "pwe", GROUPS);
+// Extra electives cover History and Arabic. They come after the first bank and
+// use their own id prefix, so the ids in saved school data stay the same.
+const EXTRA_GROUPS: SubjectGroup[] = [
+  [
+    "hist",
+    [
+      ["Colonial Rule", "Ghana was formerly known as the ___.", "Gold Coast", "Ivory Coast", "Slave Coast", "Grain Coast"],
+      ["Colonial Rule", "The British colony of the Gold Coast gained independence in ___.", "1957", "1945", "1960", "1966"],
+      ["Pre-Colonial States", "The Ashanti Kingdom was founded by ___.", "Osei Tutu", "Kwame Nkrumah", "Yaa Asantewaa", "George Maclean"],
+      ["Pre-Colonial States", "The capital of the Ashanti Kingdom is ___.", "Kumasi", "Accra", "Tamale", "Cape Coast"],
+      ["Nationalism", "The United Gold Coast Convention (UGCC) was formed in ___.", "1947", "1937", "1957", "1960"],
+      ["Nationalism", "Who founded the Convention People's Party (CPP)?", "Kwame Nkrumah", "J. B. Danquah", "Kofi Abrefa Busia", "Edward Akufo-Addo"],
+      ["Ghanaian History", "Ghana became a republic on ___.", "1 July 1960", "6 March 1957", "24 February 1966", "7 January 1993"],
+      ["Ghanaian History", "The first President of the First Republic of Ghana was ___.", "Kwame Nkrumah", "Kofi Abrefa Busia", "Jerry John Rawlings", "John Atta Mills"],
+      ["World History", "The Second World War ended in the year ___.", "1945", "1918", "1939", "1957"],
+      ["World History", "The Berlin Conference of 1884–1885 was held to ___.", "share Africa among European powers", "end the slave trade", "form the United Nations", "create ECOWAS"],
+    ],
+  ],
+  [
+    "arabic",
+    [
+      ["Arabic Alphabet", "How many letters are in the Arabic alphabet?", "28", "26", "30", "24"],
+      ["Arabic Alphabet", "The Arabic language is written from ___ to ___.", "right to left", "left to right", "top to bottom", "bottom to top"],
+      ["Greetings", "'Assalamu alaikum' means ___.", "Peace be upon you", "Good morning", "Thank you", "How are you?"],
+      ["Vocabulary", "'Kitab' in Arabic means ___.", "book", "pen", "house", "school"],
+      ["Vocabulary", "'Qalam' in Arabic means ___.", "pen", "book", "table", "door"],
+      ["Numbers", "'Thalatha' in Arabic is the number ___.", "3", "4", "5", "7"],
+      ["Grammar", "The Arabic definite article is ___.", "Al-", "La-", "Wa-", "Bi-"],
+      ["Grammar", "The Arabic word for 'teacher' is ___.", "Mudarris", "Tilmidh", "Kitab", "Madrasah"],
+    ],
+  ],
+];
+
+export const WASSCE_ELECTIVE_QUESTIONS = [
+  ...buildBank("WASSCE", "SHS", "pwe", GROUPS),
+  ...buildBank("WASSCE", "SHS", "pwy", EXTRA_GROUPS),
+];

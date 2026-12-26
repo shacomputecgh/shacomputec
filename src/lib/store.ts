@@ -39,20 +39,38 @@ export function loadDB(seed: DB): DB {
         filledLists = true;
       }
     }
-    // Add the standard BECE and WASSCE past-question bank once. The school's own
+    // Add the standard BECE and WASSCE past-question bank. The school's own
     // questions stay, and a question the school removes stays removed.
-    const pastKey = "sunrise.past-questions.v1";
-    if (!localStorage.getItem(pastKey)) {
-      let addedPast = false;
-      for (const q of PAST_QUESTIONS) {
-        if (!parsed.questions.some((x) => x.id === q.id)) {
-          parsed.questions.push(structuredClone(q));
-          addedPast = true;
-        }
-      }
-      localStorage.setItem(pastKey, "1");
-      if (addedPast) filledLists = true;
+    // `seen` remembers every standard question already offered, so new standard
+    // questions can be added later without bringing removed ones back.
+    const seenKey = "sunrise.past-questions.seen";
+    const storedSeen = localStorage.getItem(seenKey);
+    let seenIds: string[] = [];
+    try {
+      const parsedSeen = JSON.parse(storedSeen ?? "[]");
+      if (Array.isArray(parsedSeen)) seenIds = parsedSeen.filter((x): x is string => typeof x === "string");
+    } catch {
+      seenIds = [];
     }
+    const seen = new Set(seenIds);
+    if (!storedSeen && localStorage.getItem("sunrise.past-questions.v1")) {
+      // Older data already got the first bank (pb1..., pwc1..., pwe1...). Treat
+      // all of those ids as seen, so a question the school removed does not come
+      // back. The newer rows use pbx, pwx and pwy ids, so they are added once.
+      for (const q of PAST_QUESTIONS) if (/^p(b|wc|we)\d+$/.test(q.id)) seen.add(q.id);
+    }
+    let addedPast = false;
+    for (const q of PAST_QUESTIONS) {
+      if (seen.has(q.id)) continue;
+      if (!parsed.questions.some((x) => x.id === q.id)) {
+        parsed.questions.push(structuredClone(q));
+        addedPast = true;
+      }
+    }
+    for (const q of PAST_QUESTIONS) seen.add(q.id);
+    const seenNext = JSON.stringify([...seen]);
+    if (seenNext !== storedSeen) localStorage.setItem(seenKey, seenNext);
+    if (addedPast) filledLists = true;
     if (!parsed.school || typeof parsed.school !== "object") {
       parsed.school = seeded.school;
       filledLists = true;

@@ -378,6 +378,10 @@ tbody tr:hover td { background: #f6f9ff; }
 /* Every second row on a long list has a pale stripe, so the eye keeps its line. */
 tbody tr:nth-child(even) td { background: #fcfdff; }
 tbody tr:nth-child(even):hover td { background: #f5f8ff; }
+/* A topic heading row in the Question Bank groups the rows under their topic. */
+tbody tr.topic-row td { background: #eaf1fa; color: var(--navy-800); font-weight: 700; font-size: 12.5px; padding: 8px 16px; border-top: 2px solid #d9e4f2; border-bottom: 1px solid #d9e4f2; }
+tbody tr.topic-row:hover td { background: #eaf1fa; }
+tbody tr.topic-row:first-child td { border-top: 0; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .cell-person { display: flex; align-items: center; gap: 10px; }
 .cell-person .avatar { width: 30px; height: 30px; font-size: 11px; flex: 0 0 30px; background: var(--accent-soft); color: var(--navy-700); box-shadow: none; }

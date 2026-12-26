@@ -1,6 +1,9 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
 import { useStore } from "../lib/StoreContext";
-import { newId, todayISO } from "../lib/store";
+import { downloadCSV, newId, todayISO } from "../lib/store";
+import { UPLOAD_COLUMNS, UPLOAD_TEMPLATE_ROWS, normaliseQuestionText, parsePastQuestionUpload } from "../lib/pastQuestionUpload";
+import type { UploadResult } from "../lib/pastQuestionUpload";
 import { draftComment } from "../lib/workAI";
 import type { CommentTemplate, Question, QuestionType, Requisition, RequisitionStatus } from "../lib/types";
 import { Badge, Card, Empty, Field, Modal, PageHead, Stat } from "../components/ui";
@@ -12,18 +15,28 @@ const LEVELS: Question["level"][] = ["All", "KG", "Primary", "JHS", "SHS"];
 const EXAMS = ["All", "BECE", "WASSCE"];
 const PAGE_SIZE = 25;
 
+/** A question with no topic is grouped under General. */
+const groupOf = (q: Question) => q.topic?.trim() || "General";
+const groupKey = (q: Question) => `${q.subjectId}|${groupOf(q)}`;
+
 export function QuestionBank() {
-  const { db, rawDb, update } = useStore();
+  const { db, rawDb, update, user } = useStore();
+  const isDeveloper = user?.role === "developer";
   const [subjectId, setSubjectId] = useState("All");
   const [level, setLevel] = useState("All");
   const [exam, setExam] = useState("All");
   const [year, setYear] = useState("All");
+  const [topic, setTopic] = useState("All");
   const [query, setQuery] = useState("");
   const [showAnswers, setShowAnswers] = useState(false);
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ subjectId: db.subjects[0]?.id ?? "", level: "Primary" as Question["level"], type: "Objective" as QuestionType, text: "", marks: "1" });
+  const [form, setForm] = useState({ subjectId: db.subjects[0]?.id ?? "", level: "Primary" as Question["level"], type: "Objective" as QuestionType, topic: "", text: "", marks: "1" });
   const [error, setError] = useState("");
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadText, setUploadText] = useState("");
+  const [uploadMsg, setUploadMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
 
   // The question bank covers both levels, so subject names come from the full school list.
   const subjectNames = useMemo(() => new Map(rawDb.subjects.map((s) => [s.id, s.name])), [rawDb.subjects]);
@@ -40,13 +53,30 @@ export function QuestionBank() {
   const beceCount = useMemo(() => db.questions.filter((q) => q.exam === "BECE").length, [db.questions]);
   const wassceCount = useMemo(() => db.questions.filter((q) => q.exam === "WASSCE").length, [db.questions]);
 
+  // Topics that fit the other filters. The Topic list changes with the subject.
+  const topicOptions = useMemo(() => {
+    const list = new Set<string>();
+    for (const q of db.questions) {
+      if (subjectId !== "All" && q.subjectId !== subjectId) continue;
+      if (level !== "All" && q.level !== level) continue;
+      if (exam !== "All" && q.exam !== exam) continue;
+      if (year !== "All" && q.year !== year) continue;
+      list.add(groupOf(q));
+    }
+    return [...list].sort((a, b) => a.localeCompare(b));
+  }, [db.questions, subjectId, level, exam, year]);
+
+  // Questions come out topic by topic: by subject, then by topic, objectives first.
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return db.questions.filter((q) => {
+    const typeOrder: Record<string, number> = { Objective: 0, "Short answer": 1, Essay: 2 };
+    const nameOf = (q: Question) => (subjectNames.get(q.subjectId) ?? q.subjectId).toLowerCase();
+    const filtered = db.questions.filter((q) => {
       if (subjectId !== "All" && q.subjectId !== subjectId) return false;
       if (level !== "All" && q.level !== level) return false;
       if (exam !== "All" && q.exam !== exam) return false;
       if (year !== "All" && q.year !== year) return false;
+      if (topic !== "All" && groupOf(q) !== topic) return false;
       if (needle) {
         const subject = subjectNames.get(q.subjectId) ?? q.subjectId;
         const hay = `${q.text} ${q.topic ?? ""} ${q.answer ?? ""} ${subject} ${q.year ?? ""}`.toLowerCase();
@@ -54,12 +84,48 @@ export function QuestionBank() {
       }
       return true;
     });
-  }, [db.questions, subjectId, level, exam, year, query, subjectNames]);
+    return filtered.sort((a, b) => {
+      const subjectDiff = nameOf(a).localeCompare(nameOf(b));
+      if (subjectDiff !== 0) return subjectDiff;
+      const topicDiff = groupOf(a).toLowerCase().localeCompare(groupOf(b).toLowerCase());
+      if (topicDiff !== 0) return topicDiff;
+      const typeDiff = (typeOrder[a.type] ?? 3) - (typeOrder[b.type] ?? 3);
+      if (typeDiff !== 0) return typeDiff;
+      const yearDiff = (b.year ?? "").localeCompare(a.year ?? "");
+      if (yearDiff !== 0) return yearDiff;
+      return a.text.localeCompare(b.text);
+    });
+  }, [db.questions, subjectId, level, exam, year, topic, query, subjectNames]);
+
+  const groupCounts = useMemo(() => {
+    const map = new Map<string, { total: number; objectives: number }>();
+    for (const q of rows) {
+      const key = groupKey(q);
+      const entry = map.get(key) ?? { total: 0, objectives: 0 };
+      entry.total += 1;
+      if (q.type === "Objective") entry.objectives += 1;
+      map.set(key, entry);
+    }
+    return map;
+  }, [rows]);
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, totalPages);
   const start = (current - 1) * PAGE_SIZE;
   const visible = rows.slice(start, start + PAGE_SIZE);
+
+  // Topic headings for the rows on this page. A topic that runs on to the next
+  // page gets its heading again at the top of that page.
+  const groups = useMemo(() => {
+    const out: { key: string; subject: string; topic: string; rows: Question[] }[] = [];
+    for (const q of visible) {
+      const key = groupKey(q);
+      const last = out[out.length - 1];
+      if (last && last.key === key) last.rows.push(q);
+      else out.push({ key, subject: subjectLabel(q.subjectId), topic: groupOf(q), rows: [q] });
+    }
+    return out;
+  }, [visible, subjectNames]);
 
   function add() {
     if (!form.text.trim()) {
@@ -78,9 +144,10 @@ export function QuestionBank() {
       type: form.type,
       text: form.text.trim(),
       marks,
+      ...(form.topic.trim() ? { topic: form.topic.trim() } : {}),
     };
     update((current) => ({ ...current, questions: [entry, ...current.questions] }));
-    setForm({ ...form, text: "", marks: "1" });
+    setForm({ ...form, topic: "", text: "", marks: "1" });
     setOpen(false);
     setError("");
   }
@@ -89,13 +156,83 @@ export function QuestionBank() {
     update((current) => ({ ...current, questions: current.questions.filter((q) => q.id !== id) }));
   }
 
+  function loadUploadFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setUploadText(String(reader.result ?? ""));
+      setUploadMsg({ ok: true, text: `Loaded ${file.name}. Click "Upload questions" to check and add it.` });
+    };
+    reader.onerror = () => setUploadMsg({ ok: false, text: "Could not read the file. Try again." });
+    reader.readAsText(file);
+    if (uploadRef.current) uploadRef.current.value = "";
+  }
+
+  function uploadQuestions() {
+    const text = uploadText.trim();
+    if (!text) {
+      setUploadMsg({ ok: false, text: "Choose a file or paste CSV rows first." });
+      return;
+    }
+    let result: UploadResult;
+    try {
+      result = parsePastQuestionUpload(text, rawDb.subjects);
+    } catch (err) {
+      setUploadMsg({ ok: false, text: err instanceof Error ? err.message : "The file could not be read." });
+      return;
+    }
+    const existing = new Set(db.questions.map((q) => `${q.subjectId}|${normaliseQuestionText(q.text)}`));
+    const added: Question[] = [];
+    let skipped = 0;
+    for (const q of result.questions) {
+      const key = `${q.subjectId}|${normaliseQuestionText(q.text)}`;
+      if (existing.has(key)) {
+        skipped += 1;
+        continue;
+      }
+      existing.add(key);
+      added.push({
+        id: newId("pq"),
+        subjectId: q.subjectId,
+        level: q.level,
+        type: q.type,
+        text: q.text,
+        marks: q.marks,
+        exam: q.exam,
+        ...(q.year ? { year: q.year } : {}),
+        topic: q.topic,
+        ...(q.answer ? { answer: q.answer } : {}),
+      });
+    }
+    if (added.length) update((current) => ({ ...current, questions: [...added, ...current.questions] }));
+    const parts: string[] = [];
+    if (added.length) parts.push(`${added.length} question${added.length === 1 ? "" : "s"} added to the bank.`);
+    if (skipped) parts.push(`${skipped} duplicate${skipped === 1 ? "" : "s"} skipped.`);
+    const errCount = result.errors.length;
+    if (errCount) parts.push(`${errCount} row${errCount === 1 ? "" : "s"} not added.`);
+    if (!parts.length) parts.push("No questions were found in the file.");
+    const shownErrors = result.errors.slice(0, 8).join(" ");
+    const moreErrors = errCount > 8 ? ` And ${errCount - 8} more.` : "";
+    setUploadMsg({
+      ok: added.length > 0 || (skipped > 0 && errCount === 0),
+      text: `${parts.join(" ")}${shownErrors ? ` ${shownErrors}${moreErrors}` : ""}`,
+    });
+    if (added.length) {
+      setUploadText("");
+      setTopic("All");
+      setPage(1);
+    }
+  }
+
   return (
     <>
       <PageHead
         title="Question Bank"
-        subtitle="Reusable questions with a standard bank of more than 500 BECE and WASSCE past questions and answers."
+        subtitle="Questions arranged topic by topic for every subject, with objective questions and a standard bank of BECE and WASSCE past questions and answers."
         actions={<>
           <button className="btn" onClick={() => setShowAnswers((v) => !v)}>{showAnswers ? "Hide answers" : "Show answers"}</button>
+          {isDeveloper ? <button className="btn" onClick={() => { setUploadMsg(null); setUploadOpen(true); }}>Upload past questions</button> : null}
           <button className="btn btn-primary" onClick={() => { setError(""); setOpen(true); }}>Add question</button>
         </>}
       />
@@ -103,7 +240,7 @@ export function QuestionBank() {
         <Stat label="Questions" value={db.questions.length} />
         <Stat label="BECE" value={beceCount} foot="JHS past questions" />
         <Stat label="WASSCE" value={wassceCount} foot="SHS past questions" />
-        <Stat label="Showing" value={rows.length} />
+        <Stat label="Showing" value={rows.length} foot={`${groupCounts.size} topics`} />
       </div>
 
       <Card>
@@ -111,27 +248,34 @@ export function QuestionBank() {
           <div className="filter-row">
             <div className="field">
               <label>Exam</label>
-              <select value={exam} onChange={(e) => { setExam(e.target.value); setPage(1); }}>
+              <select value={exam} onChange={(e) => { setExam(e.target.value); setTopic("All"); setPage(1); }}>
                 {EXAMS.map((x) => <option key={x}>{x}</option>)}
               </select>
             </div>
             <div className="field">
               <label>Subject</label>
-              <select value={subjectId} onChange={(e) => { setSubjectId(e.target.value); setPage(1); }}>
+              <select value={subjectId} onChange={(e) => { setSubjectId(e.target.value); setTopic("All"); setPage(1); }}>
                 <option>All</option>
                 {subjectOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="field">
+              <label>Topic</label>
+              <select value={topic} onChange={(e) => { setTopic(e.target.value); setPage(1); }}>
+                <option>All</option>
+                {topicOptions.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+            <div className="field">
               <label>Level</label>
-              <select value={level} onChange={(e) => { setLevel(e.target.value); setPage(1); }}>
+              <select value={level} onChange={(e) => { setLevel(e.target.value); setTopic("All"); setPage(1); }}>
                 <option>All</option>
                 {LEVELS.filter((l) => l !== "All").map((l) => <option key={l}>{l}</option>)}
               </select>
             </div>
             <div className="field">
               <label>Year</label>
-              <select value={year} onChange={(e) => { setYear(e.target.value); setPage(1); }}>
+              <select value={year} onChange={(e) => { setYear(e.target.value); setTopic("All"); setPage(1); }}>
                 <option>All</option>
                 {years.map((y) => <option key={y}>{y}</option>)}
               </select>
@@ -153,22 +297,34 @@ export function QuestionBank() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((q) => (
-                  <tr key={q.id}>
-                    <td>{q.exam ? <Badge tone={q.exam === "BECE" ? "gold" : "navy"}>{q.exam}</Badge> : <Badge>School</Badge>}</td>
-                    <td>{q.year ?? "—"}</td>
-                    <td>{subjectLabel(q.subjectId)}</td>
-                    <td>{q.level}</td>
-                    <td><Badge tone={q.type === "Essay" ? "navy" : q.type === "Objective" ? "gold" : "neutral"}>{q.type}</Badge></td>
-                    <td>
-                      {q.text}
-                      {q.topic ? <small style={{ display: "block", color: "var(--ink-soft)" }}>{q.topic}</small> : null}
-                    </td>
-                    {showAnswers ? <td>{q.answer ?? "—"}</td> : null}
-                    <td className="num">{q.marks}</td>
-                    <td className="num"><button className="btn btn-sm" onClick={() => remove(q.id)}>Remove</button></td>
-                  </tr>
-                ))}
+                {groups.map((group) => {
+                  const counts = groupCounts.get(group.key) ?? { total: group.rows.length, objectives: 0 };
+                  return (
+                    <Fragment key={`${group.key}-${group.rows[0].id}`}>
+                      <tr className="topic-row">
+                        <td colSpan={showAnswers ? 9 : 8}>
+                          <span>{group.subject} · {group.topic}</span>
+                          <span className="muted" style={{ marginLeft: 10, fontWeight: 500 }}>
+                            {counts.total} {counts.total === 1 ? "question" : "questions"} · {counts.objectives} objective
+                          </span>
+                        </td>
+                      </tr>
+                      {group.rows.map((q) => (
+                        <tr key={q.id}>
+                          <td>{q.exam ? <Badge tone={q.exam === "BECE" ? "gold" : "navy"}>{q.exam}</Badge> : <Badge>School</Badge>}</td>
+                          <td>{q.year ?? "—"}</td>
+                          <td>{subjectLabel(q.subjectId)}</td>
+                          <td>{q.level}</td>
+                          <td><Badge tone={q.type === "Essay" ? "navy" : q.type === "Objective" ? "gold" : "neutral"}>{q.type}</Badge></td>
+                          <td>{q.text}</td>
+                          {showAnswers ? <td>{q.answer ?? "—"}</td> : null}
+                          <td className="num">{q.marks}</td>
+                          <td className="num"><button className="btn btn-sm" onClick={() => remove(q.id)}>Remove</button></td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -206,7 +362,38 @@ export function QuestionBank() {
             </Field>
             <Field label="Marks"><input type="number" min={1} value={form.marks} onChange={(e) => setForm({ ...form, marks: e.target.value })} /></Field>
           </div>
+          <Field label="Topic" hint="Used to group the question under its topic in the bank."><input value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="e.g. Fractions" /></Field>
           <Field label="Question"><textarea rows={4} value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} /></Field>
+        </Modal>
+      ) : null}
+
+      {uploadOpen ? (
+        <Modal
+          title="Upload past questions"
+          error={uploadMsg && !uploadMsg.ok ? uploadMsg.text : ""}
+          onClose={() => { setUploadOpen(false); setUploadMsg(null); }}
+          footer={<>
+            <button className="btn" type="button" onClick={() => downloadCSV("past-questions-template.csv", [...UPLOAD_COLUMNS], UPLOAD_TEMPLATE_ROWS)}>Download CSV template</button>
+            <button className="btn" onClick={() => { setUploadOpen(false); setUploadMsg(null); }}>Close</button>
+            <button className="btn btn-primary" onClick={uploadQuestions}>Upload questions</button>
+          </>}
+        >
+          <p className="muted" style={{ marginTop: 0 }}>
+            Upload a CSV or JSON file of past questions. Only the developer account sees this button.
+            The columns are: Exam (BECE or WASSCE), Year, Subject, Level, Topic, Type, Question, OptionA, OptionB, OptionC, OptionD, Answer, Marks.
+          </p>
+          <p className="muted">
+            For an objective question, fill the options and put the correct letter (A to D) or the exact option text in Answer.
+            For a written question, put the marking guide in Answer.
+            Write the subject name, such as Mathematics or English Language. A question that already exists is skipped.
+          </p>
+          {uploadMsg && uploadMsg.ok ? <div className="alert alert-info">{uploadMsg.text}</div> : null}
+          <Field label="Question file (CSV or JSON)">
+            <input ref={uploadRef} type="file" accept=".csv,.json,text/csv,application/json" onChange={loadUploadFile} />
+          </Field>
+          <Field label="Or paste CSV or JSON rows" hint="The first row must be the column headings. Download the template to see the order.">
+            <textarea rows={7} value={uploadText} onChange={(e) => setUploadText(e.target.value)} placeholder="Exam,Year,Subject,Level,Topic,Type,Question,OptionA,OptionB,OptionC,OptionD,Answer,Marks" />
+          </Field>
         </Modal>
       ) : null}
     </>
