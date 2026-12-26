@@ -1,6 +1,6 @@
 import type { Question } from "./types";
 
-export type PastQuestionExam = "BECE" | "WASSCE";
+export type PastQuestionExam = "BECE" | "WASSCE" | "Mock";
 
 /** A standard BECE or WASSCE past question with its answer or marking guide. */
 export interface PastQuestion extends Question {
@@ -15,7 +15,7 @@ export interface PastQuestion extends Question {
 export type McqRow = [topic: string, prompt: string, correct: string, wrong1: string, wrong2: string, wrong3: string];
 
 /** One written row: topic, type, marks, question, marking guide. */
-export type TheoryRow = [topic: string, type: "Short answer" | "Essay", marks: number, prompt: string, answer: string];
+export type TheoryRow = [topic: string, type: "Short answer" | "Essay" | "Practical", marks: number, prompt: string, answer: string];
 
 /** A subject group: subject id, objective rows, and optional written rows. */
 export type SubjectGroup = [subjectId: string, rows: McqRow[], theory?: TheoryRow[]];
@@ -27,7 +27,8 @@ export function buildBank(
   exam: PastQuestionExam,
   level: "JHS" | "SHS",
   prefix: string,
-  groups: SubjectGroup[]
+  groups: SubjectGroup[],
+  fixedYear?: string
 ): PastQuestion[] {
   const out: PastQuestion[] = [];
   let n = 0;
@@ -41,7 +42,7 @@ export function buildBank(
       const order = [...options.slice(shift), ...options.slice(0, shift)];
       const letter = LETTERS[order.indexOf(correct)];
       const text = `${prompt}  A. ${order[0]}  B. ${order[1]}  C. ${order[2]}  D. ${order[3]}`;
-      const year = YEARS[(yearAt + i) % YEARS.length];
+      const year = fixedYear ?? YEARS[(yearAt + i) % YEARS.length];
       out.push({
         id: `${prefix}${++n}`,
         subjectId,
@@ -66,7 +67,7 @@ export function buildBank(
         text: prompt,
         marks,
         exam,
-        year: YEARS[(yearAt + i) % YEARS.length],
+        year: fixedYear ?? YEARS[(yearAt + i) % YEARS.length],
         topic,
         answer,
         standard: true,

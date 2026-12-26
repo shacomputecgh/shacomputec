@@ -1,6 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { ChangeEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { PageHead, Card, CardHead, Field, Badge } from "../components/ui";
+import { PageHead, Card, CardHead, Field, Badge, Modal } from "../components/ui";
+import { useStore } from "../lib/StoreContext";
+import { newId } from "../lib/store";
+import { extractPdfText } from "../lib/pdfText";
+import { parsePdfText } from "../lib/examPaperParser";
+import { normaliseQuestionText } from "../lib/pastQuestionUpload";
+import type { Question } from "../lib/types";
 import { ADMISSION_LEVEL_NAMES, loadDeveloperAdmissions, saveAdmissionsCsv, saveAdmissionsExcel } from "../lib/admissions";
 import type { AdmissionApplication } from "../lib/admissions";
 import { activateLicense, LICENSE_PLANS, scopeLabel } from "../lib/license";
@@ -74,6 +81,7 @@ function onWebsite(): boolean {
 
 export function DeveloperConsole() {
   const navigate = useNavigate();
+  const { db, rawDb, update } = useStore();
   const [issued, setIssued] = useState<IssuedKey[]>(() => loadIssued());
   const [planId, setPlanId] = useState<LicenseScope>("school");
   const [scopeId, setScopeId] = useState("");
@@ -106,6 +114,39 @@ export function DeveloperConsole() {
   const [admSchools, setAdmSchools] = useState<{ slug: string; schoolName: string; open: boolean; updatedAt: string }[]>([]);
   const [admApps, setAdmApps] = useState<AdmissionApplication[]>([]);
   const [admSlug, setAdmSlug] = useState("");
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfText, setPdfText] = useState("");
+  const [pdfMsg, setPdfMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pdfExam, setPdfExam] = useState<"BECE" | "WASSCE" | "Mock">("Mock");
+  const [pdfSubject, setPdfSubject] = useState(() => (rawDb.subjects.some((s) => s.id === "ict") ? "ict" : rawDb.subjects[0]?.id ?? ""));
+  const [pdfLevel, setPdfLevel] = useState<"KG" | "Primary" | "JHS" | "SHS">("JHS");
+  const [pdfYear, setPdfYear] = useState(() => new Date().getFullYear().toString());
+  const [pdfTopic, setPdfTopic] = useState("");
+  const [pdfWrittenType, setPdfWrittenType] = useState<"Short answer" | "Essay" | "Practical">("Short answer");
+  const [pdfMarks, setPdfMarks] = useState("5");
+  const pdfPreview = useMemo(
+    () =>
+      parsePdfText(
+        pdfText,
+        {
+          exam: pdfExam,
+          subjectId: pdfSubject,
+          level: pdfLevel,
+          year: pdfYear,
+          topic: pdfTopic,
+          writtenType: pdfWrittenType,
+          writtenMarks: Number(pdfMarks) || 5,
+        },
+        rawDb.subjects
+      ),
+    [pdfText, pdfExam, pdfSubject, pdfLevel, pdfYear, pdfTopic, pdfWrittenType, pdfMarks, rawDb.subjects]
+  );
+  const pdfObjectives = pdfPreview.questions.filter((q) => q.type === "Objective").length;
+  const pdfPracticals = pdfPreview.questions.filter((q) => q.type === "Practical").length;
+  const pdfEssays = pdfPreview.questions.filter((q) => q.type === "Essay").length;
+  const pdfShortAnswers = pdfPreview.questions.filter((q) => q.type === "Short answer").length;
+  const pdfMissingAnswers = pdfPreview.questions.filter((q) => q.type === "Objective" && !q.answer).length;
   const hereBuild = currentBuildFile();
   const desktop = runningInDesktop();
   const website = onWebsite();
@@ -383,6 +424,81 @@ export function DeveloperConsole() {
     setVaultMsg("Developer vault saved in this browser only. It is not saved in any school database.");
   }
 
+  async function loadPdfFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPdfBusy(true);
+    setPdfMsg(null);
+    setPdfText("");
+    try {
+      const { pages, text } = await extractPdfText(await file.arrayBuffer());
+      setPdfText(text);
+      if (!text.trim()) {
+        setPdfMsg({
+          ok: false,
+          text: `Read ${pages} page${pages === 1 ? "" : "s"}, but this PDF has no readable text. It may be a scanned picture. Use a PDF with text, or paste the question text below.`,
+        });
+      } else {
+        setPdfMsg({
+          ok: true,
+          text: `Read ${pages} page${pages === 1 ? "" : "s"} from ${file.name}. Check the questions below, then press "Add questions to bank".`,
+        });
+      }
+    } catch (err) {
+      setPdfMsg({ ok: false, text: err instanceof Error ? `Could not read the PDF: ${err.message}` : "Could not read the PDF." });
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
+  function addPdfQuestions() {
+    if (!pdfText.trim()) {
+      setPdfMsg({ ok: false, text: "Choose a PDF file or paste the question text first." });
+      return;
+    }
+    if (!pdfPreview.questions.length) {
+      setPdfMsg({ ok: false, text: pdfPreview.errors[0] ?? "No questions were found in the text." });
+      return;
+    }
+    const existing = new Set(db.questions.map((q) => `${q.subjectId}|${normaliseQuestionText(q.text)}`));
+    const added: Question[] = [];
+    let skipped = 0;
+    for (const q of pdfPreview.questions) {
+      const key = `${q.subjectId}|${normaliseQuestionText(q.text)}`;
+      if (existing.has(key)) {
+        skipped += 1;
+        continue;
+      }
+      existing.add(key);
+      added.push({
+        id: newId("pq"),
+        subjectId: q.subjectId,
+        level: q.level,
+        type: q.type,
+        text: q.text,
+        marks: q.marks,
+        exam: q.exam,
+        ...(q.year ? { year: q.year } : {}),
+        topic: q.topic,
+        ...(q.answer ? { answer: q.answer } : {}),
+      });
+    }
+    if (added.length) update((current) => ({ ...current, questions: [...added, ...current.questions] }));
+    const parts: string[] = [];
+    if (added.length) parts.push(`${added.length} question${added.length === 1 ? "" : "s"} added to the Question Bank.`);
+    if (skipped) parts.push(`${skipped} duplicate${skipped === 1 ? "" : "s"} skipped.`);
+    const errCount = pdfPreview.errors.length;
+    if (errCount) parts.push(`${errCount} row${errCount === 1 ? "" : "s"} not added.`);
+    if (!parts.length) parts.push("No questions were added.");
+    const more = errCount > 4 ? ` And ${errCount - 4} more.` : "";
+    setPdfMsg({
+      ok: added.length > 0 || (skipped > 0 && errCount === 0),
+      text: `${parts.join(" ")} ${pdfPreview.errors.slice(0, 4).join(" ")}${more}`.trim(),
+    });
+    if (added.length) setPdfText("");
+  }
+
   const statusText = "Developer · full access";
   const payBadgeTone = payConfig?.ready ? "green" : payConfig ? "amber" : "neutral";
   const payBadgeText = !payConfig ? "Checking…" : payConfig.ready ? (payConfig.liveMode ? "Live · ready" : payConfig.testMode ? "Test mode · ready" : "Ready") : "Not ready";
@@ -393,7 +509,10 @@ export function DeveloperConsole() {
       <PageHead
         title="Developer Console"
         subtitle="Admin console for SkulFlow by shacomputec only. No school admin, head teacher or teacher can open this page."
-        actions={<button className="btn btn-primary" onClick={() => navigate("/question-bank")}>Upload past questions</button>}
+        actions={<>
+          <button className="btn" onClick={() => { setPdfMsg(null); setPdfOpen(true); }}>Upload PDF questions</button>
+          <button className="btn btn-primary" onClick={() => navigate("/question-bank")}>Upload past questions</button>
+        </>}
       />
 
       <div className="alert alert-info">
@@ -895,6 +1014,88 @@ export function DeveloperConsole() {
           </Card>
         </div>
       </div>
+
+      {pdfOpen ? (
+        <Modal
+          title="Upload questions from a PDF"
+          error={pdfMsg && !pdfMsg.ok ? pdfMsg.text : ""}
+          onClose={() => { setPdfOpen(false); setPdfMsg(null); }}
+          footer={<>
+            <button className="btn" onClick={() => { setPdfOpen(false); setPdfMsg(null); }}>Close</button>
+            <button className="btn btn-primary" disabled={pdfBusy || !pdfPreview.questions.length} onClick={addPdfQuestions}>Add questions to bank</button>
+          </>}
+        >
+          <p className="muted" style={{ marginTop: 0 }}>
+            Choose a PDF with selectable text, or paste the questions below. Each question should start with a number, and each option with A, B, C or D. Lines such as "Topic 1: Fractions" set the topic. CSV or JSON text in the same columns as the Question Bank upload also works.
+          </p>
+          {pdfBusy ? <div className="alert alert-info">Reading the PDF…</div> : null}
+          {pdfMsg && pdfMsg.ok ? <div className="alert alert-info">{pdfMsg.text}</div> : null}
+          <Field label="PDF file" hint="Scanned picture PDFs have no text to read. Use a PDF saved from Word, Google Docs or another text program.">
+            <input type="file" accept=".pdf,application/pdf" disabled={pdfBusy} onChange={(e) => void loadPdfFile(e)} />
+          </Field>
+          <Field label="Or paste question text" hint="Paste questions copied from a PDF or typed from a paper.">
+            <textarea
+              rows={6}
+              value={pdfText}
+              onChange={(e) => setPdfText(e.target.value)}
+              placeholder={"Topic 1: Fractions\n1. Simplify: 1/2 + 1/4\nA. 3/4\nB. 2/6\nC. 1/6\nD. 2/4"}
+            />
+          </Field>
+          <div className="form-row">
+            <Field label="Exam">
+              <select
+                value={pdfExam}
+                onChange={(e) => {
+                  const value = e.target.value as "BECE" | "WASSCE" | "Mock";
+                  setPdfExam(value);
+                  setPdfLevel(value === "WASSCE" ? "SHS" : "JHS");
+                }}
+              >
+                <option value="BECE">BECE</option>
+                <option value="WASSCE">WASSCE</option>
+                <option value="Mock">Mock</option>
+              </select>
+            </Field>
+            <Field label="Subject">
+              <select value={pdfSubject} onChange={(e) => setPdfSubject(e.target.value)}>
+                {rawDb.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Level">
+              <select value={pdfLevel} onChange={(e) => setPdfLevel(e.target.value as "KG" | "Primary" | "JHS" | "SHS")}>
+                <option>KG</option>
+                <option>Primary</option>
+                <option>JHS</option>
+                <option>SHS</option>
+              </select>
+            </Field>
+          </div>
+          <div className="form-row">
+            <Field label="Year"><input value={pdfYear} onChange={(e) => setPdfYear(e.target.value)} placeholder="2026" /></Field>
+            <Field label="Topic if none in the text"><input value={pdfTopic} onChange={(e) => setPdfTopic(e.target.value)} placeholder="General" /></Field>
+          </div>
+          <div className="form-row">
+            <Field label="Questions without options are">
+              <select value={pdfWrittenType} onChange={(e) => setPdfWrittenType(e.target.value as "Short answer" | "Essay" | "Practical")}>
+                <option>Short answer</option>
+                <option>Essay</option>
+                <option>Practical</option>
+              </select>
+            </Field>
+            <Field label="Marks for those questions"><input type="number" min={1} value={pdfMarks} onChange={(e) => setPdfMarks(e.target.value)} /></Field>
+          </div>
+          {pdfText.trim() ? (
+            pdfPreview.questions.length ? (
+              <div className="alert alert-info">
+                Found {pdfPreview.questions.length} question{pdfPreview.questions.length === 1 ? "" : "s"}: {pdfObjectives} objective, {pdfPracticals} practical, {pdfEssays} essay and {pdfShortAnswers} short answer.
+                {pdfMissingAnswers ? ` ${pdfMissingAnswers} objective question${pdfMissingAnswers === 1 ? " has" : "s have"} no answer yet; you can add the answer in the Question Bank.` : ""}
+              </div>
+            ) : (
+              <div className="alert alert-error">{pdfPreview.errors[0] ?? "No questions were found in the text."}</div>
+            )
+          ) : null}
+        </Modal>
+      ) : null}
     </>
   );
 }
