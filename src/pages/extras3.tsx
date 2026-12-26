@@ -9,20 +9,57 @@ import { Badge, Card, Empty, Field, Modal, PageHead, Stat } from "../components/
 
 const TYPES: QuestionType[] = ["Objective", "Short answer", "Essay"];
 const LEVELS: Question["level"][] = ["All", "KG", "Primary", "JHS", "SHS"];
+const EXAMS = ["All", "BECE", "WASSCE"];
+const PAGE_SIZE = 25;
 
 export function QuestionBank() {
-  const { db, update } = useStore();
+  const { db, rawDb, update } = useStore();
   const [subjectId, setSubjectId] = useState("All");
   const [level, setLevel] = useState("All");
+  const [exam, setExam] = useState("All");
+  const [year, setYear] = useState("All");
+  const [query, setQuery] = useState("");
+  const [showAnswers, setShowAnswers] = useState(false);
+  const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ subjectId: db.subjects[0]?.id ?? "", level: "Primary" as Question["level"], type: "Objective" as QuestionType, text: "", marks: "1" });
   const [error, setError] = useState("");
 
-  const rows = useMemo(
-    () => db.questions.filter((q) => (subjectId === "All" || q.subjectId === subjectId) && (level === "All" || q.level === level)),
-    [db.questions, subjectId, level]
+  // The question bank covers both levels, so subject names come from the full school list.
+  const subjectNames = useMemo(() => new Map(rawDb.subjects.map((s) => [s.id, s.name])), [rawDb.subjects]);
+  const subjectLabel = (id: string) => subjectNames.get(id) ?? id;
+  const questionSubjects = useMemo(() => new Set(db.questions.map((q) => q.subjectId)), [db.questions]);
+  const subjectOptions = useMemo(
+    () => rawDb.subjects.filter((s) => questionSubjects.has(s.id)),
+    [rawDb.subjects, questionSubjects]
   );
-  const totalMarks = db.questions.reduce((sum, q) => sum + q.marks, 0);
+  const years = useMemo(
+    () => [...new Set(db.questions.map((q) => q.year).filter((y): y is string => Boolean(y)))].sort().reverse(),
+    [db.questions]
+  );
+  const beceCount = useMemo(() => db.questions.filter((q) => q.exam === "BECE").length, [db.questions]);
+  const wassceCount = useMemo(() => db.questions.filter((q) => q.exam === "WASSCE").length, [db.questions]);
+
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return db.questions.filter((q) => {
+      if (subjectId !== "All" && q.subjectId !== subjectId) return false;
+      if (level !== "All" && q.level !== level) return false;
+      if (exam !== "All" && q.exam !== exam) return false;
+      if (year !== "All" && q.year !== year) return false;
+      if (needle) {
+        const subject = subjectNames.get(q.subjectId) ?? q.subjectId;
+        const hay = `${q.text} ${q.topic ?? ""} ${q.answer ?? ""} ${subject} ${q.year ?? ""}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    });
+  }, [db.questions, subjectId, level, exam, year, query, subjectNames]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const current = Math.min(page, totalPages);
+  const start = (current - 1) * PAGE_SIZE;
+  const visible = rows.slice(start, start + PAGE_SIZE);
 
   function add() {
     if (!form.text.trim()) {
@@ -56,13 +93,16 @@ export function QuestionBank() {
     <>
       <PageHead
         title="Question Bank"
-        subtitle="Reusable questions by subject, level and type."
-        actions={<button className="btn btn-primary" onClick={() => { setError(""); setOpen(true); }}>Add question</button>}
+        subtitle="Reusable questions with a standard bank of more than 500 BECE and WASSCE past questions and answers."
+        actions={<>
+          <button className="btn" onClick={() => setShowAnswers((v) => !v)}>{showAnswers ? "Hide answers" : "Show answers"}</button>
+          <button className="btn btn-primary" onClick={() => { setError(""); setOpen(true); }}>Add question</button>
+        </>}
       />
       <div className="grid-stats grid" style={{ marginBottom: 16 }}>
         <Stat label="Questions" value={db.questions.length} />
-        <Stat label="Total marks" value={totalMarks} />
-        <Stat label="Subjects covered" value={new Set(db.questions.map((q) => q.subjectId)).size} />
+        <Stat label="BECE" value={beceCount} foot="JHS past questions" />
+        <Stat label="WASSCE" value={wassceCount} foot="SHS past questions" />
         <Stat label="Showing" value={rows.length} />
       </div>
 
@@ -70,32 +110,61 @@ export function QuestionBank() {
         <div className="card-body" style={{ paddingBottom: 4 }}>
           <div className="filter-row">
             <div className="field">
+              <label>Exam</label>
+              <select value={exam} onChange={(e) => { setExam(e.target.value); setPage(1); }}>
+                {EXAMS.map((x) => <option key={x}>{x}</option>)}
+              </select>
+            </div>
+            <div className="field">
               <label>Subject</label>
-              <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+              <select value={subjectId} onChange={(e) => { setSubjectId(e.target.value); setPage(1); }}>
                 <option>All</option>
-                {db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {subjectOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="field">
               <label>Level</label>
-              <select value={level} onChange={(e) => setLevel(e.target.value)}>
+              <select value={level} onChange={(e) => { setLevel(e.target.value); setPage(1); }}>
                 <option>All</option>
                 {LEVELS.filter((l) => l !== "All").map((l) => <option key={l}>{l}</option>)}
               </select>
+            </div>
+            <div className="field">
+              <label>Year</label>
+              <select value={year} onChange={(e) => { setYear(e.target.value); setPage(1); }}>
+                <option>All</option>
+                {years.map((y) => <option key={y}>{y}</option>)}
+              </select>
+            </div>
+            <div className="field" style={{ flex: 1, minWidth: 200 }}>
+              <label>Search</label>
+              <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="Question, topic or keyword" />
             </div>
           </div>
         </div>
         {rows.length === 0 ? <Empty text="No questions match this filter." /> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Subject</th><th>Level</th><th>Type</th><th>Question</th><th className="num">Marks</th><th /></tr></thead>
+              <thead>
+                <tr>
+                  <th>Exam</th><th>Year</th><th>Subject</th><th>Level</th><th>Type</th><th>Question</th>
+                  {showAnswers ? <th>Answer</th> : null}
+                  <th className="num">Marks</th><th />
+                </tr>
+              </thead>
               <tbody>
-                {rows.map((q) => (
+                {visible.map((q) => (
                   <tr key={q.id}>
-                    <td>{db.subjects.find((s) => s.id === q.subjectId)?.name ?? q.subjectId}</td>
+                    <td>{q.exam ? <Badge tone={q.exam === "BECE" ? "gold" : "navy"}>{q.exam}</Badge> : <Badge>School</Badge>}</td>
+                    <td>{q.year ?? "—"}</td>
+                    <td>{subjectLabel(q.subjectId)}</td>
                     <td>{q.level}</td>
                     <td><Badge tone={q.type === "Essay" ? "navy" : q.type === "Objective" ? "gold" : "neutral"}>{q.type}</Badge></td>
-                    <td>{q.text}</td>
+                    <td>
+                      {q.text}
+                      {q.topic ? <small style={{ display: "block", color: "var(--ink-soft)" }}>{q.topic}</small> : null}
+                    </td>
+                    {showAnswers ? <td>{q.answer ?? "—"}</td> : null}
                     <td className="num">{q.marks}</td>
                     <td className="num"><button className="btn btn-sm" onClick={() => remove(q.id)}>Remove</button></td>
                   </tr>
@@ -104,6 +173,15 @@ export function QuestionBank() {
             </table>
           </div>
         )}
+        {rows.length > PAGE_SIZE ? (
+          <div className="card-body" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", paddingTop: 10, paddingBottom: 10 }}>
+            <span className="muted">Page {current} of {totalPages} · showing {start + 1}–{Math.min(start + PAGE_SIZE, rows.length)} of {rows.length}</span>
+            <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+              <button className="btn btn-sm" disabled={current <= 1} onClick={() => setPage(current - 1)}>Previous</button>
+              <button className="btn btn-sm" disabled={current >= totalPages} onClick={() => setPage(current + 1)}>Next</button>
+            </span>
+          </div>
+        ) : null}
       </Card>
 
       {open ? (

@@ -1,6 +1,7 @@
 import { DAYS, PERIODS, DEFAULT_ID_CARD_DESIGN, grade, waecGrade } from "./types";
 import { calcShsSbaRow, getShsSbaConfig } from "./shsSba";
 import { fixTimetableClashes } from "./schedule";
+import { PAST_QUESTIONS } from "./pastQuestions";
 import type { Attendance, ClassLevel, DB, Role, Score, SchoolClass, Student, Subject, SubjectBand, Teacher, TimetableEntry, User } from "./types";
 
 const KEY = "sunrise.sms.v12";
@@ -37,6 +38,20 @@ export function loadDB(seed: DB): DB {
         record[key] = seeded[key];
         filledLists = true;
       }
+    }
+    // Add the standard BECE and WASSCE past-question bank once. The school's own
+    // questions stay, and a question the school removes stays removed.
+    const pastKey = "sunrise.past-questions.v1";
+    if (!localStorage.getItem(pastKey)) {
+      let addedPast = false;
+      for (const q of PAST_QUESTIONS) {
+        if (!parsed.questions.some((x) => x.id === q.id)) {
+          parsed.questions.push(structuredClone(q));
+          addedPast = true;
+        }
+      }
+      localStorage.setItem(pastKey, "1");
+      if (addedPast) filledLists = true;
     }
     if (!parsed.school || typeof parsed.school !== "object") {
       parsed.school = seeded.school;

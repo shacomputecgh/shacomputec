@@ -48,6 +48,7 @@ import type {
   Teacher,
 } from "./types";
 import { beceAggregateOf } from "./store";
+import { PAST_QUESTIONS } from "./pastQuestions";
 import { defaultPayrollSettings, recordFromPay } from "./payroll";
 
 export const KG_SKILLS = [
@@ -694,7 +695,7 @@ export function buildExtra(
     payroll,
     payrollProfiles,
     payrollWorkers,
-    questions,
+    questions: [...questions, ...PAST_QUESTIONS],
     comments,
     requisitions,
     scholarships,

@@ -936,6 +936,16 @@ export interface Question {
   type: QuestionType;
   text: string;
   marks: number;
+  /** Exam body of a standard past question: BECE (JHS) or WASSCE (SHS). */
+  exam?: "BECE" | "WASSCE";
+  /** Examination year of the past question. */
+  year?: string;
+  /** Topic or strand of the question. */
+  topic?: string;
+  /** Correct answer for an objective question, or a marking guide. */
+  answer?: string;
+  /** True for a question in the built-in standard past-question bank. */
+  standard?: boolean;
 }
 
 export interface CommentTemplate {
