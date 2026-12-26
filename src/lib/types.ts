@@ -927,7 +927,7 @@ export interface PayrollSettings {
   updatedAt?: string;
 }
 
-export type QuestionType = "Objective" | "Short answer" | "Essay";
+export type QuestionType = "Objective" | "Short answer" | "Essay" | "Practical";
 
 export interface Question {
   id: string;
@@ -936,8 +936,8 @@ export interface Question {
   type: QuestionType;
   text: string;
   marks: number;
-  /** Exam body of a standard past question: BECE (JHS) or WASSCE (SHS). */
-  exam?: "BECE" | "WASSCE";
+  /** Exam body of a question: BECE (JHS), WASSCE (SHS) or a Mock examination. */
+  exam?: "BECE" | "WASSCE" | "Mock";
   /** Examination year of the past question. */
   year?: string;
   /** Topic or strand of the question. */

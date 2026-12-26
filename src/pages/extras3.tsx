@@ -10,9 +10,9 @@ import { Badge, Card, Empty, Field, Modal, PageHead, Stat } from "../components/
 
 /* ---------------- Question Bank ---------------- */
 
-const TYPES: QuestionType[] = ["Objective", "Short answer", "Essay"];
+const TYPES: QuestionType[] = ["Objective", "Short answer", "Essay", "Practical"];
 const LEVELS: Question["level"][] = ["All", "KG", "Primary", "JHS", "SHS"];
-const EXAMS = ["All", "BECE", "WASSCE"];
+const EXAMS = ["All", "BECE", "WASSCE", "Mock"];
 const PAGE_SIZE = 25;
 
 /** A question with no topic is grouped under General. */
@@ -52,6 +52,7 @@ export function QuestionBank() {
   );
   const beceCount = useMemo(() => db.questions.filter((q) => q.exam === "BECE").length, [db.questions]);
   const wassceCount = useMemo(() => db.questions.filter((q) => q.exam === "WASSCE").length, [db.questions]);
+  const mockCount = useMemo(() => db.questions.filter((q) => q.exam === "Mock").length, [db.questions]);
 
   // Topics that fit the other filters. The Topic list changes with the subject.
   const topicOptions = useMemo(() => {
@@ -69,7 +70,7 @@ export function QuestionBank() {
   // Questions come out topic by topic: by subject, then by topic, objectives first.
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const typeOrder: Record<string, number> = { Objective: 0, "Short answer": 1, Essay: 2 };
+    const typeOrder: Record<string, number> = { Objective: 0, "Short answer": 1, Practical: 2, Essay: 3 };
     const nameOf = (q: Question) => (subjectNames.get(q.subjectId) ?? q.subjectId).toLowerCase();
     const filtered = db.questions.filter((q) => {
       if (subjectId !== "All" && q.subjectId !== subjectId) return false;
@@ -229,17 +230,18 @@ export function QuestionBank() {
     <>
       <PageHead
         title="Question Bank"
-        subtitle="Questions arranged topic by topic for every subject, with objective questions and a standard bank of BECE and WASSCE past questions and answers."
+        subtitle="Questions arranged topic by topic for every subject, with objective, written and practical questions for BECE, WASSCE and mock examinations."
         actions={<>
           <button className="btn" onClick={() => setShowAnswers((v) => !v)}>{showAnswers ? "Hide answers" : "Show answers"}</button>
           {isDeveloper ? <button className="btn" onClick={() => { setUploadMsg(null); setUploadOpen(true); }}>Upload past questions</button> : null}
           <button className="btn btn-primary" onClick={() => { setError(""); setOpen(true); }}>Add question</button>
         </>}
       />
-      <div className="grid-stats grid" style={{ marginBottom: 16 }}>
+      <div className="grid-stats grid" style={{ marginBottom: 16, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
         <Stat label="Questions" value={db.questions.length} />
-        <Stat label="BECE" value={beceCount} foot="JHS past questions" />
-        <Stat label="WASSCE" value={wassceCount} foot="SHS past questions" />
+        <Stat label="BECE" value={beceCount} foot="JHS questions" />
+        <Stat label="WASSCE" value={wassceCount} foot="SHS questions" />
+        <Stat label="Mock" value={mockCount} foot="Mock examination questions" />
         <Stat label="Showing" value={rows.length} foot={`${groupCounts.size} topics`} />
       </div>
 
@@ -311,11 +313,11 @@ export function QuestionBank() {
                       </tr>
                       {group.rows.map((q) => (
                         <tr key={q.id}>
-                          <td>{q.exam ? <Badge tone={q.exam === "BECE" ? "gold" : "navy"}>{q.exam}</Badge> : <Badge>School</Badge>}</td>
+                          <td>{q.exam ? <Badge tone={q.exam === "BECE" ? "gold" : q.exam === "Mock" ? "amber" : "navy"}>{q.exam}</Badge> : <Badge>School</Badge>}</td>
                           <td>{q.year ?? "—"}</td>
                           <td>{subjectLabel(q.subjectId)}</td>
                           <td>{q.level}</td>
-                          <td><Badge tone={q.type === "Essay" ? "navy" : q.type === "Objective" ? "gold" : "neutral"}>{q.type}</Badge></td>
+                          <td><Badge tone={q.type === "Essay" ? "navy" : q.type === "Objective" ? "gold" : q.type === "Practical" ? "green" : "neutral"}>{q.type}</Badge></td>
                           <td>{q.text}</td>
                           {showAnswers ? <td>{q.answer ?? "—"}</td> : null}
                           <td className="num">{q.marks}</td>
@@ -379,8 +381,8 @@ export function QuestionBank() {
           </>}
         >
           <p className="muted" style={{ marginTop: 0 }}>
-            Upload a CSV or JSON file of past questions. Only the developer account sees this button.
-            The columns are: Exam (BECE or WASSCE), Year, Subject, Level, Topic, Type, Question, OptionA, OptionB, OptionC, OptionD, Answer, Marks.
+            Upload a CSV or JSON file of questions. Only the developer account sees this button.
+            The columns are: Exam (BECE, WASSCE or Mock), Year, Subject, Level, Topic, Type (Objective, Short answer, Essay or Practical), Question, OptionA, OptionB, OptionC, OptionD, Answer, Marks.
           </p>
           <p className="muted">
             For an objective question, fill the options and put the correct letter (A to D) or the exact option text in Answer.

@@ -7,7 +7,7 @@ export interface ParsedPastQuestion {
   type: QuestionType;
   text: string;
   marks: number;
-  exam: "BECE" | "WASSCE";
+  exam: "BECE" | "WASSCE" | "Mock";
   year?: string;
   topic: string;
   answer?: string;
@@ -27,6 +27,7 @@ export const UPLOAD_TEMPLATE_ROWS: (string | number)[][] = [
   ["BECE", "2024", "Mathematics", "JHS", "Fractions", "Objective", "Simplify: 1/2 + 1/4", "3/4", "2/6", "1/6", "2/4", "A", 1],
   ["WASSCE", "2023", "English Language", "SHS", "Comprehension", "Objective", "Choose the word nearest in meaning to 'happy'.", "glad", "sad", "angry", "tired", "A", 1],
   ["WASSCE", "2022", "Economics", "SHS", "Inflation", "Short answer", "Explain two effects of inflation on a person with a fixed income.", "", "", "", "", "Inflation reduces the buying power of fixed income and makes savings lose value. Any two clear points, 2 marks each.", 4],
+  ["Mock", "2026", "Computing", "JHS", "Word Processing", "Practical", "Type the passage below in Microsoft Word, make the heading bold and centred, and save the file as MySchool.docx.", "", "", "", "", "A file saved with the correct name; the heading typed in bold and centred; the passage typed with correct spacing and spelling. Award marks for each correct step.", 10],
 ];
 
 const LETTERS = "ABCD";
@@ -114,11 +115,13 @@ function findSubject(subjects: Subject[], input: string): Subject | undefined {
 }
 
 function readRow(get: (key: string) => string, subjects: Subject[]): { question?: ParsedPastQuestion; error?: string } {
-  const examRaw = get("exam").toUpperCase();
-  if (examRaw !== "BECE" && examRaw !== "WASSCE") return { error: "Exam must be BECE or WASSCE." };
-  const exam: "BECE" | "WASSCE" = examRaw;
+  const examRaw = get("exam").toLowerCase();
+  if (examRaw !== "bece" && examRaw !== "wassce" && examRaw !== "mock") {
+    return { error: "Exam must be BECE, WASSCE or Mock." };
+  }
+  const exam: "BECE" | "WASSCE" | "Mock" = examRaw === "bece" ? "BECE" : examRaw === "wassce" ? "WASSCE" : "Mock";
 
-  let level: ParsedPastQuestion["level"] = exam === "BECE" ? "JHS" : "SHS";
+  let level: ParsedPastQuestion["level"] = exam === "WASSCE" ? "SHS" : "JHS";
   const levelRaw = get("level");
   if (levelRaw) {
     const found = LEVELS.find((x) => x.toLowerCase() === levelRaw.toLowerCase());
@@ -144,7 +147,8 @@ function readRow(get: (key: string) => string, subjects: Subject[]): { question?
     if (key === "objective" || key === "mcq" || key === "multiplechoice") type = "Objective";
     else if (key === "shortanswer" || key === "short" || key === "theory") type = "Short answer";
     else if (key === "essay" || key === "essayquestion" || key === "longanswer") type = "Essay";
-    else return { error: `Type "${typeRaw}" is not valid. Use Objective, Short answer or Essay.` };
+    else if (key === "practical" || key === "practicals" || key === "practicalwork" || key === "project") type = "Practical";
+    else return { error: `Type "${typeRaw}" is not valid. Use Objective, Short answer, Essay or Practical.` };
   }
 
   const marksRaw = get("marks");
