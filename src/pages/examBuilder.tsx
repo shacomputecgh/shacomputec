@@ -284,7 +284,9 @@ export function ExamBuilder() {
             {mode === "ai" ? (
               <p className="muted" style={{ marginTop: 0 }}>
                 {aiReady
-                  ? aiServer.free && !aiTrial.started
+                  ? aiTrial.unlimited
+                    ? "Developer account. Live AI is unlimited on this device. The AI writes new questions for the chosen subject and topics. Check every question before you use the paper."
+                    : aiServer.free && !aiTrial.started
                     ? `Free AI is on. No key is needed. You get ${aiServer.trialHours || 2} hours every day on this device, and today's time starts with this paper. The AI writes new questions for the chosen subject and topics. Check every question before you use the paper.`
                     : "The connected AI writes new questions for the chosen subject and topics. Check every question before you use the paper."
                   : aiTrial.ended

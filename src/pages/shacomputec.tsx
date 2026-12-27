@@ -161,11 +161,13 @@ export function ShacomputecAI() {
                 </select>
                 <Badge tone={live ? "green" : trial.ended ? "amber" : "navy"}>
                   {live
-                    ? trial.free && !ownKey
-                      ? trial.started
-                        ? `Free AI · ${trial.minutesLeft} min left today`
-                        : `Free AI · ${server.trialHours || 2} hours daily`
-                      : tr("Live AI connected")
+                    ? trial.unlimited
+                      ? "Free AI · Developer unlimited"
+                      : trial.free && !ownKey
+                        ? trial.started
+                          ? `Free AI · ${trial.minutesLeft} min left today`
+                          : `Free AI · ${server.trialHours || 2} hours daily`
+                        : tr("Live AI connected")
                     : trial.ended
                       ? tr("Free AI done for today")
                       : tr("Offline brain")}
@@ -224,7 +226,9 @@ export function ShacomputecAI() {
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
                 {server.ready && trial.free
-                  ? trial.ended
+                  ? trial.unlimited
+                    ? "Developer account. Live AI is unlimited on this device with no daily time limit. You can also save your own OpenAI-compatible key below to use a different account."
+                    : trial.ended
                     ? "Your free AI time for today has ended. It starts again tomorrow. Save your own OpenAI-compatible key below to continue now. School commands, school facts and maths still work without AI."
                     : trial.started
                       ? `Free AI is on. No key is needed. ${trial.minutesLeft} minute${trial.minutesLeft === 1 ? "" : "s"} left today on this device. It starts again tomorrow. You can also save your own OpenAI-compatible key below to use a different account.`

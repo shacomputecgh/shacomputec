@@ -49,6 +49,8 @@ export interface TrialInfo {
   ended: boolean;
   endsAt: number;
   minutesLeft: number;
+  /** True for the developer account: live AI has no daily time limit. */
+  unlimited: boolean;
 }
 
 let serverState: ServerAIInfo = {
@@ -67,11 +69,19 @@ let trialEndsAt = 0;
 let trialDay = "";
 let trialEnded = false;
 let trialLoaded = false;
+let developerAI = false;
 
 const EMPTY_AI: AIConfig = { baseUrl: "", model: "", apiKey: "" };
 
 function notifyAI() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(AI_EVENT));
+}
+
+/** The developer account uses live AI without a daily limit. */
+export function setDeveloperAI(active: boolean): void {
+  if (developerAI === active) return;
+  developerAI = active;
+  notifyAI();
 }
 
 /** The key the user saved in Shacomputec AI on this browser. */
@@ -178,9 +188,9 @@ function markTrialEnded(): void {
   notifyAI();
 }
 
-/** True when the app's server AI can be used now (always true for a server key). */
+/** True when the app's server AI can be used now (always true for a server key and the developer account). */
 function trialUsable(): boolean {
-  if (!serverState.free) return true;
+  if (!serverState.free || developerAI) return true;
   ensureTrial();
   // Today's 2 hours start on the first free request of the day.
   if (!trialToken || trialDay !== utcDay()) return true;
@@ -191,7 +201,10 @@ function trialUsable(): boolean {
 export function getTrialInfo(now = Date.now()): TrialInfo {
   const free = serverState.checked && serverState.free;
   if (!free) {
-    return { free: false, started: false, active: false, ended: false, endsAt: 0, minutesLeft: 0 };
+    return { free: false, started: false, active: false, ended: false, endsAt: 0, minutesLeft: 0, unlimited: false };
+  }
+  if (developerAI) {
+    return { free: true, started: false, active: true, ended: false, endsAt: 0, minutesLeft: 0, unlimited: true };
   }
   ensureTrial();
   // A token from an earlier day does not count today. Today starts fresh.
@@ -204,6 +217,7 @@ export function getTrialInfo(now = Date.now()): TrialInfo {
     ended,
     endsAt: started ? trialEndsAt : 0,
     minutesLeft: started && !ended ? Math.max(1, Math.ceil((trialEndsAt - now) / 60000)) : 0,
+    unlimited: false,
   };
 }
 
@@ -315,13 +329,14 @@ async function aiError(response: Response): Promise<string> {
   return `The AI service answered with ${response.status}.${message ? ` ${message}` : ""}`;
 }
 
-/** Send one chat request. The free window token goes with server AI requests. */
+/** Send one chat request. The free window token goes with server AI requests.
+    The developer account sends no token, so the daily window never starts or blocks it. */
 async function aiRequest(config: AIConfig, payload: string): Promise<Response> {
   const server = usingServerAI(config);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (!server) {
     headers.Authorization = `Bearer ${config.apiKey.trim()}`;
-  } else {
+  } else if (!developerAI) {
     const token = loadTrialToken();
     if (token) headers["X-Trial-Token"] = token;
   }
@@ -330,7 +345,7 @@ async function aiRequest(config: AIConfig, payload: string): Promise<Response> {
     headers,
     body: payload,
   });
-  if (server) {
+  if (server && !developerAI) {
     const nextToken = response.headers.get("X-Trial-Token");
     if (nextToken) saveTrialToken(nextToken);
     if (response.status === 403) markTrialEnded();

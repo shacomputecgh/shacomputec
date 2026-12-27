@@ -4,7 +4,7 @@ import { buildSeed } from "./seed";
 import { loadDB, newId, resetDB, saveDB } from "./store";
 import { readPortalLevel, scopeDb, writePortalLevel } from "./level";
 import { DEVELOPER_ID, DEVELOPER_USER, isDeveloperLogin } from "./developer";
-import { probeServerAI } from "./shacomputec";
+import { probeServerAI, setDeveloperAI } from "./shacomputec";
 import type { DB, SchoolLevel, Student, Teacher, User } from "./types";
 
 interface StoreValue {
@@ -51,6 +51,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (userId === DEVELOPER_ID) return DEVELOPER_USER;
     return db.users.find((u) => u.id === userId) ?? null;
   }, [db.users, userId]);
+
+  // The developer account uses live AI without a daily time limit.
+  useEffect(() => {
+    setDeveloperAI(user?.role === "developer");
+  }, [user]);
 
   const setPortalLevel = useCallback((level: SchoolLevel) => {
     setPortalLevelState(level);
