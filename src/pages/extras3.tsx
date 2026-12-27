@@ -1,10 +1,8 @@
-import { Fragment, useMemo, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
-import { downloadCSV, newId, todayISO } from "../lib/store";
-import { UPLOAD_COLUMNS, UPLOAD_TEMPLATE_ROWS, normaliseQuestionText, parsePastQuestionUpload } from "../lib/pastQuestionUpload";
-import type { UploadResult } from "../lib/pastQuestionUpload";
+import { newId, todayISO } from "../lib/store";
+import { QuestionUploadModal } from "../components/QuestionUploadModal";
 import { draftComment } from "../lib/workAI";
 import type { CommentTemplate, Question, QuestionType, Requisition, RequisitionStatus } from "../lib/types";
 import { Badge, Card, Empty, Field, Modal, PageHead, Stat } from "../components/ui";
@@ -36,10 +34,6 @@ export function QuestionBank() {
   const [form, setForm] = useState({ subjectId: db.subjects[0]?.id ?? "", level: "Primary" as Question["level"], type: "Objective" as QuestionType, topic: "", text: "", marks: "1" });
   const [error, setError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadText, setUploadText] = useState("");
-  const [uploadMsg, setUploadMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const uploadRef = useRef<HTMLInputElement>(null);
-
   // The question bank covers both levels, so subject names come from the full school list.
   const subjectNames = useMemo(() => new Map(rawDb.subjects.map((s) => [s.id, s.name])), [rawDb.subjects]);
   const subjectLabel = (id: string) => subjectNames.get(id) ?? id;
@@ -174,75 +168,6 @@ export function QuestionBank() {
     update((current) => ({ ...current, questions: current.questions.filter((q) => q.id !== id) }));
   }
 
-  function loadUploadFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setUploadText(String(reader.result ?? ""));
-      setUploadMsg({ ok: true, text: `Loaded ${file.name}. Click "Upload questions" to check and add it.` });
-    };
-    reader.onerror = () => setUploadMsg({ ok: false, text: "Could not read the file. Try again." });
-    reader.readAsText(file);
-    if (uploadRef.current) uploadRef.current.value = "";
-  }
-
-  function uploadQuestions() {
-    const text = uploadText.trim();
-    if (!text) {
-      setUploadMsg({ ok: false, text: "Choose a file or paste CSV rows first." });
-      return;
-    }
-    let result: UploadResult;
-    try {
-      result = parsePastQuestionUpload(text, rawDb.subjects);
-    } catch (err) {
-      setUploadMsg({ ok: false, text: err instanceof Error ? err.message : "The file could not be read." });
-      return;
-    }
-    const existing = new Set(db.questions.map((q) => `${q.subjectId}|${normaliseQuestionText(q.text)}`));
-    const added: Question[] = [];
-    let skipped = 0;
-    for (const q of result.questions) {
-      const key = `${q.subjectId}|${normaliseQuestionText(q.text)}`;
-      if (existing.has(key)) {
-        skipped += 1;
-        continue;
-      }
-      existing.add(key);
-      added.push({
-        id: newId("pq"),
-        subjectId: q.subjectId,
-        level: q.level,
-        type: q.type,
-        text: q.text,
-        marks: q.marks,
-        exam: q.exam,
-        ...(q.year ? { year: q.year } : {}),
-        topic: q.topic,
-        ...(q.answer ? { answer: q.answer } : {}),
-      });
-    }
-    if (added.length) update((current) => ({ ...current, questions: [...added, ...current.questions] }));
-    const parts: string[] = [];
-    if (added.length) parts.push(`${added.length} question${added.length === 1 ? "" : "s"} added to the bank.`);
-    if (skipped) parts.push(`${skipped} duplicate${skipped === 1 ? "" : "s"} skipped.`);
-    const errCount = result.errors.length;
-    if (errCount) parts.push(`${errCount} row${errCount === 1 ? "" : "s"} not added.`);
-    if (!parts.length) parts.push("No questions were found in the file.");
-    const shownErrors = result.errors.slice(0, 8).join(" ");
-    const moreErrors = errCount > 8 ? ` And ${errCount - 8} more.` : "";
-    setUploadMsg({
-      ok: added.length > 0 || (skipped > 0 && errCount === 0),
-      text: `${parts.join(" ")}${shownErrors ? ` ${shownErrors}${moreErrors}` : ""}`,
-    });
-    if (added.length) {
-      setUploadText("");
-      setTopic("All");
-      setPage(1);
-    }
-  }
-
   return (
     <>
       <PageHead
@@ -252,7 +177,7 @@ export function QuestionBank() {
           <button className="btn" onClick={() => setShowAnswers((v) => !v)}>{showAnswers ? "Hide answers" : "Show answers"}</button>
           <button className="btn btn-primary" onClick={() => navigate(examUrl(false))}>Set exam / mock (AI)</button>
           <button className="btn" onClick={() => navigate(examUrl(true))}>Export / print</button>
-          {isDeveloper ? <button className="btn" onClick={() => { setUploadMsg(null); setUploadOpen(true); }}>Upload past questions</button> : null}
+          {isDeveloper ? <button className="btn" onClick={() => setUploadOpen(true)}>Upload past questions</button> : null}
           <button className="btn" onClick={() => { setError(""); setOpen(true); }}>Add question</button>
         </>}
       />
@@ -397,35 +322,7 @@ export function QuestionBank() {
         </Modal>
       ) : null}
 
-      {uploadOpen ? (
-        <Modal
-          title="Upload past questions"
-          error={uploadMsg && !uploadMsg.ok ? uploadMsg.text : ""}
-          onClose={() => { setUploadOpen(false); setUploadMsg(null); }}
-          footer={<>
-            <button className="btn" type="button" onClick={() => downloadCSV("past-questions-template.csv", [...UPLOAD_COLUMNS], UPLOAD_TEMPLATE_ROWS)}>Download CSV template</button>
-            <button className="btn" onClick={() => { setUploadOpen(false); setUploadMsg(null); }}>Close</button>
-            <button className="btn btn-primary" onClick={uploadQuestions}>Upload questions</button>
-          </>}
-        >
-          <p className="muted" style={{ marginTop: 0 }}>
-            Upload a CSV or JSON file of questions. Only the developer account sees this button.
-            The columns are: Exam (BECE, WASSCE or Mock), Year, Subject, Level, Topic, Type (Objective, Short answer, Essay or Practical), Question, OptionA, OptionB, OptionC, OptionD, Answer, Marks.
-          </p>
-          <p className="muted">
-            For an objective question, fill the options and put the correct letter (A to D) or the exact option text in Answer.
-            For a written question, put the marking guide in Answer.
-            Write the subject name, such as Mathematics or English Language. A question that already exists is skipped.
-          </p>
-          {uploadMsg && uploadMsg.ok ? <div className="alert alert-info">{uploadMsg.text}</div> : null}
-          <Field label="Question file (CSV or JSON)">
-            <input ref={uploadRef} type="file" accept=".csv,.json,text/csv,application/json" onChange={loadUploadFile} />
-          </Field>
-          <Field label="Or paste CSV or JSON rows" hint="The first row must be the column headings. Download the template to see the order.">
-            <textarea rows={7} value={uploadText} onChange={(e) => setUploadText(e.target.value)} placeholder="Exam,Year,Subject,Level,Topic,Type,Question,OptionA,OptionB,OptionC,OptionD,Answer,Marks" />
-          </Field>
-        </Modal>
-      ) : null}
+      {uploadOpen ? <QuestionUploadModal onClose={() => setUploadOpen(false)} /> : null}
     </>
   );
 }

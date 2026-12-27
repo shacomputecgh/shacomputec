@@ -43,6 +43,8 @@ export function ExamBuilder() {
     return match?.subjectId ?? subjectsWithQuestions[0]?.id ?? rawDb.subjects[0]?.id ?? "";
   });
   const [topics, setTopics] = useState<string[]>(() => (initTopic && initTopic !== "All" ? [initTopic] : []));
+  const [customTopics, setCustomTopics] = useState<string[]>(() => (initTopic && initTopic !== "All" ? [initTopic] : []));
+  const [topicInput, setTopicInput] = useState("");
   const initialPool = useMemo(
     () =>
       autoAll
@@ -75,8 +77,9 @@ export function ExamBuilder() {
       if (exam !== "All" && q.exam !== exam) continue;
       set.add(q.topic?.trim() || "General");
     }
+    for (const topic of customTopics) set.add(topic);
     return [...set].sort((a, b) => a.localeCompare(b));
-  }, [rawDb.questions, exam, subjectId]);
+  }, [rawDb.questions, exam, subjectId, customTopics]);
 
   useEffect(() => {
     setPaper((current) => (current ? { ...current, includeAnswers } : current));
@@ -108,17 +111,36 @@ export function ExamBuilder() {
   function changeExam(value: PaperExam) {
     setExam(value);
     setTopics([]);
+    setCustomTopics([]);
+    setTopicInput("");
     setPaper(null);
   }
 
   function changeSubject(value: string) {
     setSubjectId(value);
     setTopics([]);
+    setCustomTopics([]);
+    setTopicInput("");
     setPaper(null);
   }
 
   function toggleTopic(topic: string) {
     setTopics((current) => (current.includes(topic) ? current.filter((item) => item !== topic) : [...current, topic]));
+  }
+
+  function addCustomTopic() {
+    const value = topicInput.trim().replace(/\s+/g, " ");
+    if (!value) return;
+    const existing = topicOptions.find((topic) => topic.toLowerCase() === value.toLowerCase());
+    const name = existing ?? value;
+    setCustomTopics((current) => (existing || current.some((topic) => topic.toLowerCase() === value.toLowerCase()) ? current : [...current, name]));
+    setTopics((current) => (current.includes(name) ? current : [...current, name]));
+    setTopicInput("");
+  }
+
+  function removeCustomTopic(topic: string) {
+    setCustomTopics((current) => current.filter((item) => item !== topic));
+    setTopics((current) => current.filter((item) => item !== topic));
   }
 
   async function buildPaper(overrides?: { objectives?: number; written?: number; mode?: "bank" | "ai" }) {
@@ -297,15 +319,46 @@ export function ExamBuilder() {
 
             <Field
               label="Topics"
-              hint={topicOptions.length ? "Tick one or more topics. Leave every box empty to use all topics for the subject." : "No topics match this exam and subject yet."}
+              hint="Tick one or more topics, or type your own topic below. Leave every box empty to use all topics for the subject."
             >
               <div className="exam-topic-list">
                 {topicOptions.map((topic) => (
-                  <label key={topic} className="exam-topic-item">
-                    <input type="checkbox" checked={topics.includes(topic)} onChange={() => toggleTopic(topic)} />
-                    <span>{topic}</span>
-                  </label>
+                  <span key={topic} className="exam-topic-item">
+                    <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <input type="checkbox" checked={topics.includes(topic)} onChange={() => toggleTopic(topic)} />
+                      <span>{topic}</span>
+                    </label>
+                    {customTopics.includes(topic) ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ marginLeft: "auto" }}
+                        onClick={() => removeCustomTopic(topic)}
+                        title={`Remove your topic "${topic}"`}
+                        aria-label={`Remove your topic ${topic}`}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </span>
                 ))}
+                {!topicOptions.length ? <span className="muted">No topics in the bank yet. Add your own topic below.</span> : null}
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                <input
+                  value={topicInput}
+                  onChange={(e) => setTopicInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addCustomTopic();
+                    }
+                  }}
+                  placeholder="Type your own topic, e.g. Fractions"
+                  aria-label="Add your own topic"
+                  style={{ flex: 1, minWidth: 200 }}
+                />
+                <button className="btn" type="button" onClick={addCustomTopic} disabled={!topicInput.trim()}>Add topic</button>
               </div>
             </Field>
 
