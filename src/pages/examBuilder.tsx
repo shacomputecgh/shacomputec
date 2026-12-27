@@ -6,7 +6,7 @@ import { useStore } from "../lib/StoreContext";
 import { buildExamPaper, downloadPaperPdf, downloadPaperWord, selectBankQuestions } from "../lib/examPaper";
 import type { ExamPaper, PaperExam, PaperQuestion } from "../lib/examPaper";
 import { generateExamQuestionsAI } from "../lib/aiQuestions";
-import { hasLiveAI, loadAIConfig } from "../lib/shacomputec";
+import { useAIStatus } from "../lib/aiStatus";
 import { printPage } from "../lib/pdf";
 import type { Question } from "../lib/types";
 
@@ -90,7 +90,7 @@ export function ExamBuilder() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const aiReady = hasLiveAI(loadAIConfig());
+  const { live: aiReady } = useAIStatus();
   const subjectName =
     subjectId === "All" ? "All Subjects" : rawDb.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
   const subject = rawDb.subjects.find((s) => s.id === subjectId);
@@ -285,7 +285,7 @@ export function ExamBuilder() {
               <p className="muted" style={{ marginTop: 0 }}>
                 {aiReady
                   ? "The connected AI writes new questions for the chosen subject and topics. Check every question before you use the paper."
-                  : "Live AI is not connected. Open Shacomputec AI and save an API key, model and address first. Until then, pick questions from the bank."}
+                  : "Live AI is not connected. Add your own key in Shacomputec AI, or ask the developer to set the server AI key. Until then, pick questions from the bank."}
               </p>
             ) : null}
 

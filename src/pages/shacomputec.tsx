@@ -4,13 +4,16 @@ import {
   askLiveAI,
   clearAIConfig,
   exampleCommands,
+  getServerAIInfo,
   hasLiveAI,
   loadAIConfig,
+  loadOwnAIConfig,
   localAnswer,
   runShacomputecCommand,
   saveAIConfig,
 } from "../lib/shacomputec";
 import type { AIConfig } from "../lib/shacomputec";
+import { useAIStatus } from "../lib/aiStatus";
 import { GHANAIAN_LANGUAGES, useI18n } from "../lib/language";
 import { Badge, Card, CardHead, Field, PageHead } from "../components/ui";
 
@@ -38,13 +41,11 @@ export function ShacomputecAI() {
   const [messages, setMessages] = useState<Message[]>(() => [greeting()]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [config, setConfig] = useState<AIConfig>(() => loadAIConfig());
-  const [draft, setDraft] = useState<AIConfig>(() => loadAIConfig());
+  const [draft, setDraft] = useState<AIConfig>(() => loadOwnAIConfig());
   const [configMsg, setConfigMsg] = useState("");
   const { lang, tr, setLang } = useI18n();
   const chatRef = useRef<HTMLDivElement | null>(null);
-
-  const live = hasLiveAI(config);
+  const { live, server } = useAIStatus();
 
   useEffect(() => {
     const el = chatRef.current;
@@ -72,14 +73,16 @@ export function ShacomputecAI() {
         return;
       }
 
-      // 2. With a live key, ask the model. It may return a COMMAND line to run.
-      if (hasLiveAI(config)) {
+      // 2. With live AI (the app's server AI or the user's own key), ask the model.
+      // It may return a COMMAND line to run.
+      const activeConfig = loadAIConfig();
+      if (hasLiveAI(activeConfig)) {
         try {
           const turns = withUser.slice(-12).map((m) => ({
             role: m.role === "user" ? ("user" as const) : ("assistant" as const),
             content: m.text,
           }));
-          const reply = await askLiveAI(config, db, user, turns);
+          const reply = await askLiveAI(activeConfig, db, user, turns);
           const commandLine = reply.match(/^COMMAND:\s*(.+)$/m);
           if (commandLine) {
             const second = runShacomputecCommand(db, user, commandLine[1]);
@@ -113,16 +116,15 @@ export function ShacomputecAI() {
     };
     saveAIConfig(clean);
     setDraft(clean);
-    setConfig(clean);
-    setConfigMsg(hasLiveAI(clean) ? "Live AI connection saved in this browser only." : "Saved. Fill the address, model and key to connect.");
+    if (hasLiveAI(clean)) setConfigMsg("Your own live AI connection is saved in this browser only.");
+    else if (getServerAIInfo().ready) setConfigMsg("The app's live AI is connected. Your own key was not saved.");
+    else setConfigMsg("Saved. Fill the address, model and key to connect.");
   }
 
   function removeConnection() {
     clearAIConfig();
-    const empty = { baseUrl: "", model: "", apiKey: "" };
-    setDraft(empty);
-    setConfig(empty);
-    setConfigMsg("The key was removed from this browser.");
+    setDraft({ baseUrl: "", model: "", apiKey: "" });
+    setConfigMsg(getServerAIInfo().ready ? "Your own key was removed. The app's live AI is still connected." : "The key was removed from this browser.");
   }
 
   return (
@@ -202,11 +204,12 @@ export function ShacomputecAI() {
           </Card>
 
           <Card>
-            <CardHead title={tr("Connect live AI (optional)")} />
+            <CardHead title={tr("Your own AI key (optional)")} />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                The offline brain handles school commands, school facts, maths and a small dictionary. For any
-                general question, connect an OpenAI-compatible chat API. The key stays in this browser only.
+                {server.ready
+                  ? `Live AI is already connected by the app${server.model ? ` (${server.model})` : ""}. Ask any question. You can also add your own OpenAI-compatible key below to use a different account.`
+                  : "Live AI is not connected on the server yet. Add your own OpenAI-compatible key below to answer any question now, or ask the developer to set the server AI key. The offline brain still handles school commands, school facts and maths."}
               </p>
               <Field label={tr("API address")}>
                 <input

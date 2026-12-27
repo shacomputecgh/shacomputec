@@ -4,6 +4,7 @@ import { buildSeed } from "./seed";
 import { loadDB, newId, resetDB, saveDB } from "./store";
 import { readPortalLevel, scopeDb, writePortalLevel } from "./level";
 import { DEVELOPER_ID, DEVELOPER_USER, isDeveloperLogin } from "./developer";
+import { probeServerAI } from "./shacomputec";
 import type { DB, SchoolLevel, Student, Teacher, User } from "./types";
 
 interface StoreValue {
@@ -36,6 +37,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     saveDB(db);
   }, [db]);
+
+  useEffect(() => {
+    void probeServerAI();
+  }, []);
 
   useEffect(() => {
     if (userId) localStorage.setItem(SESSION, userId);

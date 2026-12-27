@@ -50,6 +50,7 @@ This guide is for the developer (Shacomputec) and for school administrators.
    - `PAYSTACK_SECRET_KEY` (required; checks payments on the server)
    - `DEVELOPER_ADMIN_KEY` (required for the Paystack sales list and manual key signing in the Developer Console; use a long private value)
    - `LICENSE_SIGNING_PRIVATE_KEY` (required; the private ECDSA P-256 JWK that signs SCC2 license keys. The matching public key is in `src/lib/license.ts`.)
+   - `GEMINI_API_KEY` (live AI with picture reading for every user; free key from Google AI Studio). You can use `OPENAI_API_KEY`, `ARK_API_KEY` (BytePlus ModelArk), `OPENROUTER_API_KEY`, or `AI_API_KEY` with `AI_BASE_URL` and `AI_MODEL` instead. Optional: `AI_MODEL`, `AI_BASE_URL`, `AI_VISION=off`.
    - `RESEND_API_KEY`, `EMAIL_FROM` (email delivery)
    - `BULKSMSGH_API_KEY`, `SMS_SENDER_ID`, `SMS_ENDPOINT` (SMS delivery)
    - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM` (WhatsApp delivery)
@@ -111,12 +112,15 @@ Go to **Administration → SMS Center & API Settings** as an admin or head teach
 
 ## 5. Shacomputec AI and languages
 
-- The AI works offline for school commands, school facts, maths and its notes. A live OpenAI-compatible AI is optional: open **Shacomputec AI → Connect live AI**, enter the API address, model and key. The key stays in this browser (`shacomputec.ai.config.v1`).
+- Live AI works for every user when the server has a key. Add `GEMINI_API_KEY` (free key from Google AI Studio, reads pictures), `OPENAI_API_KEY`, `ARK_API_KEY` (BytePlus ModelArk) or `OPENROUTER_API_KEY` in Vercel → Environment Variables, then redeploy. `AI_API_KEY` with `AI_BASE_URL` and `AI_MODEL` works for any OpenAI-compatible provider. The key stays on the server; the browser and the desktop app never see it.
+- The server endpoint is `GET/POST /api/ai`. `GET` shows `ready`, `provider`, `model` and `vision`. Chat, exam papers, PDF/Word question extraction, notices, report comments and all AI buttons use this gateway. Scanned PDFs and diagrams need a model that reads pictures (`vision` true).
+- The offline brain still handles school commands, school facts and maths. Each user can add their own key in **Shacomputec AI → Your own AI key (optional)**; that key stays in the browser only (`shacomputec.ai.config.v1`) and is used before the server AI.
+- The gateway allows 180 requests per 10 minutes for each computer. A school with many computers can change `RATE_LIMIT` in `api/ai.js` if needed.
 - Choose a language in the top bar, the login screen or the Shacomputec AI header: English (default), Twi, Fante, Ewe, Ga, Dagbani, Dagaare, Gonja, Kasem, Nzema or Hausa. The whole app text changes to that language and the choice is kept on this browser. Choose English to go back. Some sentences are translated word by word, so a few words stay in English. A native speaker should check the translations.
 
 ## 6. Windows desktop app (offline and online)
 
-The desktop shell is in `electron/`. It serves the built `dist/` folder from a local `127.0.0.1` address, so every page works with no internet. Online features (live AI, Paystack, SMS gateway) need internet.
+The desktop shell is in `electron/`. It serves the built `dist/` folder from a local `127.0.0.1` address, so every page works with no internet. Online features (live AI through the website's `/api/ai`, Paystack, SMS gateway) need internet.
 
 Commands (in the project folder on Windows):
 ```

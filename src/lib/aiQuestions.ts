@@ -209,7 +209,7 @@ export async function generateQuestionsFromFile(
   const config = loadAIConfig();
   if (!hasLiveAI(config)) {
     throw new Error(
-      "Connect live AI first: open Shacomputec AI and save an API key, model and web address. The live AI reads the pages and diagrams and writes the questions."
+      "Live AI is not connected. Set a server AI key, or open Shacomputec AI and save your own key. The live AI reads the pages and diagrams and writes the questions."
     );
   }
   const questions: GeneratedQuestion[] = [];
@@ -291,7 +291,7 @@ export async function generateExamQuestionsAI(input: AIExamInput): Promise<AIExa
   const config = loadAIConfig();
   if (!hasLiveAI(config)) {
     throw new Error(
-      "Connect live AI first: open Shacomputec AI and save an API key, model and web address. The AI needs this to write new questions."
+      "Live AI is not connected. Set a server AI key, or open Shacomputec AI and save your own key. The AI needs this to write new questions."
     );
   }
   const objectives = Math.max(0, Math.min(60, Math.floor(input.objectives)));

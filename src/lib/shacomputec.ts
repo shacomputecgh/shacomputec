@@ -23,11 +23,35 @@ export interface AIConfig {
 }
 
 const AI_KEY = "shacomputec.ai.config.v1";
+const LIVE_SITE = "https://shacomputec-skulflow.vercel.app";
 
-export function loadAIConfig(): AIConfig {
+/** Fired when the saved key or the server AI status changes. */
+export const AI_EVENT = "sunrise:ai";
+
+export interface ServerAIInfo {
+  checked: boolean;
+  ready: boolean;
+  provider: string;
+  model: string;
+  vision: boolean;
+  baseUrl: string;
+}
+
+let serverState: ServerAIInfo = { checked: false, ready: false, provider: "", model: "", vision: false, baseUrl: "" };
+let probePromise: Promise<void> | null = null;
+
+const EMPTY_AI: AIConfig = { baseUrl: "", model: "", apiKey: "" };
+
+function notifyAI() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(AI_EVENT));
+}
+
+/** The key the user saved in Shacomputec AI on this browser. */
+export function loadOwnAIConfig(): AIConfig {
   try {
+    if (typeof localStorage === "undefined") return { ...EMPTY_AI };
     const raw = localStorage.getItem(AI_KEY);
-    if (!raw) return { baseUrl: "", model: "", apiKey: "" };
+    if (!raw) return { ...EMPTY_AI };
     const parsed = JSON.parse(raw) as Partial<AIConfig>;
     return {
       baseUrl: String(parsed.baseUrl ?? ""),
@@ -35,20 +59,106 @@ export function loadAIConfig(): AIConfig {
       apiKey: String(parsed.apiKey ?? ""),
     };
   } catch {
-    return { baseUrl: "", model: "", apiKey: "" };
+    return { ...EMPTY_AI };
   }
+}
+
+export function getServerAIInfo(): ServerAIInfo {
+  return { ...serverState };
+}
+
+export function usingServerAI(config: AIConfig): boolean {
+  return config.apiKey === "server" && /\/api\/ai$/i.test(config.baseUrl.trim());
+}
+
+/** The working AI connection: the user's own saved key first, else the app's server AI. */
+export function loadAIConfig(): AIConfig {
+  const own = loadOwnAIConfig();
+  if (hasLiveAI(own)) return own;
+  if (serverState.ready && serverState.baseUrl) {
+    return { baseUrl: serverState.baseUrl, model: serverState.model || "server", apiKey: "server" };
+  }
+  return own;
 }
 
 export function saveAIConfig(config: AIConfig) {
   localStorage.setItem(AI_KEY, JSON.stringify(config));
+  notifyAI();
 }
 
 export function clearAIConfig() {
   localStorage.removeItem(AI_KEY);
+  notifyAI();
 }
 
 export function hasLiveAI(config: AIConfig): boolean {
   return Boolean(config.baseUrl.trim() && config.model.trim() && config.apiKey.trim());
+}
+
+function serverAIBases(): string[] {
+  if (typeof window === "undefined") return [];
+  const desktop = Boolean((window as unknown as { shacomputecDesktop?: unknown }).shacomputecDesktop);
+  const live = `${LIVE_SITE}/api/ai`;
+  if (desktop) return [live];
+  if (!/^https?:$/i.test(window.location.protocol)) return [live];
+  return [`${window.location.origin}/api/ai`, live];
+}
+
+/** Check whether the app's own server has live AI. Runs once on load. */
+export function probeServerAI(force = false): Promise<void> {
+  if (!force && serverState.checked) return Promise.resolve();
+  if (probePromise) return probePromise;
+  probePromise = (async () => {
+    let next: ServerAIInfo = { checked: true, ready: false, provider: "", model: "", vision: false, baseUrl: "" };
+    for (const baseUrl of serverAIBases()) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? window.setTimeout(() => controller.abort(), 6000) : null;
+      try {
+        const response = await fetch(baseUrl, { method: "GET", signal: controller?.signal });
+        if (timer !== null) window.clearTimeout(timer);
+        if (!response.ok) continue;
+        const data = (await response.json()) as { ready?: unknown; provider?: unknown; model?: unknown; vision?: unknown };
+        if (!data || typeof data.ready !== "boolean") continue;
+        next = {
+          checked: true,
+          ready: data.ready,
+          provider: String(data.provider ?? ""),
+          model: String(data.model ?? ""),
+          vision: Boolean(data.vision),
+          baseUrl,
+        };
+        break;
+      } catch {
+        if (timer !== null) window.clearTimeout(timer);
+      }
+    }
+    serverState = next;
+    notifyAI();
+  })().finally(() => {
+    probePromise = null;
+  });
+  return probePromise;
+}
+
+/** The proxy endpoint is the full chat URL; other addresses need /chat/completions. */
+function chatEndpoint(baseUrl: string): string {
+  const base = baseUrl.trim().replace(/\/+$/, "");
+  if (/\/chat\/completions$/i.test(base) || /\/api\/ai$/i.test(base)) return base;
+  return `${base}/chat/completions`;
+}
+
+async function aiError(response: Response): Promise<string> {
+  const detail = await response.text().catch(() => "");
+  let message = detail.slice(0, 320);
+  try {
+    const parsed = JSON.parse(detail) as { error?: string | { message?: string }; message?: string };
+    const error = parsed.error;
+    message = typeof error === "string" ? error : error?.message || parsed.message || message;
+  } catch {
+    // Keep the plain text answer.
+  }
+  message = message.replace(/\s+/g, " ").trim().slice(0, 320);
+  return `The AI service answered with ${response.status}.${message ? ` ${message}` : ""}`;
 }
 
 export interface ChatTurn {
@@ -63,8 +173,9 @@ export async function askLiveAI(
   user: User,
   turns: ChatTurn[]
 ): Promise<string> {
-  const base = config.baseUrl.trim().replace(/\/+$/, "");
-  const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+  const url = chatEndpoint(config.baseUrl);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (!usingServerAI(config)) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
   const system = [
     "You are Shacomputec AI, the dictionary, encyclopedia and school assistant inside the SkulFlow by shacomputec app.",
     "Answer clearly and briefly. Use simple words. Give examples when useful.",
@@ -79,20 +190,14 @@ export async function askLiveAI(
   ].join("\n");
   const response = await fetch(url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${config.apiKey.trim()}`,
-    },
+    headers,
     body: JSON.stringify({
       model: config.model.trim(),
       temperature: 0.3,
       messages: [{ role: "system", content: system }, ...turns.slice(-12)],
     }),
   });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(`The AI service answered with ${response.status}. ${detail.slice(0, 180)}`.trim());
-  }
+  if (!response.ok) throw new Error(await aiError(response));
   const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
   const content = data.choices?.[0]?.message?.content;
   if (!content || !content.trim()) throw new Error("The AI service returned an empty answer.");
@@ -101,8 +206,14 @@ export async function askLiveAI(
 
 /** Ask a live OpenAI-compatible model for a JSON answer. It can also read pictures. */
 export async function askLiveAIJson(config: AIConfig, prompt: string, images: string[] = []): Promise<string> {
-  const base = config.baseUrl.trim().replace(/\/+$/, "");
-  const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+  const url = chatEndpoint(config.baseUrl);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (!usingServerAI(config)) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+  if (images.length && usingServerAI(config) && serverState.checked && !serverState.vision) {
+    throw new Error(
+      "The connected AI cannot read pictures. Set a vision AI key on the server (GEMINI_API_KEY or AI_API_KEY) to read scanned PDFs and diagrams."
+    );
+  }
   const content = images.length
     ? [
         { type: "text", text: prompt },
@@ -111,10 +222,7 @@ export async function askLiveAIJson(config: AIConfig, prompt: string, images: st
     : prompt;
   const response = await fetch(url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${config.apiKey.trim()}`,
-    },
+    headers,
     body: JSON.stringify({
       model: config.model.trim(),
       temperature: 0.2,
@@ -127,10 +235,7 @@ export async function askLiveAIJson(config: AIConfig, prompt: string, images: st
       ],
     }),
   });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(`The AI service answered with ${response.status}. ${detail.slice(0, 180)}`.trim());
-  }
+  if (!response.ok) throw new Error(await aiError(response));
   const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
   const reply = data.choices?.[0]?.message?.content;
   if (!reply || !reply.trim()) throw new Error("The AI service returned an empty answer.");
@@ -807,7 +912,7 @@ export function localAnswer(db: DB, user: User, input: string): string {
     "- School commands: fill SBA scores and report-sheet scores for a class or for named pupils.",
     "- School facts: pupil counts, class counts, attendance, fees and a pupil's scores.",
     "- Maths, percentages, dates and a small dictionary of school and general topics.",
-    "For any other question, open \"Connect live AI\" on the right and add an OpenAI-compatible API key, model and address. Then I can answer general questions like an encyclopedia.",
+    "For any other question, ask the developer to connect live AI on the server, or open \"Your own AI key\" on the right and save an OpenAI-compatible key, model and address. Then I can answer general questions like an encyclopedia.",
   ].join("\n");
 }
 

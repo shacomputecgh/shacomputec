@@ -9,7 +9,7 @@ import { extractDocxSource } from "../lib/docxText";
 import { parsePdfText } from "../lib/examPaperParser";
 import { generateQuestionsFromFile } from "../lib/aiQuestions";
 import type { GeneratedQuestion } from "../lib/aiQuestions";
-import { hasLiveAI, loadAIConfig } from "../lib/shacomputec";
+import { useAIStatus } from "../lib/aiStatus";
 import { normaliseQuestionText } from "../lib/pastQuestionUpload";
 import type { Question } from "../lib/types";
 import { ADMISSION_LEVEL_NAMES, loadDeveloperAdmissions, saveAdmissionsCsv, saveAdmissionsExcel } from "../lib/admissions";
@@ -155,7 +155,7 @@ export function DeveloperConsole() {
   const pdfEssays = pdfPreview.questions.filter((q) => q.type === "Essay").length;
   const pdfShortAnswers = pdfPreview.questions.filter((q) => q.type === "Short answer").length;
   const pdfMissingAnswers = pdfPreview.questions.filter((q) => q.type === "Objective" && !q.answer).length;
-  const pdfAiReady = hasLiveAI(loadAIConfig());
+  const { live: pdfAiReady } = useAIStatus();
   const pdfPictureCount = pdfDocImages.length || pdfPages.filter((page) => page.image).length;
   const hereBuild = currentBuildFile();
   const desktop = runningInDesktop();
@@ -557,10 +557,10 @@ export function DeveloperConsole() {
 
   async function generateWithAI() {
     if (pdfBusy || pdfAiBusy) return;
-    if (!hasLiveAI(loadAIConfig())) {
+    if (!pdfAiReady) {
       setPdfMsg({
         ok: false,
-        text: "Connect live AI first: open Shacomputec AI and save an API key, model and web address. The live AI reads the pages and diagrams and writes the questions.",
+        text: "Live AI is not connected. Set GEMINI_API_KEY, OPENAI_API_KEY or AI_API_KEY on the server, or open Shacomputec AI and save your own key. The live AI reads the pages and diagrams and writes the questions.",
       });
       return;
     }
@@ -1207,7 +1207,7 @@ export function DeveloperConsole() {
           </div>
           {!pdfAiReady ? (
             <p className="muted" style={{ marginBottom: 0 }}>
-              Live AI is not connected. Open Shacomputec AI and save an API key, model and web address to use "Generate with AI & add".
+              Live AI is not connected. Set the server AI key (GEMINI_API_KEY, OPENAI_API_KEY or AI_API_KEY), or open Shacomputec AI and save your own key, to use "Generate with AI & add".
             </p>
           ) : null}
           {pdfText.trim() ? (
