@@ -20,8 +20,7 @@ const groupKey = (q: Question) => `${q.subjectId}|${groupOf(q)}`;
 
 export function QuestionBank() {
   const navigate = useNavigate();
-  const { db, rawDb, update, user } = useStore();
-  const isDeveloper = user?.role === "developer";
+  const { db, rawDb, update } = useStore();
   const [subjectId, setSubjectId] = useState("All");
   const [level, setLevel] = useState("All");
   const [exam, setExam] = useState("All");
@@ -34,6 +33,7 @@ export function QuestionBank() {
   const [form, setForm] = useState({ subjectId: db.subjects[0]?.id ?? "", level: "Primary" as Question["level"], type: "Objective" as QuestionType, topic: "", text: "", marks: "1" });
   const [error, setError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [diagramFiles, setDiagramFiles] = useState<string[]>([]);
   // The question bank covers both levels, so subject names come from the full school list.
   const subjectNames = useMemo(() => new Map(rawDb.subjects.map((s) => [s.id, s.name])), [rawDb.subjects]);
   const subjectLabel = (id: string) => subjectNames.get(id) ?? id;
@@ -157,9 +157,11 @@ export function QuestionBank() {
       text: form.text.trim(),
       marks,
       ...(form.topic.trim() ? { topic: form.topic.trim() } : {}),
+      ...(diagramFiles.length ? { diagrams: diagramFiles } : {}),
     };
     update((current) => ({ ...current, questions: [entry, ...current.questions] }));
     setForm({ ...form, topic: "", text: "", marks: "1" });
+    setDiagramFiles([]);
     setOpen(false);
     setError("");
   }
@@ -177,7 +179,7 @@ export function QuestionBank() {
           <button className="btn" onClick={() => setShowAnswers((v) => !v)}>{showAnswers ? "Hide answers" : "Show answers"}</button>
           <button className="btn btn-primary" onClick={() => navigate(examUrl(false))}>Set exam / mock (AI)</button>
           <button className="btn" onClick={() => navigate(examUrl(true))}>Export / print</button>
-          {isDeveloper ? <button className="btn" onClick={() => setUploadOpen(true)}>Upload past questions</button> : null}
+          <button className="btn" onClick={() => setUploadOpen(true)}>Upload past questions</button>
           <button className="btn" onClick={() => { setError(""); setOpen(true); }}>Add question</button>
         </>}
       />
@@ -319,6 +321,31 @@ export function QuestionBank() {
           </div>
           <Field label="Topic" hint="Used to group the question under its topic in the bank."><input value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="e.g. Fractions" /></Field>
           <Field label="Question"><textarea rows={4} value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} /></Field>
+          <Field label="Diagram (optional)" hint="Upload a picture that goes with this question. You can add more than one.">
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                for (const file of files) {
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === "string") setDiagramFiles((prev) => [...prev, reader.result as string]);
+                  };
+                  reader.readAsDataURL(file);
+                }
+              }}
+            />
+            {diagramFiles.length ? (
+              <div className="q-diagrams" style={{ marginTop: 8 }}>
+                {diagramFiles.map((src, i) => (
+                  <img key={i} src={src} alt={`Diagram ${i + 1}`} />
+                ))}
+              </div>
+            ) : null}
+          </Field>
         </Modal>
       ) : null}
 

@@ -238,17 +238,17 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
         <button className="btn" onClick={onClose}>Close</button>
         <button className="btn" disabled={pdfBusy || pdfAiBusy || !pdfPreview.questions.length} onClick={addPdfQuestions}>Add questions from text</button>
         <button className="btn btn-primary" disabled={pdfBusy || pdfAiBusy || !pdfAiReady} onClick={() => void generateWithAI()}>
-          {pdfAiBusy ? "AI is writing…" : "Generate with AI & add"}
+          {pdfAiBusy ? "AI is writing…" : "Extract all questions with AI & add"}
         </button>
       </>}
     >
       <p className="muted" style={{ marginTop: 0 }}>
         Upload a PDF or a Word .docx file of past questions. PDF and Word files only: CSV and JSON files are not accepted.
-        Only the developer account sees this button.
+        The AI reads the pages and any diagram and saves each question with its diagram.
       </p>
       <p className="muted">
         Each question should start with a number, and each option with A, B, C or D. Lines such as "Topic 1: Fractions" set the topic.
-        "Add questions from text" adds the questions that are already written in the file. "Generate with AI & add" asks the connected live AI to read the pages and diagrams, write examinable questions with answers and marking guides, and keep each diagram with its question.
+        "Add questions from text" adds the questions that are already written in the file. "Extract all questions with AI & add" asks the connected live AI to read the pages and diagrams, write examinable questions with answers and marking guides, and keep each diagram with its question.
       </p>
       {pdfBusy ? <div className="alert alert-info">Reading the file…</div> : null}
       {pdfAiBusy ? <div className="alert alert-info">The AI is reading {pdfFileName || "the text"} and writing the questions. This can take a moment…</div> : null}
