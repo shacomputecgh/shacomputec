@@ -946,6 +946,8 @@ export interface Question {
   answer?: string;
   /** True for a question in the built-in standard past-question bank. */
   standard?: boolean;
+  /** Pictures (diagrams, figures or tables) that belong to the question, as image data URLs. */
+  diagrams?: string[];
 }
 
 export interface CommentTemplate {

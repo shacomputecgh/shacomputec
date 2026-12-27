@@ -99,6 +99,44 @@ export async function askLiveAI(
   return content.trim();
 }
 
+/** Ask a live OpenAI-compatible model for a JSON answer. It can also read pictures. */
+export async function askLiveAIJson(config: AIConfig, prompt: string, images: string[] = []): Promise<string> {
+  const base = config.baseUrl.trim().replace(/\/+$/, "");
+  const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+  const content = images.length
+    ? [
+        { type: "text", text: prompt },
+        ...images.slice(0, 8).map((image) => ({ type: "image_url", image_url: { url: image } })),
+      ]
+    : prompt;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.apiKey.trim()}`,
+    },
+    body: JSON.stringify({
+      model: config.model.trim(),
+      temperature: 0.2,
+      messages: [
+        {
+          role: "system",
+          content: "You are Shacomputec AI, an examination assistant for Ghanaian schools. Follow the instructions exactly. Reply with one JSON object only when JSON is asked for.",
+        },
+        { role: "user", content },
+      ],
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`The AI service answered with ${response.status}. ${detail.slice(0, 180)}`.trim());
+  }
+  const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+  const reply = data.choices?.[0]?.message?.content;
+  if (!reply || !reply.trim()) throw new Error("The AI service returned an empty answer.");
+  return reply.trim();
+}
+
 /* ---------------- Results ---------------- */
 
 export interface CommandOutcome {

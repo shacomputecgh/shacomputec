@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { downloadCSV, newId, todayISO } from "../lib/store";
 import { UPLOAD_COLUMNS, UPLOAD_TEMPLATE_ROWS, normaliseQuestionText, parsePastQuestionUpload } from "../lib/pastQuestionUpload";
@@ -20,6 +21,7 @@ const groupOf = (q: Question) => q.topic?.trim() || "General";
 const groupKey = (q: Question) => `${q.subjectId}|${groupOf(q)}`;
 
 export function QuestionBank() {
+  const navigate = useNavigate();
   const { db, rawDb, update, user } = useStore();
   const isDeveloper = user?.role === "developer";
   const [subjectId, setSubjectId] = useState("All");
@@ -128,6 +130,21 @@ export function QuestionBank() {
     return out;
   }, [visible, subjectNames]);
 
+  function examUrl(allQuestions: boolean): string {
+    const params = new URLSearchParams();
+    if (allQuestions) {
+      params.set("exam", exam);
+      params.set("subject", subjectId);
+      if (topic !== "All") params.set("topic", topic);
+      params.set("all", "1");
+    } else {
+      if (exam !== "All") params.set("exam", exam);
+      if (subjectId !== "All") params.set("subject", subjectId);
+      if (topic !== "All") params.set("topic", topic);
+    }
+    return `/exam-builder?${params.toString()}`;
+  }
+
   function add() {
     if (!form.text.trim()) {
       setError("Type the question.");
@@ -233,8 +250,10 @@ export function QuestionBank() {
         subtitle="Questions arranged topic by topic for every subject, with objective, written and practical questions for BECE, WASSCE and mock examinations."
         actions={<>
           <button className="btn" onClick={() => setShowAnswers((v) => !v)}>{showAnswers ? "Hide answers" : "Show answers"}</button>
+          <button className="btn btn-primary" onClick={() => navigate(examUrl(false))}>Set exam / mock (AI)</button>
+          <button className="btn" onClick={() => navigate(examUrl(true))}>Export / print</button>
           {isDeveloper ? <button className="btn" onClick={() => { setUploadMsg(null); setUploadOpen(true); }}>Upload past questions</button> : null}
-          <button className="btn btn-primary" onClick={() => { setError(""); setOpen(true); }}>Add question</button>
+          <button className="btn" onClick={() => { setError(""); setOpen(true); }}>Add question</button>
         </>}
       />
       <div className="grid-stats grid" style={{ marginBottom: 16, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
@@ -318,7 +337,16 @@ export function QuestionBank() {
                           <td>{subjectLabel(q.subjectId)}</td>
                           <td>{q.level}</td>
                           <td><Badge tone={q.type === "Essay" ? "navy" : q.type === "Objective" ? "gold" : q.type === "Practical" ? "green" : "neutral"}>{q.type}</Badge></td>
-                          <td>{q.text}</td>
+                          <td>
+                            {q.text}
+                            {q.diagrams?.length ? (
+                              <div className="q-diagrams">
+                                {q.diagrams.map((src, i) => (
+                                  <img key={i} src={src} alt={`Diagram ${i + 1} for this question`} />
+                                ))}
+                              </div>
+                            ) : null}
+                          </td>
                           {showAnswers ? <td>{q.answer ?? "—"}</td> : null}
                           <td className="num">{q.marks}</td>
                           <td className="num"><button className="btn btn-sm" onClick={() => remove(q.id)}>Remove</button></td>

@@ -29,6 +29,7 @@ import MyTimetable from "./pages/MyTimetable";
 import { Exams, HomeworkBoard, SchoolCalendar, Transport } from "./pages/extras";
 import { Clubs, DutyRoster, GuardianMeetings, Scholarships } from "./pages/extras2";
 import { CommentBank, QuestionBank, Requisitions } from "./pages/extras3";
+import { ExamBuilder } from "./pages/examBuilder";
 import Payroll from "./pages/Payroll";
 import { FindTeacher, PassRate, RateSystem, SubjectPerformance } from "./pages/extras4";
 import { Dropouts, SituationalReport, StaffMeetings } from "./pages/extras5";
@@ -153,6 +154,7 @@ function Router() {
         <Route path="duty" element={<DutyRoster />} />
         <Route path="meetings" element={<GuardianMeetings />} />
         <Route path="question-bank" element={<QuestionBank />} />
+        <Route path="exam-builder" element={<ExamBuilder />} />
         <Route path="comment-bank" element={<CommentBank />} />
         <Route path="requisitions" element={<Requisitions />} />
         <Route path="payroll" element={isAdmin ? <Payroll /> : <Navigate to="/" replace />} />
