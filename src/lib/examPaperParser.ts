@@ -185,7 +185,7 @@ export function parseExamPaperText(text: string, settings: ExamPaperSettings): U
     return {
       questions: [],
       errors: [
-        "No questions were found. Each question must start with a number, such as 1. or 1), and each option must start with A, B, C or D.",
+        "No questions were found by the text reader. Use \"Generate with AI & add\" to let the live AI read the pages, or paste numbered questions where each question starts with 1. or 1) and each option starts with A, B, C or D.",
       ],
     };
   }

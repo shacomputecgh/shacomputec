@@ -87,8 +87,7 @@ export async function extractPdfSource(data: ArrayBuffer, options: ExtractPdfOpt
       }
       pageTexts.push(lines.join("\n"));
 
-      if (renderPages && pageNumber <= maxRenderPages && !document.hidden) {
-        let timer: number | undefined;
+      if (renderPages && pageNumber <= maxRenderPages) {
         try {
           const base = page.getViewport({ scale: 1 });
           const scale = Math.min(1.45, 1300 / Math.max(base.width, base.height, 1));
@@ -96,21 +95,12 @@ export async function extractPdfSource(data: ArrayBuffer, options: ExtractPdfOpt
           const canvas = document.createElement("canvas");
           canvas.width = Math.max(1, Math.floor(viewport.width));
           canvas.height = Math.max(1, Math.floor(viewport.height));
-          const task = page.render({ canvas, viewport, background: "#ffffff" });
-          await Promise.race([
-            task.promise,
-            new Promise<never>((_, reject) => {
-              timer = window.setTimeout(() => {
-                task.cancel();
-                reject(new Error("Page picture took too long."));
-              }, 12000);
-            }),
-          ]);
+          const task = page.render({ canvas, viewport, background: "#ffffff", intent: "print" });
+          await task.promise;
           pageImages.push(canvas.toDataURL("image/jpeg", 0.72));
-        } catch {
+        } catch (err: any) {
+          console.error("PDF page render failed:", err?.name, err?.message, err);
           pageImages.push("");
-        } finally {
-          if (timer !== undefined) window.clearTimeout(timer);
         }
       } else {
         pageImages.push("");
