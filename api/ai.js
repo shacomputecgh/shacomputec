@@ -37,8 +37,8 @@ const PROVIDERS = {
   },
   ark: {
     name: "BytePlus ModelArk",
-    base: "https://ark.volcengine.com/api/v3",
-    model: "doubao-1-5-vision-pro-32k-250115",
+    base: "https://ark.ap-southeast.bytepluses.com/api/v3",
+    model: "dola-seed-2-1-turbo-260628",
     vision: true,
   },
   openrouter: {
