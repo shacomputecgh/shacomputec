@@ -23,6 +23,7 @@ export interface AIConfig {
 }
 
 const AI_KEY = "shacomputec.ai.config.v1";
+const TRIAL_KEY = "shacomputec.ai.trial.v1";
 const LIVE_SITE = "https://shacomputec-skulflow.vercel.app";
 
 /** Fired when the saved key or the server AI status changes. */
@@ -35,10 +36,36 @@ export interface ServerAIInfo {
   model: string;
   vision: boolean;
   baseUrl: string;
+  /** True when the server uses the free keyless AI pool with a time window. */
+  free: boolean;
+  trialHours: number;
 }
 
-let serverState: ServerAIInfo = { checked: false, ready: false, provider: "", model: "", vision: false, baseUrl: "" };
+/** State of the free 2-hour AI window on this device. */
+export interface TrialInfo {
+  free: boolean;
+  started: boolean;
+  active: boolean;
+  ended: boolean;
+  endsAt: number;
+  minutesLeft: number;
+}
+
+let serverState: ServerAIInfo = {
+  checked: false,
+  ready: false,
+  provider: "",
+  model: "",
+  vision: false,
+  baseUrl: "",
+  free: false,
+  trialHours: 0,
+};
 let probePromise: Promise<void> | null = null;
+let trialToken = "";
+let trialEndsAt = 0;
+let trialEnded = false;
+let trialLoaded = false;
 
 const EMPTY_AI: AIConfig = { baseUrl: "", model: "", apiKey: "" };
 
@@ -71,11 +98,107 @@ export function usingServerAI(config: AIConfig): boolean {
   return config.apiKey === "server" && /\/api\/ai$/i.test(config.baseUrl.trim());
 }
 
+/* The free window token is signed by the server. The browser only stores it and
+   sends it back. The end time is read from the token so the page can show the
+   time left before the next request. */
+function readTrialEnd(token: string): number {
+  try {
+    const payload = token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = payload + "=".repeat((4 - (payload.length % 4)) % 4);
+    const data = JSON.parse(atob(padded)) as { e?: unknown };
+    const end = Number(data.e);
+    return Number.isFinite(end) && end > 0 ? end : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function ensureTrial(): void {
+  if (trialLoaded || typeof localStorage === "undefined") return;
+  trialLoaded = true;
+  try {
+    const raw = localStorage.getItem(TRIAL_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { token?: unknown; ended?: unknown };
+    const token = String(parsed.token ?? "");
+    const end = readTrialEnd(token);
+    if (token && end) {
+      trialToken = token;
+      trialEndsAt = end;
+      trialEnded = Boolean(parsed.ended);
+    }
+  } catch {
+    // Ignore a broken saved value.
+  }
+}
+
+function loadTrialToken(): string {
+  ensureTrial();
+  return trialToken;
+}
+
+function storeTrial(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (trialToken) localStorage.setItem(TRIAL_KEY, JSON.stringify({ token: trialToken, ...(trialEnded ? { ended: true } : {}) }));
+    else localStorage.removeItem(TRIAL_KEY);
+  } catch {
+    // Storage may be full or blocked. The token still stays in memory.
+  }
+}
+
+function saveTrialToken(token: string): void {
+  ensureTrial();
+  if (!token || token === trialToken) return;
+  const end = readTrialEnd(token);
+  if (!end) return;
+  trialToken = token;
+  trialEndsAt = end;
+  trialEnded = false;
+  storeTrial();
+  notifyAI();
+}
+
+function markTrialEnded(): void {
+  ensureTrial();
+  if (trialEnded) return;
+  trialEnded = true;
+  storeTrial();
+  notifyAI();
+}
+
+/** True when the app's server AI can be used now (always true for a server key). */
+function trialUsable(): boolean {
+  if (!serverState.free) return true;
+  ensureTrial();
+  if (!trialToken) return true; // The 2 hours start on the first free request.
+  return !trialEnded && trialEndsAt > Date.now();
+}
+
+/** Show how much free AI time is left on this device. */
+export function getTrialInfo(now = Date.now()): TrialInfo {
+  const free = serverState.checked && serverState.free;
+  if (!free) {
+    return { free: false, started: false, active: false, ended: false, endsAt: 0, minutesLeft: 0 };
+  }
+  ensureTrial();
+  const started = Boolean(trialToken);
+  const ended = started && (trialEnded || trialEndsAt <= now);
+  return {
+    free: true,
+    started,
+    active: !ended,
+    ended,
+    endsAt: started ? trialEndsAt : 0,
+    minutesLeft: started && !ended ? Math.max(1, Math.ceil((trialEndsAt - now) / 60000)) : 0,
+  };
+}
+
 /** The working AI connection: the user's own saved key first, else the app's server AI. */
 export function loadAIConfig(): AIConfig {
   const own = loadOwnAIConfig();
   if (hasLiveAI(own)) return own;
-  if (serverState.ready && serverState.baseUrl) {
+  if (serverState.ready && serverState.baseUrl && trialUsable()) {
     return { baseUrl: serverState.baseUrl, model: serverState.model || "server", apiKey: "server" };
   }
   return own;
@@ -109,7 +232,16 @@ export function probeServerAI(force = false): Promise<void> {
   if (!force && serverState.checked) return Promise.resolve();
   if (probePromise) return probePromise;
   probePromise = (async () => {
-    let next: ServerAIInfo = { checked: true, ready: false, provider: "", model: "", vision: false, baseUrl: "" };
+    let next: ServerAIInfo = {
+      checked: true,
+      ready: false,
+      provider: "",
+      model: "",
+      vision: false,
+      baseUrl: "",
+      free: false,
+      trialHours: 0,
+    };
     for (const baseUrl of serverAIBases()) {
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = controller ? window.setTimeout(() => controller.abort(), 6000) : null;
@@ -117,7 +249,14 @@ export function probeServerAI(force = false): Promise<void> {
         const response = await fetch(baseUrl, { method: "GET", signal: controller?.signal });
         if (timer !== null) window.clearTimeout(timer);
         if (!response.ok) continue;
-        const data = (await response.json()) as { ready?: unknown; provider?: unknown; model?: unknown; vision?: unknown };
+        const data = (await response.json()) as {
+          ready?: unknown;
+          provider?: unknown;
+          model?: unknown;
+          vision?: unknown;
+          free?: unknown;
+          trialHours?: unknown;
+        };
         if (!data || typeof data.ready !== "boolean") continue;
         next = {
           checked: true,
@@ -126,6 +265,8 @@ export function probeServerAI(force = false): Promise<void> {
           model: String(data.model ?? ""),
           vision: Boolean(data.vision),
           baseUrl,
+          free: Boolean(data.free),
+          trialHours: Number.isFinite(Number(data.trialHours)) ? Number(data.trialHours) : 0,
         };
         break;
       } catch {
@@ -161,6 +302,29 @@ async function aiError(response: Response): Promise<string> {
   return `The AI service answered with ${response.status}.${message ? ` ${message}` : ""}`;
 }
 
+/** Send one chat request. The free window token goes with server AI requests. */
+async function aiRequest(config: AIConfig, payload: string): Promise<Response> {
+  const server = usingServerAI(config);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (!server) {
+    headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+  } else {
+    const token = loadTrialToken();
+    if (token) headers["X-Trial-Token"] = token;
+  }
+  const response = await fetch(chatEndpoint(config.baseUrl), {
+    method: "POST",
+    headers,
+    body: payload,
+  });
+  if (server) {
+    const nextToken = response.headers.get("X-Trial-Token");
+    if (nextToken) saveTrialToken(nextToken);
+    if (response.status === 403) markTrialEnded();
+  }
+  return response;
+}
+
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
@@ -173,9 +337,6 @@ export async function askLiveAI(
   user: User,
   turns: ChatTurn[]
 ): Promise<string> {
-  const url = chatEndpoint(config.baseUrl);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (!usingServerAI(config)) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
   const system = [
     "You are Shacomputec AI, the dictionary, encyclopedia and school assistant inside the SkulFlow by shacomputec app.",
     "Answer clearly and briefly. Use simple words. Give examples when useful.",
@@ -188,15 +349,14 @@ export async function askLiveAI(
     "To give the same mark to every pupil in the class, write: all pupils <mark> (use classwork and exam for KG classes).",
     "Use real class names like KG 1A, Primary 4A or JHS 2B. Use subject names like English Language, Mathematics or Science.",
   ].join("\n");
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
+  const response = await aiRequest(
+    config,
+    JSON.stringify({
       model: config.model.trim(),
       temperature: 0.3,
       messages: [{ role: "system", content: system }, ...turns.slice(-12)],
-    }),
-  });
+    })
+  );
   if (!response.ok) throw new Error(await aiError(response));
   const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
   const content = data.choices?.[0]?.message?.content;
@@ -206,9 +366,6 @@ export async function askLiveAI(
 
 /** Ask a live OpenAI-compatible model for a JSON answer. It can also read pictures. */
 export async function askLiveAIJson(config: AIConfig, prompt: string, images: string[] = []): Promise<string> {
-  const url = chatEndpoint(config.baseUrl);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (!usingServerAI(config)) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
   if (images.length && usingServerAI(config) && serverState.checked && !serverState.vision) {
     throw new Error(
       "The connected AI cannot read pictures. Set a vision AI key on the server (GEMINI_API_KEY or AI_API_KEY) to read scanned PDFs and diagrams."
@@ -220,10 +377,9 @@ export async function askLiveAIJson(config: AIConfig, prompt: string, images: st
         ...images.slice(0, 8).map((image) => ({ type: "image_url", image_url: { url: image } })),
       ]
     : prompt;
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
+  const response = await aiRequest(
+    config,
+    JSON.stringify({
       model: config.model.trim(),
       temperature: 0.2,
       messages: [
@@ -233,8 +389,8 @@ export async function askLiveAIJson(config: AIConfig, prompt: string, images: st
         },
         { role: "user", content },
       ],
-    }),
-  });
+    })
+  );
   if (!response.ok) throw new Error(await aiError(response));
   const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
   const reply = data.choices?.[0]?.message?.content;
@@ -912,7 +1068,7 @@ export function localAnswer(db: DB, user: User, input: string): string {
     "- School commands: fill SBA scores and report-sheet scores for a class or for named pupils.",
     "- School facts: pupil counts, class counts, attendance, fees and a pupil's scores.",
     "- Maths, percentages, dates and a small dictionary of school and general topics.",
-    "For any other question, ask the developer to connect live AI on the server, or open \"Your own AI key\" on the right and save an OpenAI-compatible key, model and address. Then I can answer general questions like an encyclopedia.",
+    "For any other question, open \"Your own AI key (optional)\" on the right and save an OpenAI-compatible key, model and address, or ask the developer to connect live AI on the server. Free AI gives every user 2 hours on each device. Then I can answer general questions like an encyclopedia.",
   ].join("\n");
 }
 

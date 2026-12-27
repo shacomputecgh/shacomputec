@@ -45,7 +45,7 @@ export function ShacomputecAI() {
   const [configMsg, setConfigMsg] = useState("");
   const { lang, tr, setLang } = useI18n();
   const chatRef = useRef<HTMLDivElement | null>(null);
-  const { live, server } = useAIStatus();
+  const { live, server, trial, ownKey } = useAIStatus();
 
   useEffect(() => {
     const el = chatRef.current;
@@ -124,7 +124,13 @@ export function ShacomputecAI() {
   function removeConnection() {
     clearAIConfig();
     setDraft({ baseUrl: "", model: "", apiKey: "" });
-    setConfigMsg(getServerAIInfo().ready ? "Your own key was removed. The app's live AI is still connected." : "The key was removed from this browser.");
+    setConfigMsg(
+      getServerAIInfo().ready
+        ? trial.free && trial.ended
+          ? "Your own key was removed. Your free AI time has ended on this device."
+          : "Your own key was removed. The app's live AI is still connected."
+        : "The key was removed from this browser."
+    );
   }
 
   return (
@@ -153,7 +159,17 @@ export function ShacomputecAI() {
                     </option>
                   ))}
                 </select>
-                <Badge tone={live ? "green" : "navy"}>{live ? tr("Live AI connected") : tr("Offline brain")}</Badge>
+                <Badge tone={live ? "green" : trial.ended ? "amber" : "navy"}>
+                  {live
+                    ? trial.free && !ownKey
+                      ? trial.started
+                        ? `Free AI · ${trial.minutesLeft} min left`
+                        : `Free AI · ${server.trialHours || 2} hours`
+                      : tr("Live AI connected")
+                    : trial.ended
+                      ? tr("Free AI time ended")
+                      : tr("Offline brain")}
+                </Badge>
               </div>
             }
           />
@@ -207,9 +223,15 @@ export function ShacomputecAI() {
             <CardHead title={tr("Your own AI key (optional)")} />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                {server.ready
-                  ? `Live AI is already connected by the app${server.model ? ` (${server.model})` : ""}. Ask any question. You can also add your own OpenAI-compatible key below to use a different account.`
-                  : "Live AI is not connected on the server yet. Add your own OpenAI-compatible key below to answer any question now, or ask the developer to set the server AI key. The offline brain still handles school commands, school facts and maths."}
+                {server.ready && trial.free
+                  ? trial.ended
+                    ? "Your free AI time has ended on this device. Save your own OpenAI-compatible key below to continue now. School commands, school facts and maths still work without AI."
+                    : trial.started
+                      ? `Free AI is on. No key is needed. ${trial.minutesLeft} minute${trial.minutesLeft === 1 ? "" : "s"} left on this device. You can also save your own OpenAI-compatible key below to use a different account.`
+                      : `Free AI is on. No key is needed. Your ${server.trialHours || 2} hours start when you send the first message on this device. You can also save your own OpenAI-compatible key below to use a different account.`
+                  : server.ready
+                    ? `Live AI is already connected by the app${server.model ? ` (${server.model})` : ""}. Ask any question. You can also add your own OpenAI-compatible key below to use a different account.`
+                    : "Live AI is not connected on the server yet. Free AI starts as soon as the server is ready. You can also add your own OpenAI-compatible key below to answer any question now. The offline brain still handles school commands, school facts and maths."}
               </p>
               <Field label={tr("API address")}>
                 <input

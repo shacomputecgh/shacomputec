@@ -155,7 +155,7 @@ export function DeveloperConsole() {
   const pdfEssays = pdfPreview.questions.filter((q) => q.type === "Essay").length;
   const pdfShortAnswers = pdfPreview.questions.filter((q) => q.type === "Short answer").length;
   const pdfMissingAnswers = pdfPreview.questions.filter((q) => q.type === "Objective" && !q.answer).length;
-  const { live: pdfAiReady } = useAIStatus();
+  const { live: pdfAiReady, trial: pdfTrial } = useAIStatus();
   const pdfPictureCount = pdfDocImages.length || pdfPages.filter((page) => page.image).length;
   const hereBuild = currentBuildFile();
   const desktop = runningInDesktop();
@@ -560,7 +560,9 @@ export function DeveloperConsole() {
     if (!pdfAiReady) {
       setPdfMsg({
         ok: false,
-        text: "Live AI is not connected. Set GEMINI_API_KEY, OPENAI_API_KEY or AI_API_KEY on the server, or open Shacomputec AI and save your own key. The live AI reads the pages and diagrams and writes the questions.",
+        text: pdfTrial.ended
+          ? "Your free AI time has ended on this device. Open Shacomputec AI and save your own AI key to continue, or ask the developer to set the server AI key. The live AI reads the pages and diagrams and writes the questions."
+          : "Live AI is not connected yet. Free AI starts as soon as the server is ready. You can also open Shacomputec AI and save your own key. The live AI reads the pages and diagrams and writes the questions.",
       });
       return;
     }
@@ -1207,7 +1209,9 @@ export function DeveloperConsole() {
           </div>
           {!pdfAiReady ? (
             <p className="muted" style={{ marginBottom: 0 }}>
-              Live AI is not connected. Set the server AI key (GEMINI_API_KEY, OPENAI_API_KEY or AI_API_KEY), or open Shacomputec AI and save your own key, to use "Generate with AI & add".
+              {pdfTrial.ended
+                ? "Your free AI time has ended on this device. Open Shacomputec AI and save your own key, or ask the developer to set the server AI key, to use \"Generate with AI & add\"."
+                : "Live AI is not connected yet. Free AI gives every user 2 hours on each device with no key as soon as the server is ready. You can also open Shacomputec AI and save your own key."}
             </p>
           ) : null}
           {pdfText.trim() ? (

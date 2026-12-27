@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { AI_EVENT, getServerAIInfo, hasLiveAI, loadAIConfig, probeServerAI, usingServerAI } from "./shacomputec";
-import type { AIConfig, ServerAIInfo } from "./shacomputec";
+import { AI_EVENT, getServerAIInfo, getTrialInfo, hasLiveAI, loadAIConfig, probeServerAI, usingServerAI } from "./shacomputec";
+import type { AIConfig, ServerAIInfo, TrialInfo } from "./shacomputec";
 
 export interface AIStatus {
   /** The connection the app will use now: the user's own key, else the app's server AI. */
@@ -10,6 +10,8 @@ export interface AIStatus {
   ownKey: boolean;
   /** State of the app's server AI. */
   server: ServerAIInfo;
+  /** State of the free 2-hour AI window on this device. */
+  trial: TrialInfo;
 }
 
 /** Live AI state that updates as soon as the server check finishes or a key is saved. */
@@ -18,8 +20,13 @@ export function useAIStatus(): AIStatus {
   useEffect(() => {
     const refresh = () => setTick((n) => n + 1);
     window.addEventListener(AI_EVENT, refresh);
+    // Keep the minutes-left badge and the free-window end in step with the clock.
+    const timer = window.setInterval(refresh, 30000);
     void probeServerAI();
-    return () => window.removeEventListener(AI_EVENT, refresh);
+    return () => {
+      window.removeEventListener(AI_EVENT, refresh);
+      window.clearInterval(timer);
+    };
   }, []);
   const config = loadAIConfig();
   return {
@@ -27,5 +34,6 @@ export function useAIStatus(): AIStatus {
     live: hasLiveAI(config),
     ownKey: hasLiveAI(config) && !usingServerAI(config),
     server: getServerAIInfo(),
+    trial: getTrialInfo(),
   };
 }

@@ -1,4 +1,4 @@
-import { askLiveAIJson, hasLiveAI, loadAIConfig } from "./shacomputec";
+import { askLiveAIJson, getServerAIInfo, hasLiveAI, loadAIConfig } from "./shacomputec";
 import type { AIConfig } from "./shacomputec";
 import type { ParsedPastQuestion } from "./pastQuestionUpload";
 import type { PaperQuestion } from "./examPaper";
@@ -168,7 +168,8 @@ async function askForQuestions(
   config: AIConfig,
   prompt: string,
   images: string[],
-  settings: FileQuestionSettings
+  settings: FileQuestionSettings,
+  hasText: boolean
 ): Promise<{ questions?: GeneratedQuestion[]; error?: string }> {
   let reply: string;
   let usedImages = images;
@@ -176,8 +177,8 @@ async function askForQuestions(
     reply = await askLiveAIJson(config, prompt, images);
   } catch (err) {
     const message = err instanceof Error ? err.message : "The live AI did not answer.";
-    if (images.length && /(400|415|422|image|vision|multimodal|not support|unsupported)/i.test(message)) {
-      // The chosen model may not read pictures. Try again with the text only.
+    if (images.length && hasText && /(400|415|422|image|vision|multimodal|not support|unsupported)/i.test(message)) {
+      // The chosen model may not read pictures. Try again with the text only when the file has text.
       try {
         reply = await askLiveAIJson(config, prompt);
         usedImages = [];
@@ -209,7 +210,7 @@ export async function generateQuestionsFromFile(
   const config = loadAIConfig();
   if (!hasLiveAI(config)) {
     throw new Error(
-      "Live AI is not connected. Set a server AI key, or open Shacomputec AI and save your own key. The live AI reads the pages and diagrams and writes the questions."
+      "Live AI is not available. Free AI gives every user 2 hours on each device with no key; after that, open Shacomputec AI and save your own AI key. The live AI reads the pages and diagrams and writes the questions."
     );
   }
   const questions: GeneratedQuestion[] = [];
@@ -223,7 +224,8 @@ export async function generateQuestionsFromFile(
     if (pages.length > maxPages) {
       notes.push(`Only the first ${maxPages} pages were sent to the AI. Split the PDF into smaller files for the other pages.`);
     }
-    const batchSize = 4;
+    // The free picture reader is a small model. Two pages per request keeps its answers whole.
+    const batchSize = getServerAIInfo().free ? 2 : 4;
     for (let start = 0; start < usePages.length; start += batchSize) {
       const batch = usePages.slice(start, start + batchSize);
       const batchImages = batch.map((page) => page.image).filter(Boolean);
@@ -236,7 +238,7 @@ export async function generateQuestionsFromFile(
         .filter(Boolean)
         .join("\n\n");
       const prompt = filePrompt(settings, imageNote, text);
-      const result = await askForQuestions(config, prompt, batchImages, settings);
+      const result = await askForQuestions(config, prompt, batchImages, settings, Boolean(text.trim()));
       if (result.questions) questions.push(...result.questions);
       else errors.push(`Pages ${batch[0].page} to ${batch[batch.length - 1].page}: ${result.error ?? "The AI did not answer."}`);
     }
@@ -249,7 +251,7 @@ export async function generateQuestionsFromFile(
       ? `The attached pictures, numbered 1 to ${images.length}, are the pictures in the file.`
       : "There are no pictures in the file. Use the text below.";
     const prompt = filePrompt(settings, imageNote, text);
-    const result = await askForQuestions(config, prompt, images, settings);
+    const result = await askForQuestions(config, prompt, images, settings, Boolean(text));
     if (result.questions) questions.push(...result.questions);
     else errors.push(result.error ?? "The AI did not answer.");
   }
@@ -291,7 +293,7 @@ export async function generateExamQuestionsAI(input: AIExamInput): Promise<AIExa
   const config = loadAIConfig();
   if (!hasLiveAI(config)) {
     throw new Error(
-      "Live AI is not connected. Set a server AI key, or open Shacomputec AI and save your own key. The AI needs this to write new questions."
+      "Live AI is not available. Free AI gives every user 2 hours on each device with no key; after that, open Shacomputec AI and save your own AI key. The AI needs this to write new questions."
     );
   }
   const objectives = Math.max(0, Math.min(60, Math.floor(input.objectives)));

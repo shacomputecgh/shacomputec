@@ -1,12 +1,18 @@
 /**
  * Live AI gateway for SkulFlow.
  *
- * GET  /api/ai  -> { ready, provider, model, vision }
- * POST /api/ai  -> OpenAI-compatible chat completion, forwarded to the school app's
- *                  own AI provider. The key stays on the server and is never sent
- *                  to the browser or the desktop app.
+ * GET  /api/ai  -> { ready, provider, model, vision, free, trialHours }
+ * POST /api/ai  -> OpenAI-compatible chat completion.
  *
- * Server environment variables (set one provider):
+ * Free AI for every user (no key, no sign-up, 2 hours per device):
+ *   When no provider key is set on the server, the gateway uses a pool of public
+ *   free AI services. The first picture-free or picture request starts a signed
+ *   2-hour window for that device. The window token is signed by the server and
+ *   sent back in the X-Trial-Token header. After 2 hours the gateway answers 403
+ *   with code TRIAL_ENDED, and the app stops the free AI until the user adds
+ *   their own key (or the developer sets a server key).
+ *
+ * Server environment variables (optional, one provider gives unlimited use):
  *   GEMINI_API_KEY          Google Gemini (OpenAI-compatible endpoint, reads pictures)
  *   OPENAI_API_KEY          OpenAI (reads pictures)
  *   ARK_API_KEY             BytePlus ModelArk (reads pictures)
@@ -14,13 +20,16 @@
  *   AI_API_KEY              Any OpenAI-compatible provider. Also set AI_BASE_URL
  *                           and AI_MODEL (and AI_PROVIDER if it is gemini, ark or
  *                           openrouter) when the provider is not OpenAI.
- * Optional: AI_MODEL, AI_BASE_URL, AI_VISION=off, AI_ALLOWED_ORIGINS=*
+ * Optional: AI_MODEL, AI_BASE_URL, AI_VISION=off, AI_TRIAL_SECRET, AI_TRIAL_HOURS
  *
  * No key is needed in the browser. A saved key in Shacomputec AI still works and
  * is used instead of this gateway for that browser only.
  */
 
+import crypto from "node:crypto";
+
 const LIVE_ORIGIN = "https://shacomputec-skulflow.vercel.app";
+const USER_AGENT = "SkulFlow/1.0 (https://shacomputec-skulflow.vercel.app)";
 
 const PROVIDERS = {
   openai: {
@@ -47,6 +56,39 @@ const PROVIDERS = {
     model: "google/gemini-2.5-flash",
     vision: true,
   },
+};
+
+/* Public free AI services. No account and no key are needed for this pool.
+   Vireonix and flm answer text. VLM Run reads picture pages and diagrams.
+   Each service has a fair-use limit for the computer that calls it, and the
+   gateway tries the next service when one is busy. */
+const FREE_TEXT_PROVIDERS = [
+  {
+    name: "Vireonix",
+    base: "https://vireonix.ai/v1",
+    model: "auto",
+    headers: {},
+  },
+  {
+    name: "flm",
+    base: "https://flm.stonech.at/v1",
+    model: "auto",
+    headers: { Authorization: "Bearer flm_anonymous" },
+  },
+  {
+    name: "Pollinations",
+    base: "https://text.pollinations.ai/openai",
+    model: "openai-fast",
+    headers: {},
+    maxPromptChars: 14000,
+  },
+];
+
+const FREE_VISION_PROVIDER = {
+  name: "VLM Run",
+  base: "https://gateway.vlm.run/openai",
+  model: "qwen/qwen3.5-0.8b",
+  headers: { Authorization: "Bearer vlmrun" },
 };
 
 function first(...values) {
@@ -87,13 +129,75 @@ function resolveProvider() {
   return null;
 }
 
+/* ---------------- 2-hour free window ---------------- */
+
+const DEFAULT_TRIAL_HOURS = 2;
+
+function trialHours() {
+  const raw = Number(first((process.env || {}).AI_TRIAL_HOURS));
+  return Number.isFinite(raw) && raw > 0 && raw <= 24 ? raw : DEFAULT_TRIAL_HOURS;
+}
+
+function trialMs() {
+  return trialHours() * 60 * 60 * 1000;
+}
+
+function trialSecret() {
+  const env = process.env || {};
+  return first(env.AI_TRIAL_SECRET, env.LICENSE_SIGNING_PRIVATE_KEY) || "skulflow-free-ai-trial-2026";
+}
+
+function b64url(buffer) {
+  return Buffer.from(buffer).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function trialSignature(payload) {
+  return b64url(crypto.createHmac("sha256", trialSecret()).update(payload).digest());
+}
+
+function newTrialToken(now = Date.now()) {
+  const payload = b64url(
+    JSON.stringify({ s: now, e: now + trialMs(), n: crypto.randomBytes(6).toString("hex") })
+  );
+  return `${payload}.${trialSignature(payload)}`;
+}
+
+function readTrialToken(token, now = Date.now()) {
+  if (!token || typeof token !== "string" || token.length > 400) return { state: "none" };
+  const dot = token.indexOf(".");
+  if (dot <= 0) return { state: "invalid" };
+  const payload = token.slice(0, dot);
+  const given = Buffer.from(token.slice(dot + 1));
+  const expected = Buffer.from(trialSignature(payload));
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return { state: "invalid" };
+  }
+  try {
+    const json = Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+    const data = JSON.parse(json);
+    const end = Number(data && data.e);
+    if (!Number.isFinite(end) || end <= 0) return { state: "invalid" };
+    if (end <= now) return { state: "expired", expiresAt: end };
+    return { state: "active", expiresAt: end };
+  } catch {
+    return { state: "invalid" };
+  }
+}
+
+const TRIAL_ENDED_MESSAGE =
+  "Your 2 hours of free AI have ended on this device. Open Shacomputec AI and save your own AI key to continue now.";
+
+/* ---------------- Guards ---------------- */
+
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Trial-Token");
+  res.setHeader("Access-Control-Expose-Headers", "X-Trial-Token");
+  res.setHeader("Cache-Control", "no-store");
 }
 
-/* A small in-memory guard so one computer cannot use the school app's AI key without limit.
+/* A small in-memory guard so one computer cannot use the school app's AI without limit.
    Serverless instances may reset this, so it is a guard, not a full quota system. */
 const RATE_LIMIT = 180;
 const RATE_WINDOW = 10 * 60 * 1000;
@@ -119,6 +223,8 @@ const MAX_BODY_CHARS = 3_800_000;
 const MAX_TEXT_CHARS = 160_000;
 const MAX_IMAGES = 8;
 const MAX_IMAGE_URL = 1_600_000;
+const UPSTREAM_TIMEOUT_MS = 25_000;
+const FREE_BUDGET_MS = 25_000;
 
 function cleanMessages(messages) {
   if (!Array.isArray(messages)) return { error: "Send a messages list." };
@@ -158,7 +264,7 @@ function cleanMessages(messages) {
     return { error: "The file text is too long for one AI request. Split it into smaller files." };
   }
   if (images > MAX_IMAGES) return { error: "Send 8 pictures or fewer in one AI request." };
-  return { messages: out, images };
+  return { messages: out, images, textChars };
 }
 
 function upstreamUrl(base) {
@@ -175,6 +281,9 @@ function errorMessage(response, raw) {
     if (typeof err === "string") detail = err;
     else if (err && typeof err.message === "string") detail = err.message;
     else if (parsed && typeof parsed.message === "string") detail = parsed.message;
+    else if (parsed && parsed.detail && parsed.detail.error && typeof parsed.detail.error.message === "string") {
+      detail = parsed.detail.error.message;
+    }
   } catch {
     // Keep the plain text answer.
   }
@@ -182,20 +291,103 @@ function errorMessage(response, raw) {
   return `The AI service answered with ${response.status}.${detail ? ` ${detail}` : ""}`;
 }
 
+/** Call one OpenAI-compatible chat endpoint and return its reply or a short error. */
+async function fetchCompletion(provider, body, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
+  try {
+    const headers = {
+      "Content-Type": "application/json",
+      "User-Agent": USER_AGENT,
+      ...(provider.headers || {}),
+    };
+    if (provider.key) headers.Authorization = `Bearer ${provider.key}`;
+    const response = await fetch(upstreamUrl(provider.base), {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const raw = await response.text();
+    if (!response.ok) {
+      return { ok: false, timedOut: false, error: errorMessage(response, raw) };
+    }
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return { ok: false, timedOut: false, error: "The AI service returned an answer that could not be read." };
+    }
+    const message = data && data.choices && data.choices[0] && data.choices[0].message;
+    if (message && Array.isArray(message.content)) {
+      message.content = message.content.map((part) => (part && typeof part.text === "string" ? part.text : "")).join("");
+    }
+    if (!message || typeof message.content !== "string" || !message.content.trim()) {
+      return { ok: false, timedOut: false, error: "The AI service returned an empty answer." };
+    }
+    return { ok: true, data };
+  } catch (error) {
+    const timedOut = error && error.name === "AbortError";
+    return {
+      ok: false,
+      timedOut,
+      error: timedOut
+        ? "The AI service took too long to answer. Try again, or use a smaller file."
+        : `The AI service could not be reached. ${error instanceof Error ? error.message : ""}`.trim(),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Try the free text services in order until one answers. */
+async function completeFreeText(messages, temperature, textChars) {
+  const deadline = Date.now() + FREE_BUDGET_MS;
+  const list = FREE_TEXT_PROVIDERS.filter((provider) => !provider.maxPromptChars || textChars <= provider.maxPromptChars);
+  for (let i = 0; i < list.length; i += 1) {
+    const provider = list[i];
+    const remaining = deadline - Date.now();
+    if (remaining < 1500) break;
+    const reserve = (list.length - i - 1) * 2000;
+    const timeout = Math.max(2500, Math.min(remaining, remaining - reserve));
+    const result = await fetchCompletion(
+      provider,
+      { model: provider.model, temperature, messages },
+      timeout
+    );
+    if (result.ok) return { ok: true, data: result.data };
+  }
+  return { ok: false };
+}
+
+/** Ask the free picture model to read the pages and write questions. */
+async function completeFreeVision(messages, temperature) {
+  const provider = FREE_VISION_PROVIDER;
+  const result = await fetchCompletion(
+    provider,
+    { model: provider.model, temperature, messages },
+    FREE_BUDGET_MS
+  );
+  return result.ok ? { ok: true, data: result.data } : { ok: false };
+}
+
 export default async function handler(req, res) {
   setCors(res);
   if (req.method === "OPTIONS") return res.status(204).end();
 
   const provider = resolveProvider();
+  const free = !provider;
 
   if (req.method === "GET") {
-    if (!provider) {
+    if (free) {
       return res.status(200).json({
-        ready: false,
-        provider: "",
-        model: "",
-        vision: false,
-        message: "Live AI is not connected on the server yet.",
+        ready: true,
+        provider: "Free AI",
+        model: "auto",
+        vision: true,
+        free: true,
+        trialHours: trialHours(),
+        message: `Free AI is on. Every user gets ${trialHours()} hours on each device with no key.`,
       });
     }
     return res.status(200).json({
@@ -203,20 +395,13 @@ export default async function handler(req, res) {
       provider: provider.name,
       model: provider.model,
       vision: provider.vision,
+      free: false,
+      trialHours: 0,
     });
   }
 
   if (req.method !== "POST") {
     return res.status(405).json({ error: { message: "Use GET or POST." } });
-  }
-
-  if (!provider) {
-    return res.status(503).json({
-      error: {
-        message:
-          "Live AI is not connected on the server yet. Add GEMINI_API_KEY, OPENAI_API_KEY or AI_API_KEY in the hosting environment, then redeploy. You can also open Shacomputec AI and save your own key.",
-      },
-    });
   }
 
   const ip = String(req.headers["x-forwarded-for"] || req.headers["x-real-ip"] || (req.socket && req.socket.remoteAddress) || "unknown")
@@ -243,7 +428,7 @@ export default async function handler(req, res) {
 
   const cleaned = cleanMessages(body.messages);
   if (cleaned.error) return res.status(400).json({ error: { message: cleaned.error } });
-  if (!provider.vision && cleaned.images > 0) {
+  if (!free && !provider.vision && cleaned.images > 0) {
     return res.status(400).json({
       error: { message: "The connected AI model cannot read pictures. Set a vision AI model on the server to read scans and diagrams." },
     });
@@ -251,6 +436,39 @@ export default async function handler(req, res) {
 
   const rawTemperature = Number(body.temperature);
   const temperature = Number.isFinite(rawTemperature) ? Math.min(1, Math.max(0, rawTemperature)) : 0.2;
+
+  /* ---------- Free AI pool (no server key) with the 2-hour window ---------- */
+  if (free) {
+    const tokenIn = String(req.headers["x-trial-token"] || body.trialToken || "").trim();
+    const trial = readTrialToken(tokenIn);
+    if (trial.state === "expired") {
+      return res.status(403).json({
+        error: { message: TRIAL_ENDED_MESSAGE, code: "TRIAL_ENDED" },
+      });
+    }
+
+    const result =
+      cleaned.images > 0
+        ? await completeFreeVision(cleaned.messages, temperature)
+        : await completeFreeText(cleaned.messages, temperature, cleaned.textChars);
+
+    if (!result.ok) {
+      return res.status(502).json({
+        error: {
+          message:
+            cleaned.images > 0
+              ? "The free image reader is busy right now. Send a file with selectable text, add your own AI key that reads pictures, or try again later."
+              : "The free AI service is busy right now. Try again in a minute, or add your own AI key in Shacomputec AI.",
+        },
+      });
+    }
+
+    const token = trial.state === "active" ? tokenIn : newTrialToken();
+    res.setHeader("X-Trial-Token", token);
+    return res.status(200).json(result.data);
+  }
+
+  /* ---------- School's own server AI key ---------- */
   const upstreamBody = {
     model: provider.model,
     temperature,
@@ -269,56 +487,18 @@ export default async function handler(req, res) {
     });
   }
 
-  const headers = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${provider.key}`,
-  };
+  const headers = {};
   if (provider.name === "OpenRouter") {
     headers["HTTP-Referer"] = LIVE_ORIGIN;
     headers["X-Title"] = "SkulFlow by shacomputec";
   }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 27000);
-  let upstream;
-  let rawReply = "";
-  try {
-    upstream = await fetch(upstreamUrl(provider.base), {
-      method: "POST",
-      headers,
-      body: serialized,
-      signal: controller.signal,
-    });
-    rawReply = await upstream.text();
-  } catch (error) {
-    clearTimeout(timer);
-    const timedOut = error && error.name === "AbortError";
-    return res.status(502).json({
-      error: {
-        message: timedOut
-          ? "The AI service took too long to answer. Try again, or use a smaller file."
-          : `The AI service could not be reached. ${error instanceof Error ? error.message : ""}`.trim(),
-      },
-    });
+  const result = await fetchCompletion(
+    { base: provider.base, key: provider.key, headers },
+    upstreamBody,
+    UPSTREAM_TIMEOUT_MS
+  );
+  if (!result.ok) {
+    return res.status(502).json({ error: { message: result.error } });
   }
-  clearTimeout(timer);
-
-  if (!upstream.ok) {
-    return res.status(502).json({ error: { message: errorMessage(upstream, rawReply) } });
-  }
-
-  let data;
-  try {
-    data = JSON.parse(rawReply);
-  } catch {
-    return res.status(502).json({ error: { message: "The AI service returned an answer that could not be read." } });
-  }
-  const message = data && data.choices && data.choices[0] && data.choices[0].message;
-  if (message && Array.isArray(message.content)) {
-    message.content = message.content.map((part) => (part && typeof part.text === "string" ? part.text : "")).join("");
-  }
-  if (!message || typeof message.content !== "string" || !message.content.trim()) {
-    return res.status(502).json({ error: { message: "The AI service returned an empty answer." } });
-  }
-  return res.status(200).json(data);
+  return res.status(200).json(result.data);
 }

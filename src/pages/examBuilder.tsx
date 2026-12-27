@@ -90,7 +90,7 @@ export function ExamBuilder() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { live: aiReady } = useAIStatus();
+  const { live: aiReady, server: aiServer, trial: aiTrial } = useAIStatus();
   const subjectName =
     subjectId === "All" ? "All Subjects" : rawDb.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
   const subject = rawDb.subjects.find((s) => s.id === subjectId);
@@ -284,8 +284,12 @@ export function ExamBuilder() {
             {mode === "ai" ? (
               <p className="muted" style={{ marginTop: 0 }}>
                 {aiReady
-                  ? "The connected AI writes new questions for the chosen subject and topics. Check every question before you use the paper."
-                  : "Live AI is not connected. Add your own key in Shacomputec AI, or ask the developer to set the server AI key. Until then, pick questions from the bank."}
+                  ? aiServer.free && !aiTrial.started
+                    ? `Free AI is on. No key is needed. Your ${aiServer.trialHours || 2} hours start with this paper. The AI writes new questions for the chosen subject and topics. Check every question before you use the paper.`
+                    : "The connected AI writes new questions for the chosen subject and topics. Check every question before you use the paper."
+                  : aiTrial.ended
+                    ? "Your free AI time has ended on this device. Add your own key in Shacomputec AI to write new questions now, or pick questions from the Question Bank."
+                    : "Live AI is not connected yet. Add your own key in Shacomputec AI, or ask the developer to set the server AI key. Until then, pick questions from the Question Bank."}
               </p>
             ) : null}
 
