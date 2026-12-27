@@ -84,6 +84,8 @@ function mapAIQuestions(items: unknown[], settings: MapSettings, images: string[
         : [];
     const options = rawOptions
       .map((option) => String(option ?? "").replace(/\s+/g, " ").trim())
+      // Some models write "A) 3/6" or "B. 4 cm". Keep only the option text.
+      .map((option) => option.replace(/^\(?[A-Da-d]\)?[.):-]\s*/, "").trim())
       .filter(Boolean)
       .slice(0, 4);
     let type: QuestionType = item.type ? normaliseType(item.type) : options.length >= 2 ? "Objective" : "Short answer";
