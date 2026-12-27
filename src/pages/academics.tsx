@@ -54,7 +54,7 @@ import {
 import type { OptionGroup } from "../lib/conduct";
 import { generateReportFill, offlineReportFill } from "../lib/reportAI";
 import type { ReportAIFill } from "../lib/reportAI";
-import { draftConductNote } from "../lib/workAI";
+import { draftConductNote, draftReadinessAdvice } from "../lib/workAI";
 import { Badge, Bar, Card, CardHead, Empty, Field, Modal, PageHead, Stat, ClassOptions, plural } from "../components/ui";
 import { SHSSBA } from "./shsSba";
 
@@ -2263,7 +2263,10 @@ export function RealWAECGrading() {
 /* ---------------- BECE readiness ---------------- */
 
 export function BECEReadiness() {
-  const { db } = useStore();
+  const { db, user } = useStore();
+  const [advice, setAdvice] = useState("");
+  const [adviceBusy, setAdviceBusy] = useState(false);
+  const [adviceMsg, setAdviceMsg] = useState("");
   const jhs3 = db.students.filter((s) => s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("JHS 3"));
   const term = db.school.term;
   const rows = [...jhs3]
@@ -2278,15 +2281,50 @@ export function BECEReadiness() {
 
   const ready = rows.filter((r) => r.score >= 65).length;
 
+  async function writeAdvice() {
+    if (adviceBusy) return;
+    setAdviceBusy(true);
+    setAdviceMsg("");
+    const result = await draftReadinessAdvice(db, user ?? undefined, {
+      exam: "BECE",
+      rows: rows.map((r) => ({ name: r.pupil.name, score: r.score, average: r.average, attendance: r.attendance })),
+    });
+    setAdvice(result.value.text);
+    const engine = result.source === "live" ? "live AI" : "built-in AI";
+    const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
+    setAdviceMsg(`Advice written with ${engine}. Check it before you share it.${warning}`);
+    setAdviceBusy(false);
+  }
+
   return (
     <>
-      <PageHead title="BECE Readiness (AI)" subtitle="A rule-based estimate from term marks, attendance and conduct. It is a guide, not a prediction, and you enter no marks here." />
+      <PageHead title="BECE Readiness (AI)" subtitle="The readiness score is a rule-based estimate from term marks, attendance and conduct. The AI advice uses live AI when connected. It is a guide, not a prediction, and you enter no marks here." />
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
         <Stat label="Candidates" value={rows.length} />
         <Stat label="Ready" value={ready} foot={<span className="trend-up">65 and above</span>} />
         <Stat label="At risk" value={rows.length - ready} foot={<span className="trend-down">Need support</span>} />
         <Stat label="Average readiness" value={rows.length ? (rows.reduce((sum, r) => sum + r.score, 0) / rows.length).toFixed(0) : "—"} />
       </div>
+      <Card style={{ marginBottom: 16 }}>
+        <CardHead
+          title="AI advice"
+          action={
+            <button className="btn btn-sm btn-primary no-print" onClick={() => void writeAdvice()} disabled={adviceBusy}>
+              {adviceBusy ? "Writing…" : "Write advice with AI"}
+            </button>
+          }
+        />
+        <div className="card-body">
+          {adviceMsg ? <div className="alert alert-info no-print">{adviceMsg}</div> : null}
+          {advice ? (
+            <p style={{ margin: 0 }}>{advice}</p>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              Ask AI for short advice on how to support these candidates. It uses live AI when connected, with the same free daily AI as the rest of the app.
+            </p>
+          )}
+        </div>
+      </Card>
       <Card>
         <CardHead title="Readiness score" action={<span className="muted">60% marks · 25% attendance · 15% conduct</span>} />
         <div className="card-body">

@@ -285,10 +285,10 @@ export function ExamBuilder() {
               <p className="muted" style={{ marginTop: 0 }}>
                 {aiReady
                   ? aiServer.free && !aiTrial.started
-                    ? `Free AI is on. No key is needed. Your ${aiServer.trialHours || 2} hours start with this paper. The AI writes new questions for the chosen subject and topics. Check every question before you use the paper.`
+                    ? `Free AI is on. No key is needed. You get ${aiServer.trialHours || 2} hours every day on this device, and today's time starts with this paper. The AI writes new questions for the chosen subject and topics. Check every question before you use the paper.`
                     : "The connected AI writes new questions for the chosen subject and topics. Check every question before you use the paper."
                   : aiTrial.ended
-                    ? "Your free AI time has ended on this device. Add your own key in Shacomputec AI to write new questions now, or pick questions from the Question Bank."
+                    ? "Your free AI time for today has ended. It starts again tomorrow. Add your own key in Shacomputec AI to write new questions now, or pick questions from the Question Bank."
                     : "Live AI is not connected yet. Add your own key in Shacomputec AI, or ask the developer to set the server AI key. Until then, pick questions from the Question Bank."}
               </p>
             ) : null}

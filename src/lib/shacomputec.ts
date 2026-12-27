@@ -41,7 +41,7 @@ export interface ServerAIInfo {
   trialHours: number;
 }
 
-/** State of the free 2-hour AI window on this device. */
+/** State of the free daily AI window on this device (2 hours each day). */
 export interface TrialInfo {
   free: boolean;
   started: boolean;
@@ -64,6 +64,7 @@ let serverState: ServerAIInfo = {
 let probePromise: Promise<void> | null = null;
 let trialToken = "";
 let trialEndsAt = 0;
+let trialDay = "";
 let trialEnded = false;
 let trialLoaded = false;
 
@@ -98,18 +99,24 @@ export function usingServerAI(config: AIConfig): boolean {
   return config.apiKey === "server" && /\/api\/ai$/i.test(config.baseUrl.trim());
 }
 
+/** UTC date key (YYYY-MM-DD). Matches the day in the signed token; resets at midnight Ghana time. */
+function utcDay(now = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
 /* The free window token is signed by the server. The browser only stores it and
-   sends it back. The end time is read from the token so the page can show the
-   time left before the next request. */
-function readTrialEnd(token: string): number {
+   sends it back. The end time and the day are read from the token so the page
+   can show the time left today before the next request. */
+function readTrial(token: string): { end: number; day: string } {
   try {
     const payload = token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
     const padded = payload + "=".repeat((4 - (payload.length % 4)) % 4);
-    const data = JSON.parse(atob(padded)) as { e?: unknown };
+    const data = JSON.parse(atob(padded)) as { e?: unknown; d?: unknown };
     const end = Number(data.e);
-    return Number.isFinite(end) && end > 0 ? end : 0;
+    if (!Number.isFinite(end) || end <= 0) return { end: 0, day: "" };
+    return { end, day: typeof data.d === "string" ? data.d : "" };
   } catch {
-    return 0;
+    return { end: 0, day: "" };
   }
 }
 
@@ -121,10 +128,11 @@ function ensureTrial(): void {
     if (!raw) return;
     const parsed = JSON.parse(raw) as { token?: unknown; ended?: unknown };
     const token = String(parsed.token ?? "");
-    const end = readTrialEnd(token);
-    if (token && end) {
+    const info = readTrial(token);
+    if (token && info.end) {
       trialToken = token;
-      trialEndsAt = end;
+      trialEndsAt = info.end;
+      trialDay = info.day;
       trialEnded = Boolean(parsed.ended);
     }
   } catch {
@@ -150,10 +158,11 @@ function storeTrial(): void {
 function saveTrialToken(token: string): void {
   ensureTrial();
   if (!token || token === trialToken) return;
-  const end = readTrialEnd(token);
-  if (!end) return;
+  const info = readTrial(token);
+  if (!info.end) return;
   trialToken = token;
-  trialEndsAt = end;
+  trialEndsAt = info.end;
+  trialDay = info.day;
   trialEnded = false;
   storeTrial();
   notifyAI();
@@ -161,6 +170,8 @@ function saveTrialToken(token: string): void {
 
 function markTrialEnded(): void {
   ensureTrial();
+  // A late answer from an earlier day must not block today's new window.
+  if (!trialToken || trialDay !== utcDay()) return;
   if (trialEnded) return;
   trialEnded = true;
   storeTrial();
@@ -171,18 +182,20 @@ function markTrialEnded(): void {
 function trialUsable(): boolean {
   if (!serverState.free) return true;
   ensureTrial();
-  if (!trialToken) return true; // The 2 hours start on the first free request.
+  // Today's 2 hours start on the first free request of the day.
+  if (!trialToken || trialDay !== utcDay()) return true;
   return !trialEnded && trialEndsAt > Date.now();
 }
 
-/** Show how much free AI time is left on this device. */
+/** Show how much free AI time is left today on this device. */
 export function getTrialInfo(now = Date.now()): TrialInfo {
   const free = serverState.checked && serverState.free;
   if (!free) {
     return { free: false, started: false, active: false, ended: false, endsAt: 0, minutesLeft: 0 };
   }
   ensureTrial();
-  const started = Boolean(trialToken);
+  // A token from an earlier day does not count today. Today starts fresh.
+  const started = Boolean(trialToken) && trialDay === utcDay(now);
   const ended = started && (trialEnded || trialEndsAt <= now);
   return {
     free: true,
@@ -1068,7 +1081,7 @@ export function localAnswer(db: DB, user: User, input: string): string {
     "- School commands: fill SBA scores and report-sheet scores for a class or for named pupils.",
     "- School facts: pupil counts, class counts, attendance, fees and a pupil's scores.",
     "- Maths, percentages, dates and a small dictionary of school and general topics.",
-    "For any other question, open \"Your own AI key (optional)\" on the right and save an OpenAI-compatible key, model and address, or ask the developer to connect live AI on the server. Free AI gives every user 2 hours on each device. Then I can answer general questions like an encyclopedia.",
+    "For any other question, open \"Your own AI key (optional)\" on the right and save an OpenAI-compatible key, model and address, or ask the developer to connect live AI on the server. Free AI gives every user 2 hours every day on each device. Then I can answer general questions like an encyclopedia.",
   ].join("\n");
 }
 

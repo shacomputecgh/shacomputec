@@ -24,11 +24,15 @@ import {
 import type { Subject } from "../lib/types";
 import { Badge, Bar, Card, CardHead, Empty, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
 import InsightsNav from "../components/InsightsNav";
+import { draftInsightsSummary } from "../lib/workAI";
 
 /* ---------------- AI insights ---------------- */
 
 export function AIInsights() {
-  const { db } = useStore();
+  const { db, user } = useStore();
+  const [advice, setAdvice] = useState("");
+  const [adviceBusy, setAdviceBusy] = useState(false);
+  const [adviceMsg, setAdviceMsg] = useState("");
   const term = db.school.term;
   const pupils = db.students.filter((s) => s.active);
   const pupilIds = pupils.map((s) => s.id);
@@ -80,12 +84,65 @@ export function AIInsights() {
     return c ? displayClass(db, c) : "—";
   };
 
+  const summaryFacts: string[] = [];
+  const fallbackParts: string[] = [];
+  if (summary.marks) {
+    summaryFacts.push(
+      `School average: ${summary.average.toFixed(1)}. Pass rate (50 and above): ${summary.passRate.toFixed(0)}% on ${summary.marks} marks from ${summary.pupils} pupils.`
+    );
+    fallbackParts.push(`The school average is ${summary.average.toFixed(1)} with a pass rate of ${summary.passRate.toFixed(0)}%.`);
+  } else {
+    summaryFacts.push(`No marks have been entered for term ${term} yet.`);
+    fallbackParts.push(`No marks have been entered for term ${term} yet.`);
+  }
+  if (classRows.length) {
+    const low = classRows[0];
+    const high = classRows[classRows.length - 1];
+    summaryFacts.push(
+      `Lowest class average: ${displayClass(db, low.c)} (${low.avg.toFixed(1)}). Highest class average: ${displayClass(db, high.c)} (${high.avg.toFixed(1)}).`
+    );
+    fallbackParts.push(`${displayClass(db, low.c)} has the lowest class average (${low.avg.toFixed(1)}); check its subject scores and attendance.`);
+  }
+  if (subjectRows.length) {
+    const low = subjectRows[0];
+    const high = subjectRows[subjectRows.length - 1];
+    summaryFacts.push(
+      `Weakest subject: ${low.subject.name} (average ${low.average.toFixed(1)}, pass rate ${low.passRate.toFixed(0)}%). Strongest subject: ${high.subject.name} (average ${high.average.toFixed(1)}).`
+    );
+    fallbackParts.push(`${low.subject.name} is the weakest subject; share what works in ${high.subject.name} and give more practice in ${low.subject.name}.`);
+  }
+  if (pupilIds.length) {
+    const att = formatPercent(attendance);
+    summaryFacts.push(`Attendance across active pupils: ${att}. Pupils below 80% attendance: ${lowAttendance.length}.`);
+    fallbackParts.push(`Attendance is ${att}, with ${plural(lowAttendance.length, "pupil")} below 80%.`);
+  }
+  if (declining.length) {
+    summaryFacts.push(`Pupils who dropped by more than 8 marks between their last two terms with marks: ${declining.length}.`);
+    fallbackParts.push(`${plural(declining.length, "pupil")} dropped by more than 8 marks; check on them early.`);
+  }
+  summaryFacts.push(
+    `Pupils who improved by more than 8 marks: ${rising.length}. Pupils who still owe fees: ${owing.length}.`
+  );
+  const summaryFallback = fallbackParts.join(" ") || "No records to summarise yet.";
+
+  async function writeSummary() {
+    if (adviceBusy) return;
+    setAdviceBusy(true);
+    setAdviceMsg("");
+    const result = await draftInsightsSummary(db, user ?? undefined, { term, facts: summaryFacts, fallback: summaryFallback });
+    setAdvice(result.value.text);
+    const engine = result.source === "live" ? "live AI" : "built-in AI";
+    const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
+    setAdviceMsg(`Summary written with ${engine}. Check it before you share it.${warning}`);
+    setAdviceBusy(false);
+  }
+
   return (
     <>
       <InsightsNav />
       <PageHead
         title="AI Insights"
-        subtitle="The system reads the marks and records on this computer and points to what needs attention. These are rules, not a paid AI service."
+        subtitle="The system reads the marks and records on this computer and points to what needs attention. The AI summary uses live AI when connected; the cards below are worked out by rules."
       />
 
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
@@ -94,6 +151,27 @@ export function AIInsights() {
         <Stat label="Pupils with marks" value={`${summary.pupils}/${pupils.length}`} foot={<span>Active pupils</span>} />
         <Stat label="Attendance" value={pupilIds.length ? formatPercent(attendance) : "—"} foot={<span>All active pupils</span>} />
       </div>
+
+      <Card style={{ marginBottom: 16 }}>
+        <CardHead
+          title="AI summary"
+          action={
+            <button className="btn btn-sm btn-primary no-print" onClick={() => void writeSummary()} disabled={adviceBusy}>
+              {adviceBusy ? "Writing…" : "Write summary with AI"}
+            </button>
+          }
+        />
+        <div className="card-body">
+          {adviceMsg ? <div className="alert alert-info no-print">{adviceMsg}</div> : null}
+          {advice ? (
+            <p style={{ margin: 0 }}>{advice}</p>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              Ask AI to sum up these figures in a few sentences and suggest one action. It uses live AI when connected, with the same free daily AI as the rest of the app.
+            </p>
+          )}
+        </div>
+      </Card>
 
       <div className="grid grid-2">
         <Card>

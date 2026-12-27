@@ -127,7 +127,7 @@ export function ShacomputecAI() {
     setConfigMsg(
       getServerAIInfo().ready
         ? trial.free && trial.ended
-          ? "Your own key was removed. Your free AI time has ended on this device."
+          ? "Your own key was removed. Your free AI time for today has ended. It starts again tomorrow."
           : "Your own key was removed. The app's live AI is still connected."
         : "The key was removed from this browser."
     );
@@ -163,11 +163,11 @@ export function ShacomputecAI() {
                   {live
                     ? trial.free && !ownKey
                       ? trial.started
-                        ? `Free AI · ${trial.minutesLeft} min left`
-                        : `Free AI · ${server.trialHours || 2} hours`
+                        ? `Free AI · ${trial.minutesLeft} min left today`
+                        : `Free AI · ${server.trialHours || 2} hours daily`
                       : tr("Live AI connected")
                     : trial.ended
-                      ? tr("Free AI time ended")
+                      ? tr("Free AI done for today")
                       : tr("Offline brain")}
                 </Badge>
               </div>
@@ -225,10 +225,10 @@ export function ShacomputecAI() {
               <p className="muted" style={{ marginTop: 0 }}>
                 {server.ready && trial.free
                   ? trial.ended
-                    ? "Your free AI time has ended on this device. Save your own OpenAI-compatible key below to continue now. School commands, school facts and maths still work without AI."
+                    ? "Your free AI time for today has ended. It starts again tomorrow. Save your own OpenAI-compatible key below to continue now. School commands, school facts and maths still work without AI."
                     : trial.started
-                      ? `Free AI is on. No key is needed. ${trial.minutesLeft} minute${trial.minutesLeft === 1 ? "" : "s"} left on this device. You can also save your own OpenAI-compatible key below to use a different account.`
-                      : `Free AI is on. No key is needed. Your ${server.trialHours || 2} hours start when you send the first message on this device. You can also save your own OpenAI-compatible key below to use a different account.`
+                      ? `Free AI is on. No key is needed. ${trial.minutesLeft} minute${trial.minutesLeft === 1 ? "" : "s"} left today on this device. It starts again tomorrow. You can also save your own OpenAI-compatible key below to use a different account.`
+                      : `Free AI is on. No key is needed. You get ${server.trialHours || 2} hours every day on this device. Today's time starts when you send the first message. You can also save your own OpenAI-compatible key below to use a different account.`
                   : server.ready
                     ? `Live AI is already connected by the app${server.model ? ` (${server.model})` : ""}. Ask any question. You can also add your own OpenAI-compatible key below to use a different account.`
                     : "Live AI is not connected on the server yet. Free AI starts as soon as the server is ready. You can also add your own OpenAI-compatible key below to answer any question now. The offline brain still handles school commands, school facts and maths."}

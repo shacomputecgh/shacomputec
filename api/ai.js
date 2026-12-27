@@ -4,13 +4,14 @@
  * GET  /api/ai  -> { ready, provider, model, vision, free, trialHours }
  * POST /api/ai  -> OpenAI-compatible chat completion.
  *
- * Free AI for every user (no key, no sign-up, 2 hours per device):
+ * Free AI for every user (no key, no sign-up, 2 hours each day per device):
  *   When no provider key is set on the server, the gateway uses a pool of public
- *   free AI services. The first picture-free or picture request starts a signed
- *   2-hour window for that device. The window token is signed by the server and
- *   sent back in the X-Trial-Token header. After 2 hours the gateway answers 403
- *   with code TRIAL_ENDED, and the app stops the free AI until the user adds
- *   their own key (or the developer sets a server key).
+ *   free AI services. The first request of the day starts a signed 2-hour window
+ *   for that device and day. The token (which carries the day, UTC) is signed by
+ *   the server and sent back in the X-Trial-Token header. After the 2 hours are
+ *   used on that day the gateway answers 403 with code TRIAL_ENDED until the next
+ *   day, when a new 2-hour window starts. A user's own key or a server key has no
+ *   daily limit.
  *
  * Server environment variables (optional, one provider gives unlimited use):
  *   GEMINI_API_KEY          Google Gemini (OpenAI-compatible endpoint, reads pictures)
@@ -129,7 +130,7 @@ function resolveProvider() {
   return null;
 }
 
-/* ---------------- 2-hour free window ---------------- */
+/* ---------------- Daily free window (2 hours each day) ---------------- */
 
 const DEFAULT_TRIAL_HOURS = 2;
 
@@ -155,9 +156,14 @@ function trialSignature(payload) {
   return b64url(crypto.createHmac("sha256", trialSecret()).update(payload).digest());
 }
 
+/** UTC date key. Ghana time is UTC, so the free time resets at midnight in Ghana. */
+function dayKey(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
 function newTrialToken(now = Date.now()) {
   const payload = b64url(
-    JSON.stringify({ s: now, e: now + trialMs(), n: crypto.randomBytes(6).toString("hex") })
+    JSON.stringify({ s: now, e: now + trialMs(), d: dayKey(now), n: crypto.randomBytes(6).toString("hex") })
   );
   return `${payload}.${trialSignature(payload)}`;
 }
@@ -176,16 +182,17 @@ function readTrialToken(token, now = Date.now()) {
     const json = Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
     const data = JSON.parse(json);
     const end = Number(data && data.e);
+    const day = typeof (data && data.d) === "string" ? data.d : "";
     if (!Number.isFinite(end) || end <= 0) return { state: "invalid" };
-    if (end <= now) return { state: "expired", expiresAt: end };
-    return { state: "active", expiresAt: end };
+    if (end <= now) return { state: "expired", expiresAt: end, day };
+    return { state: "active", expiresAt: end, day };
   } catch {
     return { state: "invalid" };
   }
 }
 
 const TRIAL_ENDED_MESSAGE =
-  "Your 2 hours of free AI have ended on this device. Open Shacomputec AI and save your own AI key to continue now.";
+  "Your 2 hours of free AI for today have ended. Free AI starts again tomorrow. Open Shacomputec AI and save your own AI key to continue now.";
 
 /* ---------------- Guards ---------------- */
 
@@ -388,7 +395,7 @@ export default async function handler(req, res) {
         vision: true,
         free: true,
         trialHours: trialHours(),
-        message: `Free AI is on. Every user gets ${trialHours()} hours on each device with no key.`,
+        message: `Free AI is on. Every user gets ${trialHours()} hours every day on each device with no key. Free time starts again each day.`,
       });
     }
     return res.status(200).json({
@@ -438,11 +445,13 @@ export default async function handler(req, res) {
   const rawTemperature = Number(body.temperature);
   const temperature = Number.isFinite(rawTemperature) ? Math.min(1, Math.max(0, rawTemperature)) : 0.2;
 
-  /* ---------- Free AI pool (no server key) with the 2-hour window ---------- */
+  /* ---------- Free AI pool (no server key) with the daily 2-hour window ---------- */
   if (free) {
     const tokenIn = String(req.headers["x-trial-token"] || body.trialToken || "").trim();
     const trial = readTrialToken(tokenIn);
-    if (trial.state === "expired") {
+    const today = dayKey();
+    // Only today's used-up window is blocked. A token from an earlier day starts a new day.
+    if (trial.state === "expired" && trial.day === today) {
       return res.status(403).json({
         error: { message: TRIAL_ENDED_MESSAGE, code: "TRIAL_ENDED" },
       });
@@ -464,7 +473,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const token = trial.state === "active" ? tokenIn : newTrialToken();
+    const token = trial.state === "active" && trial.day === today ? tokenIn : newTrialToken();
     res.setHeader("X-Trial-Token", token);
     return res.status(200).json(result.data);
   }

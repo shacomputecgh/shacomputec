@@ -239,7 +239,7 @@ export async function generateQuestionsFromFile(
   const config = loadAIConfig();
   if (!hasLiveAI(config)) {
     throw new Error(
-      "Live AI is not available. Free AI gives every user 2 hours on each device with no key; after that, open Shacomputec AI and save your own AI key. The live AI reads the pages and diagrams and writes the questions."
+      "Live AI is not available. Free AI gives every user 2 hours every day on each device with no key; after today's time, open Shacomputec AI and save your own AI key. The live AI reads the pages and diagrams and writes the questions."
     );
   }
   const questions: GeneratedQuestion[] = [];
@@ -333,7 +333,7 @@ export async function generateExamQuestionsAI(input: AIExamInput): Promise<AIExa
   const config = loadAIConfig();
   if (!hasLiveAI(config)) {
     throw new Error(
-      "Live AI is not available. Free AI gives every user 2 hours on each device with no key; after that, open Shacomputec AI and save your own AI key. The AI needs this to write new questions."
+      "Live AI is not available. Free AI gives every user 2 hours every day on each device with no key; after today's time, open Shacomputec AI and save your own AI key. The AI needs this to write new questions."
     );
   }
   const objectives = Math.max(0, Math.min(60, Math.floor(input.objectives)));

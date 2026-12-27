@@ -22,6 +22,7 @@ import type { WASCEResult } from "../lib/types";
 import { printPage, saveFitPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
 import { Badge, Bar, Card, CardHead, Empty, Field, PageHead, Stat, plural } from "../components/ui";
+import { draftReadinessAdvice } from "../lib/workAI";
 
 /** The active SHS 3 students in the SHS system. */
 function shs3Students(db: ReturnType<typeof useStore>["db"]) {
@@ -741,7 +742,10 @@ export function WASSCEGrading() {
 
 /** A rule-based readiness estimate for SHS 3 from term marks, attendance and conduct. */
 export function WASSCEReadiness() {
-  const { db } = useStore();
+  const { db, user } = useStore();
+  const [advice, setAdvice] = useState("");
+  const [adviceBusy, setAdviceBusy] = useState(false);
+  const [adviceMsg, setAdviceMsg] = useState("");
   const shs3 = shs3Students(db);
   const term = db.school.term;
   const rows = [...shs3]
@@ -757,11 +761,26 @@ export function WASSCEReadiness() {
   const classIds = db.classes.filter((c) => c.name.startsWith("SHS 3")).map((c) => c.id);
   const spread = gradeSpread(db, classIds, term);
 
+  async function writeAdvice() {
+    if (adviceBusy) return;
+    setAdviceBusy(true);
+    setAdviceMsg("");
+    const result = await draftReadinessAdvice(db, user ?? undefined, {
+      exam: "WASSCE",
+      rows: rows.map((r) => ({ name: r.student.name, score: r.score, average: r.average, attendance: r.attendance })),
+    });
+    setAdvice(result.value.text);
+    const engine = result.source === "live" ? "live AI" : "built-in AI";
+    const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
+    setAdviceMsg(`Advice written with ${engine}. Check it before you share it.${warning}`);
+    setAdviceBusy(false);
+  }
+
   return (
     <>
       <PageHead
         title="WASSCE Readiness (AI)"
-        subtitle="A rule-based estimate from term marks, attendance and conduct. It is a guide, not a prediction, and you enter no marks here."
+        subtitle="The readiness score is a rule-based estimate from term marks, attendance and conduct. The AI advice uses live AI when connected. It is a guide, not a prediction, and you enter no marks here."
       />
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
         <Stat label="Candidates" value={rows.length} />
@@ -772,6 +791,26 @@ export function WASSCEReadiness() {
           value={rows.length ? (rows.reduce((sum, r) => sum + r.score, 0) / rows.length).toFixed(0) : "—"}
         />
       </div>
+      <Card style={{ marginBottom: 16 }}>
+        <CardHead
+          title="AI advice"
+          action={
+            <button className="btn btn-sm btn-primary no-print" onClick={() => void writeAdvice()} disabled={adviceBusy}>
+              {adviceBusy ? "Writing…" : "Write advice with AI"}
+            </button>
+          }
+        />
+        <div className="card-body">
+          {adviceMsg ? <div className="alert alert-info no-print">{adviceMsg}</div> : null}
+          {advice ? (
+            <p style={{ margin: 0 }}>{advice}</p>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              Ask AI for short advice on how to support these candidates. It uses live AI when connected, with the same free daily AI as the rest of the app.
+            </p>
+          )}
+        </div>
+      </Card>
       <Card style={{ marginBottom: 16 }}>
         <CardHead title="Readiness score" action={<span className="muted">60% marks · 25% attendance · 15% conduct</span>} />
         <div className="card-body">

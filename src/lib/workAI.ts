@@ -494,3 +494,127 @@ export async function draftAttendanceSummary(
 export function plainTitle(text: string): string {
   return capitalize(text);
 }
+
+/* ---------------- Shared helpers for the AI helpers below ---------------- */
+
+function cleanList(value: unknown, maxItems: number, maxChars: number): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (typeof item === "string" ? item.trim().slice(0, maxChars) : ""))
+    .filter(Boolean)
+    .slice(0, maxItems);
+}
+
+function parseText(reply: string): { text: string } | null {
+  const data = parseJson(reply);
+  const text = data && typeof data.text === "string" ? data.text.trim().slice(0, 900) : "";
+  return text ? { text } : null;
+}
+
+/* ---------------- Lesson plan (AI Teacher Assistant) ---------------- */
+
+export interface LessonPlanDraft {
+  objectives: string[];
+  steps: string[];
+}
+
+export async function draftLessonPlan(
+  db: DB,
+  user: User | undefined,
+  input: { className: string; subject: string; topic: string; fallback: LessonPlanDraft }
+): Promise<AIDraft<LessonPlanDraft>> {
+  const topic = input.topic.trim() || `${input.subject} revision`;
+  const prompt = [
+    "Write a 40-minute lesson plan for a school class in Ghana. Use simple English.",
+    'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."]}.',
+    `School: ${db.school.name}. Class: ${input.className}. Subject: ${input.subject}. Topic: ${topic}.`,
+    'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Write 5 steps with times and one clear example for the class. Keep each step under 35 words.',
+    "Use only the topic and class given. Do not invent facts about the pupils.",
+  ].join("\n");
+
+  return withLive(
+    db,
+    user,
+    prompt,
+    (reply) => {
+      const data = parseJson(reply);
+      if (!data) return null;
+      const objectives = cleanList(data.objectives, 3, 200);
+      const steps = cleanList(data.steps, 5, 320);
+      if (objectives.length < 2 || steps.length < 3) return null;
+      return { objectives, steps };
+    },
+    input.fallback
+  );
+}
+
+/* ---------------- Exam readiness advice (BECE / WASSCE) ---------------- */
+
+export interface ReadinessRow {
+  name: string;
+  score: number;
+  average: number;
+  attendance: number;
+}
+
+export async function draftReadinessAdvice(
+  db: DB,
+  user: User | undefined,
+  input: { exam: "BECE" | "WASSCE"; rows: ReadinessRow[] }
+): Promise<AIDraft<{ text: string }>> {
+  const ready = input.rows.filter((row) => row.score >= 65);
+  const risk = input.rows.filter((row) => row.score < 65);
+  const average = input.rows.length
+    ? Math.round(input.rows.reduce((sum, row) => sum + row.score, 0) / input.rows.length)
+    : 0;
+  let fallbackText: string;
+  if (!input.rows.length) {
+    fallbackText = `No ${input.exam} candidates are on the list yet. Add the class and their marks first, then ask again.`;
+  } else {
+    const parts = [
+      `${ready.length} of ${input.rows.length} ${input.exam} candidates are on track (readiness 65 and above) and ${risk.length} need support. Average readiness is ${average}.`,
+    ];
+    if (risk.length) {
+      parts.push(
+        `Start with ${risk.slice(0, 5).map((row) => row.name).join(", ")}: small-group revision, past questions and a check on attendance.`
+      );
+    } else {
+      parts.push("Keep the revision going with weekly practice papers and past questions.");
+    }
+    parts.push("Share progress with guardians each month and check the weakest subjects.");
+    fallbackText = parts.join(" ");
+  }
+
+  const atRisk = risk
+    .slice(0, 8)
+    .map((row) => `${row.name} (readiness ${Math.round(row.score)}, average ${row.average.toFixed(1)}, attendance ${row.attendance.toFixed(0)}%)`);
+  const prompt = [
+    "Write short exam readiness advice for the head teacher of a school in Ghana. Use simple English. Under 70 words.",
+    'Reply with one JSON object only: {"text": "..."}.',
+    `School: ${db.school.name}. Exam: ${input.exam}. Term: ${db.school.term}.`,
+    `Candidates: ${input.rows.length}. Ready (65 and above): ${ready.length}. Need support: ${risk.length}. Average readiness score: ${average}.`,
+    input.rows.length ? `Top candidate: ${input.rows[0].name} (readiness ${Math.round(input.rows[0].score)}).` : "",
+    atRisk.length ? `Candidates who need support: ${atRisk.join("; ")}.` : "",
+    "Say how many are ready, how many need support, and give two practical actions. Use only the facts given. Do not invent names, marks or dates.",
+  ].filter(Boolean).join("\n");
+
+  return withLive(db, user, prompt, parseText, { text: fallbackText });
+}
+
+/* ---------------- School insights summary ---------------- */
+
+export async function draftInsightsSummary(
+  db: DB,
+  user: User | undefined,
+  input: { term: number; facts: string[]; fallback: string }
+): Promise<AIDraft<{ text: string }>> {
+  const prompt = [
+    "Write a short summary of school performance for the head teacher. Use simple English. Three short sentences or fewer. Under 80 words.",
+    'Reply with one JSON object only: {"text": "..."}.',
+    `School: ${db.school.name}. Term: ${input.term}.`,
+    ...input.facts,
+    "Use only the facts given. Name the weakest area and give one clear action. Do not invent names, marks, dates or amounts.",
+  ].join("\n");
+
+  return withLive(db, user, prompt, parseText, { text: input.fallback });
+}

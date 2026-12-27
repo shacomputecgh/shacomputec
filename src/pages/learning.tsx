@@ -4,6 +4,8 @@ import { printPage, savePagePdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
 import { classNameById, newId, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
+import { draftLessonPlan } from "../lib/workAI";
+import type { LessonPlanDraft } from "../lib/workAI";
 import { Badge, Card, CardHead, Field, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
 
 /** Turns a name into a safe part of a file name. */
@@ -42,21 +44,24 @@ const PLAN_STEPS = {
 };
 
 export function AITeacher() {
-  const { db } = useStore();
+  const { db, user } = useStore();
   const [classId, setClassId] = useState(db.classes[0]?.id ?? "");
   const [subjectId, setSubjectId] = useState(db.subjects[0]?.id ?? "");
   const [topic, setTopic] = useState("");
-  const [plan, setPlan] = useState<null | { steps: string[]; objectives: string[] }>(null);
+  const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
+  const [busy, setBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState("");
 
   const subject = db.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
   const classroom = classNameById(db, classId, "Class");
 
-  function generate() {
+  async function generate() {
+    if (busy) return;
     // Use the topic when it is given. An empty box falls back to the subject name, so no step is blank.
     const title = topic.trim() || `${subject} revision`;
     const seed = title.length + title.charCodeAt(0) + subject.length;
     const pick = (list: string[], offset: number) => list[(seed + offset) % list.length];
-    setPlan({
+    const fallback: LessonPlanDraft = {
       objectives: [
         `By the end of the lesson, pupils can explain ${title.toLowerCase()} in their own words.`,
         `Pupils can give one example of ${title.toLowerCase()} and use it in a task.`,
@@ -69,12 +74,20 @@ export function AITeacher() {
         `Assessment (5 min): ${pick(PLAN_STEPS.assessment, 4)}`,
         `Homework: ${pick(PLAN_STEPS.homework, 5)}`,
       ],
-    });
+    };
+    setBusy(true);
+    setAiMsg("");
+    const result = await draftLessonPlan(db, user ?? undefined, { className: classroom, subject, topic: title, fallback });
+    setPlan(result.value);
+    const engine = result.source === "live" ? "live AI" : "built-in AI";
+    const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
+    setAiMsg(`Lesson plan written with ${engine}. Check every line before you teach it.${warning}`);
+    setBusy(false);
   }
 
   return (
     <>
-      <PageHead title="AI Teacher Assistant" subtitle="Makes a lesson plan from a template. No internet service is used, so check every line before you teach it." />
+      <PageHead title="AI Teacher Assistant" subtitle="Uses live AI when connected (same free daily AI as the rest of the app); otherwise uses a built-in template. Check every line before you teach it." />
       <div className="grid" style={{ gridTemplateColumns: "340px 1fr", alignItems: "start" }}>
         <Card>
           <CardHead title="Lesson details" />
@@ -86,7 +99,7 @@ export function AITeacher() {
               <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
             </Field>
             <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
-            <button className="btn btn-primary" onClick={generate} style={{ width: "100%" }}>Make lesson plan</button>
+            <button className="btn btn-primary" onClick={() => void generate()} disabled={busy} style={{ width: "100%" }}>{busy ? "Writing…" : "Make lesson plan"}</button>
           </div>
         </Card>
         <Card>
@@ -106,6 +119,7 @@ export function AITeacher() {
             }
           />
           <div className="card-body" id="lesson-plan">
+            {aiMsg ? <div className="alert alert-info no-print">{aiMsg}</div> : null}
             {plan ? (
               <>
                 <h3 style={{ marginTop: 0 }}>{topic || `${subject} revision`}</h3>
