@@ -44,6 +44,10 @@ interface MapSettings {
 
 const LETTERS = ["A", "B", "C", "D"];
 
+/** A question text that points to a figure, graph, table or picture. */
+const DIAGRAM_CUE =
+  /\b(diagram|figure|fig\.|graph|chart|table|map|picture|image|photo|illustration|shown|below|above|drawn|sketch|curve|triangle|circle|rectangle|angle)\b/i;
+
 function parseJsonObject(reply: string): Record<string, unknown> | null {
   try {
     const raw = reply.replace(/```(?:json)?/gi, "").trim();
@@ -158,7 +162,7 @@ function filePrompt(settings: FileQuestionSettings, imageNote: string, text: str
     "- For an Objective question, give exactly 4 options and the correct answer letter (A, B, C or D). Each objective question carries 1 mark.",
     "- For Short answer, Essay and Practical questions, put a clear marking guide in answer and give the marks.",
     "- topic is the topic or strand of the question, for example Fractions or Word Processing.",
-    "- Most questions need no diagram. Set diagram ONLY when the question cannot be answered without a figure, graph, table, map or picture from the file. Then set diagram to the number of the picture that holds it. For all other questions, leave out diagram.",
+    "- Set diagram to the number of the picture that holds a figure, diagram, graph, table, map or picture when the question mentions it or says 'below', 'above' or 'shown'. Otherwise leave out diagram.",
     "- Write in simple English. Do not add page headers, page numbers or exam instructions as questions.",
     "- Use the facts in the file. You may write the answer or marking guide yourself.",
     "FILE TEXT:",
@@ -173,31 +177,54 @@ async function askForQuestions(
   settings: FileQuestionSettings,
   hasText: boolean
 ): Promise<{ questions?: GeneratedQuestion[]; error?: string }> {
-  let reply: string;
   let usedImages = images;
-  try {
-    reply = await askLiveAIJson(config, prompt, images);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "The live AI did not answer.";
-    if (images.length && hasText && /(400|415|422|image|vision|multimodal|not support|unsupported)/i.test(message)) {
-      // The chosen model may not read pictures. Try again with the text only when the file has text.
-      try {
-        reply = await askLiveAIJson(config, prompt);
+  let textOnly = false;
+  const fetchReply = async (): Promise<string> => {
+    try {
+      return await askLiveAIJson(config, prompt, textOnly ? [] : usedImages);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "The live AI did not answer.";
+      if (!textOnly && images.length && hasText && /(400|415|422|image|vision|multimodal|not support|unsupported)/i.test(message)) {
+        // The chosen model may not read pictures. Try again with the text only when the file has text.
+        textOnly = true;
         usedImages = [];
-      } catch (second) {
-        return { error: second instanceof Error ? second.message : message };
+        return askLiveAIJson(config, prompt);
       }
-    } else {
-      return { error: message };
+      throw new Error(message);
     }
+  };
+  let lastError = "The AI reply could not be read as a list of questions.";
+  // Small free models sometimes wrap or cut the JSON. Try one more time.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let reply: string;
+    try {
+      reply = await fetchReply();
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : lastError };
+    }
+    const data = parseJsonObject(reply);
+    if (!data || !Array.isArray(data.questions)) {
+      lastError = "The AI reply could not be read as a list of questions.";
+      continue;
+    }
+    const questions = mapAIQuestions(data.questions, settings, usedImages);
+    if (questions.length) return { questions };
+    lastError = "The AI did not return any complete questions.";
   }
-  const data = parseJsonObject(reply);
-  if (!data || !Array.isArray(data.questions)) {
-    return { error: "The AI reply could not be read as a list of questions." };
+  return { error: lastError };
+}
+
+/**
+ * Keep the page picture with a question that points to a figure, graph or
+ * table when the model forgot to set "diagram". Each free page request holds
+ * one page picture, so the picture belongs to that page.
+ */
+function keepPagePictures(questions: GeneratedQuestion[], images: string[]): void {
+  if (!images.length) return;
+  for (const q of questions) {
+    if (q.diagrams?.length || !DIAGRAM_CUE.test(q.text)) continue;
+    q.diagrams = [images[0]];
   }
-  const questions = mapAIQuestions(data.questions, settings, usedImages);
-  if (!questions.length) return { error: "The AI did not return any complete questions." };
-  return { questions };
 }
 
 /**
@@ -226,8 +253,9 @@ export async function generateQuestionsFromFile(
     if (pages.length > maxPages) {
       notes.push(`Only the first ${maxPages} pages were sent to the AI. Split the PDF into smaller files for the other pages.`);
     }
-    // The free picture reader is a small model. Two pages per request keeps its answers whole.
-    const batchSize = getServerAIInfo().free ? 2 : 4;
+    // The free picture reader is a small model. One page per request keeps its
+    // answers whole and keeps each diagram with the right page.
+    const batchSize = getServerAIInfo().free ? 1 : 4;
     for (let start = 0; start < usePages.length; start += batchSize) {
       const batch = usePages.slice(start, start + batchSize);
       const batchImages = batch.map((page) => page.image).filter(Boolean);
@@ -241,8 +269,13 @@ export async function generateQuestionsFromFile(
         .join("\n\n");
       const prompt = filePrompt(settings, imageNote, text);
       const result = await askForQuestions(config, prompt, batchImages, settings, Boolean(text.trim()));
-      if (result.questions) questions.push(...result.questions);
-      else errors.push(`Pages ${batch[0].page} to ${batch[batch.length - 1].page}: ${result.error ?? "The AI did not answer."}`);
+      if (result.questions) {
+        // With one page picture in the request, it belongs to this page.
+        if (batchImages.length === 1) keepPagePictures(result.questions, batchImages);
+        questions.push(...result.questions);
+      } else {
+        errors.push(`Pages ${batch[0].page} to ${batch[batch.length - 1].page}: ${result.error ?? "The AI did not answer."}`);
+      }
     }
   } else {
     const images = (input.images ?? []).filter(Boolean).slice(0, 8);
@@ -254,8 +287,13 @@ export async function generateQuestionsFromFile(
       : "There are no pictures in the file. Use the text below.";
     const prompt = filePrompt(settings, imageNote, text);
     const result = await askForQuestions(config, prompt, images, settings, Boolean(text));
-    if (result.questions) questions.push(...result.questions);
-    else errors.push(result.error ?? "The AI did not answer.");
+    if (result.questions) {
+      // One picture in a Word file is the diagram for the questions that point to it.
+      if (images.length === 1) keepPagePictures(result.questions, images);
+      questions.push(...result.questions);
+    } else {
+      errors.push(result.error ?? "The AI did not answer.");
+    }
   }
 
   if (!questions.length) {

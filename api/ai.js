@@ -365,7 +365,8 @@ async function completeFreeVision(messages, temperature) {
   const provider = FREE_VISION_PROVIDER;
   const result = await fetchCompletion(
     provider,
-    { model: provider.model, temperature, messages },
+    // The picture model is small. JSON mode stops it from wrapping or cutting the JSON.
+    { model: provider.model, temperature, response_format: { type: "json_object" }, messages },
     FREE_BUDGET_MS
   );
   return result.ok ? { ok: true, data: result.data } : { ok: false };
