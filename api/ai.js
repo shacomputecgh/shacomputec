@@ -42,7 +42,7 @@ const PROVIDERS = {
   gemini: {
     name: "Google Gemini",
     base: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     vision: true,
   },
   ark: {
