@@ -4,9 +4,15 @@ import type { ParsedPastQuestion } from "./pastQuestionUpload";
 import type { PaperQuestion } from "./examPaper";
 import { splitQuestionText } from "./examPaper";
 import type { QuestionType } from "./types";
+import { boxOverlap } from "./pageDiagrams";
+import type { DiagramBox, DiagramPiece } from "./pageDiagrams";
+
+export type { DiagramBox };
 
 export interface GeneratedQuestion extends ParsedPastQuestion {
   diagrams?: string[];
+  /** Box the AI gave for the drawing in diagrams[0]. Removed after the crop. */
+  diagramBox?: DiagramBox;
 }
 
 export interface GenerateResult {
@@ -18,7 +24,7 @@ export interface GenerateResult {
 export interface FileSourceInput {
   text: string;
   /** PDF pages, in page order. The image is a JPEG data URL of the page. */
-  pages?: { page: number; text: string; image: string }[];
+  pages?: { page: number; text: string; image: string; diagrams?: DiagramPiece[] }[];
   /** Pictures from a Word file, in reading order, as image data URLs. */
   images?: string[];
 }
@@ -43,6 +49,86 @@ interface MapSettings {
 }
 
 const LETTERS = ["A", "B", "C", "D"];
+
+/** Read the box the AI gave around one drawing, in percent of the picture. */
+function readDiagramBox(item: Record<string, unknown>): DiagramBox | null {
+  const raw = item.diagramBox ?? item.diagram_box ?? item.diagramCrop ?? item.diagram_crop ?? item.box ?? item.bbox;
+  if (!raw) return null;
+  let nums: number[] = [];
+  if (Array.isArray(raw)) {
+    nums = raw.map((value) => Number(value));
+  } else if (typeof raw === "object") {
+    const r = raw as Record<string, unknown>;
+    const left = Number(r.left ?? r.x ?? r.x1);
+    const top = Number(r.top ?? r.y ?? r.y1);
+    if (r.width !== undefined || r.w !== undefined) {
+      nums = [left, top, Number(r.width ?? r.w), Number(r.height ?? r.h)];
+    } else {
+      nums = [left, top, Number(r.right ?? r.x2) - left, Number(r.bottom ?? r.y2) - top];
+    }
+  }
+  if (nums.length < 4 || nums.slice(0, 4).some((n) => !Number.isFinite(n))) return null;
+  // Some replies use 0..1000 instead of 0..100.
+  const biggest = Math.max(...nums.slice(0, 4));
+  const scale = biggest > 100 ? 10 : 1;
+  let [left, top, width, height] = nums.slice(0, 4).map((n) => n / scale);
+  left = Math.min(100, Math.max(0, left));
+  top = Math.min(100, Math.max(0, top));
+  width = Math.min(100 - left, width);
+  height = Math.min(100 - top, height);
+  if (width <= 0 || height <= 0) return null;
+  // Too small to be a drawing, or almost the whole page: keep the full picture then.
+  if (width < 3 || height < 3 || width * height > 85) return null;
+  return { left, top, width, height };
+}
+
+/** Load a picture from a data URL. */
+function loadPicture(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/** Cut only the drawing out of a page picture, so the question shows the diagram alone. */
+async function cropDiagram(src: string, box: DiagramBox): Promise<string | null> {
+  if (typeof document === "undefined") return null;
+  const img = await loadPicture(src);
+  if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+  const pad = 1.5;
+  const left = Math.max(0, box.left - pad);
+  const top = Math.max(0, box.top - pad);
+  const right = Math.min(100, box.left + box.width + pad);
+  const bottom = Math.min(100, box.top + box.height + pad);
+  const sx = Math.floor((left / 100) * img.naturalWidth);
+  const sy = Math.floor((top / 100) * img.naturalHeight);
+  const sw = Math.max(1, Math.min(img.naturalWidth - sx, Math.ceil(((right - left) / 100) * img.naturalWidth)));
+  const sh = Math.max(1, Math.min(img.naturalHeight - sy, Math.ceil(((bottom - top) / 100) * img.naturalHeight)));
+  if (sw < img.naturalWidth * 0.04 || sh < img.naturalHeight * 0.04) return null;
+  const scale = Math.min(1, 1000 / sw);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.86);
+}
+
+/** Replace each page picture with the cropped drawing, then drop the box data. */
+async function applyDiagramCrops(questions: GeneratedQuestion[]): Promise<void> {
+  for (const q of questions) {
+    const box = q.diagramBox;
+    delete q.diagramBox;
+    if (!box || !q.diagrams?.length) continue;
+    const cropped = await cropDiagram(q.diagrams[0], box);
+    if (cropped) q.diagrams = [cropped, ...q.diagrams.slice(1)];
+  }
+}
 
 /** A question text that points to a figure, graph, table or picture. */
 const DIAGRAM_CUE =
@@ -73,8 +159,15 @@ function readLevel(value: string): "KG" | "Primary" | "JHS" | "SHS" {
   return value === "KG" || value === "Primary" || value === "SHS" ? value : "JHS";
 }
 
-function mapAIQuestions(items: unknown[], settings: MapSettings, images: string[]): GeneratedQuestion[] {
+function mapAIQuestions(
+  items: unknown[],
+  settings: MapSettings,
+  images: string[],
+  pageDiagrams: DiagramPiece[][] = []
+): GeneratedQuestion[] {
   const out: GeneratedQuestion[] = [];
+  // How many questions have taken a drawing from each page, so the next one takes the next drawing.
+  const used: Record<number, number> = {};
   for (const raw of items.slice(0, 120)) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
     const item = raw as Record<string, unknown>;
@@ -129,9 +222,33 @@ function mapAIQuestions(items: unknown[], settings: MapSettings, images: string[
     const diagramRaw = item.diagram ?? item.diagramIndex ?? item.diagram_index ?? item.picture;
     const diagramNumber =
       typeof diagramRaw === "number" ? diagramRaw : typeof diagramRaw === "string" ? Number(diagramRaw) : NaN;
+    let diagramBox: DiagramBox | null = null;
     if (Number.isFinite(diagramNumber) && diagramNumber >= 1 && diagramNumber <= images.length) {
-      const picture = images[Math.floor(diagramNumber) - 1];
-      if (picture) diagrams.push(picture);
+      const pageIndex = Math.floor(diagramNumber) - 1;
+      const pieces = pageDiagrams[pageIndex] ?? [];
+      const box = readDiagramBox(item);
+      if (pieces.length) {
+        // The page has drawings cut out already. Use the one the AI named, or the next one in page order.
+        let index = Math.min(used[pageIndex] ?? 0, pieces.length - 1);
+        if (box && pieces.length > 1) {
+          let best = -1;
+          let bestScore = 0;
+          pieces.forEach((piece, i) => {
+            const score = boxOverlap(box, piece.box);
+            if (score > bestScore) {
+              bestScore = score;
+              best = i;
+            }
+          });
+          if (best >= 0 && bestScore >= 0.2) index = best;
+        }
+        diagrams.push(pieces[index].image);
+        used[pageIndex] = index + 1;
+      } else if (images[pageIndex]) {
+        // No drawing was found on the page (for example a picture of a whole page). Keep the page.
+        diagrams.push(images[pageIndex]);
+        if (box) diagramBox = box;
+      }
     }
 
     out.push({
@@ -145,6 +262,7 @@ function mapAIQuestions(items: unknown[], settings: MapSettings, images: string[
       topic,
       ...(answer ? { answer } : {}),
       ...(diagrams.length ? { diagrams } : {}),
+      ...(diagramBox ? { diagramBox } : {}),
     });
   }
   return out;
@@ -155,7 +273,7 @@ function filePrompt(settings: FileQuestionSettings, imageNote: string, text: str
     "You are an experienced examination setter for Ghanaian schools. Read the file and write examinable questions from it for the school Question Bank.",
     `Exam: ${settings.exam}. Subject: ${settings.subjectName}. Level: ${settings.level}. Year: ${settings.year || "not given"}.`,
     imageNote,
-    'Return ONE JSON object only, with no extra text: {"questions":[{"type":"Objective","topic":"...","question":"...","options":["...","...","...","..."],"answer":"A","marks":1}]}',
+    'Return ONE JSON object only, with no extra text: {"questions":[{"type":"Objective","topic":"...","question":"...","options":["...","...","...","..."],"answer":"A","marks":1,"diagram":1,"diagramBox":[10,30,40,20]}]}',
     "Rules:",
     "- Write one question for each question you can read in the file. Include practical questions and questions that use a diagram or table.",
     "- type must be Objective, Short answer, Essay or Practical.",
@@ -163,6 +281,7 @@ function filePrompt(settings: FileQuestionSettings, imageNote: string, text: str
     "- For Short answer, Essay and Practical questions, put a clear marking guide in answer and give the marks.",
     "- topic is the topic or strand of the question, for example Fractions or Word Processing.",
     "- Set diagram to the number of the picture that holds a figure, diagram, graph, table, map or picture when the question mentions it or says 'below', 'above' or 'shown'. Otherwise leave out diagram.",
+    "- When you set diagram, also set diagramBox to [left, top, width, height] in percent (0 to 100) of that picture. The box must cover only the drawing, graph, picture or table for this question. A page picture holds the whole page, so use the small area around the drawing only: no question text, no headings and no other question. Make the box a little wider than the drawing.",
     "- Write in simple English. Do not add page headers, page numbers or exam instructions as questions.",
     "- Use the facts in the file. You may write the answer or marking guide yourself.",
     "FILE TEXT:",
@@ -175,7 +294,8 @@ async function askForQuestions(
   prompt: string,
   images: string[],
   settings: FileQuestionSettings,
-  hasText: boolean
+  hasText: boolean,
+  pageDiagrams: DiagramPiece[][] = []
 ): Promise<{ questions?: GeneratedQuestion[]; error?: string }> {
   let usedImages = images;
   let textOnly = false;
@@ -207,8 +327,11 @@ async function askForQuestions(
       lastError = "The AI reply could not be read as a list of questions.";
       continue;
     }
-    const questions = mapAIQuestions(data.questions, settings, usedImages);
-    if (questions.length) return { questions };
+    const questions = mapAIQuestions(data.questions, settings, usedImages, pageDiagrams);
+    if (questions.length) {
+      await applyDiagramCrops(questions);
+      return { questions };
+    }
     lastError = "The AI did not return any complete questions.";
   }
   return { error: lastError };
@@ -219,11 +342,26 @@ async function askForQuestions(
  * table when the model forgot to set "diagram". Each free page request holds
  * one page picture, so the picture belongs to that page.
  */
-function keepPagePictures(questions: GeneratedQuestion[], images: string[]): void {
+function keepPagePictures(
+  questions: GeneratedQuestion[],
+  images: string[],
+  pageDiagrams: DiagramPiece[][] = []
+): void {
   if (!images.length) return;
+  // When the AI kept a picture for any question on this page, it read the page
+  // and chose the pictures itself. Do not add the whole page to other questions.
+  if (questions.some((q) => q.diagrams?.length)) return;
+  const pieces = pageDiagrams[0] ?? [];
+  let taken = 0;
   for (const q of questions) {
     if (q.diagrams?.length || !DIAGRAM_CUE.test(q.text)) continue;
-    q.diagrams = [images[0]];
+    if (pieces.length) {
+      const piece = pieces[Math.min(taken, pieces.length - 1)];
+      q.diagrams = [piece.image];
+      taken += 1;
+    } else {
+      q.diagrams = [images[0]];
+    }
   }
 }
 
@@ -268,10 +406,11 @@ export async function generateQuestionsFromFile(
         .filter(Boolean)
         .join("\n\n");
       const prompt = filePrompt(settings, imageNote, text);
-      const result = await askForQuestions(config, prompt, batchImages, settings, Boolean(text.trim()));
+      const batchDiagrams = batch.map((page) => page.diagrams ?? []);
+      const result = await askForQuestions(config, prompt, batchImages, settings, Boolean(text.trim()), batchDiagrams);
       if (result.questions) {
         // With one page picture in the request, it belongs to this page.
-        if (batchImages.length === 1) keepPagePictures(result.questions, batchImages);
+        if (batchImages.length === 1) keepPagePictures(result.questions, batchImages, batchDiagrams);
         questions.push(...result.questions);
       } else {
         errors.push(`Pages ${batch[0].page} to ${batch[batch.length - 1].page}: ${result.error ?? "The AI did not answer."}`);

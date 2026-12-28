@@ -47,8 +47,10 @@ export function resolveWatermark(source: WatermarkSource): ResolvedWatermark {
   const requested: WatermarkKind =
     w.kind === "text" ? "text" : w.kind === "picture" ? "picture" : w.kind === "logo" ? "logo" : logo ? "logo" : picture ? "picture" : "text";
   let kind: WatermarkKind = requested;
+  // A logo that was removed falls back to the picture or the words.
   if (kind === "logo" && !logo) kind = picture ? "picture" : "text";
-  if (kind === "picture" && !picture) kind = logo ? "logo" : "text";
+  // "picture" stays chosen before a picture is uploaded, so the editor can show the upload button.
+  // Printing shows the words until a picture is saved.
   const image = kind === "logo" ? logo : kind === "picture" ? picture : "";
   const text = (typeof w.text === "string" ? w.text.trim() : "") || (source.name || "").trim() || "School";
   return { enabled, kind, text, opacity: clampOpacity(w.opacity), logo, image };

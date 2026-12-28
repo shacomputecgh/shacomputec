@@ -376,8 +376,8 @@ export default function Settings() {
                       <option value="logo" disabled={!school.logo}>
                         {school.logo ? "School logo" : "School logo (add a logo first)"}
                       </option>
-                      <option value="picture" disabled={!wm.image && !school.logo}>
-                        {wm.image || school.logo ? "Uploaded picture" : "Uploaded picture (choose a picture below)"}
+                      <option value="picture">
+                        {wm.image || school.logo ? "Uploaded picture" : "Uploaded picture (upload a picture below)"}
                       </option>
                       <option value="text">Words</option>
                     </select>

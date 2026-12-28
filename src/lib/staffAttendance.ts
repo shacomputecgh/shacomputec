@@ -5,12 +5,26 @@ export function timeNow(now = new Date()): string {
   return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Local key where an account that is not stored in the school user list (the developer) keeps its staff link. */
+export function staffLinkKey(userId: string): string {
+  return `sunrise.staff-link.${userId}`;
+}
+
 /** Find the teacher record that belongs to a signed-in user. */
-export function findTeacherForUser(db: DB, user: Pick<User, "teacherId" | "email"> | null | undefined): Teacher | null {
+export function findTeacherForUser(db: DB, user: (Pick<User, "teacherId" | "email"> & { id?: string }) | null | undefined): Teacher | null {
   if (!user) return null;
   if (user.teacherId) {
     const byId = db.teachers.find((t) => t.id === user.teacherId);
     if (byId) return byId;
+  }
+  if (user.id && typeof localStorage !== "undefined") {
+    try {
+      const saved = localStorage.getItem(staffLinkKey(user.id));
+      const byLink = saved ? db.teachers.find((t) => t.id === saved) : undefined;
+      if (byLink) return byLink;
+    } catch {
+      // Ignore a blocked storage and use the email below.
+    }
   }
   const email = (user.email ?? "").trim().toLowerCase();
   if (!email) return null;

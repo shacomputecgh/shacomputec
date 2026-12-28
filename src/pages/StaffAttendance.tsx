@@ -7,6 +7,7 @@ import {
   attendanceFor,
   findTeacherForUser,
   movementLine,
+  staffLinkKey,
   openMovement,
   recordLeaving,
   recordMovementIn,
@@ -80,6 +81,14 @@ export default function StaffAttendance() {
       // Link the sign-in to the staff record, so Teacher Attendance, HR and leave see the same person.
       users: current.users.map((u) => (u.id === user.id ? { ...u, teacherId } : u)),
     }));
+    // The developer account is not stored in the school user list, so keep its link on this device.
+    if (user.role === "developer") {
+      try {
+        localStorage.setItem(staffLinkKey(user.id), teacherId);
+      } catch {
+        // Ignore blocked storage. The email match still finds the record.
+      }
+    }
     setEnrollment(getBiometricEnrollment(teacherId));
     setPickTeacher("");
     setBusy(null);
@@ -146,7 +155,9 @@ export default function StaffAttendance() {
   // The touch buttons turn on after the teacher sets up their fingerprint on this device.
   const ready = sensorReady && Boolean(enrollment);
   // On a device with no fingerprint sensor, the teacher confirms each time with the account password.
-  const passwordMode = support !== null && !sensorReady;
+  // The developer account has no stored password, so it needs a fingerprint sensor or screen lock.
+  const hasPassword = Boolean(user?.password);
+  const passwordMode = support !== null && !sensorReady && hasPassword;
   const canRecord = ready || passwordMode;
   const busyText = ready ? "Touch sensor…" : "Checking…";
   const history = db.teacherAttendance
@@ -343,6 +354,12 @@ export default function StaffAttendance() {
             {sensorReady && !enrollment ? (
               <div className="alert alert-info">
                 Set up your fingerprint in the box on the left first. The touch buttons turn on after setup.
+              </div>
+            ) : null}
+            {support !== null && !sensorReady && !hasPassword ? (
+              <div className="alert alert-info">
+                This account has no stored password. Open the https web link or the installed desktop app on a device with a
+                fingerprint sensor or screen lock to record your time.
               </div>
             ) : null}
             {passwordMode ? (

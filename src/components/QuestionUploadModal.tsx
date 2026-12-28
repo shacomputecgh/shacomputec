@@ -11,6 +11,7 @@ import type { GeneratedQuestion } from "../lib/aiQuestions";
 import { useAIStatus } from "../lib/aiStatus";
 import { normaliseQuestionText } from "../lib/pastQuestionUpload";
 import type { Question } from "../lib/types";
+import type { DiagramPiece } from "../lib/pageDiagrams";
 
 /**
  * Upload past questions from a PDF or Word (.docx) file into the Question Bank.
@@ -28,7 +29,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
   const [pdfTopic, setPdfTopic] = useState("");
   const [pdfWrittenType, setPdfWrittenType] = useState<"Short answer" | "Essay" | "Practical">("Short answer");
   const [pdfMarks, setPdfMarks] = useState("5");
-  const [pdfPages, setPdfPages] = useState<{ page: number; text: string; image: string }[]>([]);
+  const [pdfPages, setPdfPages] = useState<{ page: number; text: string; image: string; diagrams: DiagramPiece[] }[]>([]);
   const [pdfDocImages, setPdfDocImages] = useState<string[]>([]);
   const [pdfFileName, setPdfFileName] = useState("");
   const [pdfAiBusy, setPdfAiBusy] = useState(false);
@@ -56,6 +57,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
   const pdfMissingAnswers = pdfPreview.questions.filter((q) => q.type === "Objective" && !q.answer).length;
   const { live: pdfAiReady, trial: pdfTrial } = useAIStatus();
   const pdfPictureCount = pdfDocImages.length || pdfPages.filter((page) => page.image).length;
+  const pdfDrawingCount = pdfPages.reduce((count, page) => count + (page.diagrams?.length ?? 0), 0);
 
   async function loadPdfFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -94,8 +96,16 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
       if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
         const source = await extractPdfSource(buffer, { renderPages: true });
         setPdfText(source.text);
-        setPdfPages(source.pageTexts.map((text, index) => ({ page: index + 1, text, image: source.pageImages[index] ?? "" })));
+        setPdfPages(
+          source.pageTexts.map((text, index) => ({
+            page: index + 1,
+            text,
+            image: source.pageImages[index] ?? "",
+            diagrams: source.pageDiagrams[index] ?? [],
+          }))
+        );
         const drawn = source.pageImages.filter(Boolean).length;
+        const drawings = source.pageDiagrams.reduce((count, list) => count + list.length, 0);
         if (!source.text.trim() && !drawn) {
           setPdfMsg({
             ok: false,
@@ -109,7 +119,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
         } else {
           setPdfMsg({
             ok: true,
-            text: `Read ${source.pages} page${source.pages === 1 ? "" : "s"} from ${file.name}${drawn ? ` and made ${drawn} page picture${drawn === 1 ? "" : "s"} for AI` : ". No page picture was made, so AI will use the text only; keep this tab open and upload again if the PDF has diagrams"}. Press "Add questions from text" or "Generate with AI & add".`,
+            text: `Read ${source.pages} page${source.pages === 1 ? "" : "s"} from ${file.name}${drawn ? ` and made ${drawn} page picture${drawn === 1 ? "" : "s"} for AI` : ". No page picture was made, so AI will use the text only; keep this tab open and upload again if the PDF has diagrams"}${drawings ? ` and found ${drawings} drawing${drawings === 1 ? "" : "s"}` : ""}. Press "Add questions from text" or "Generate with AI & add".`,
           });
         }
         return;
@@ -259,6 +269,9 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
             ? `${pdfPictureCount} page picture${pdfPictureCount === 1 ? "" : "s"}`
             : `${pdfPictureCount} picture${pdfPictureCount === 1 ? "" : "s"}`}{" "}
           ready to send to the AI. A question that needs a diagram keeps its picture.
+          {pdfDrawingCount
+            ? ` ${pdfDrawingCount} drawing${pdfDrawingCount === 1 ? "" : "s"} found on the ${pdfDrawingCount === 1 ? "page" : "pages"} and ready to save with the questions.`
+            : ""}
         </div>
       ) : null}
       <Field label="PDF or Word file (PDF and .docx only)" hint="Word files must be saved as .docx. A scanned picture PDF has no text to copy; live AI with a vision model reads the page pictures.">
