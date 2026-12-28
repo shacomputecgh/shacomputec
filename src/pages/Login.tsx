@@ -145,9 +145,6 @@ export default function Login() {
               {tr("Sign in")}
             </button>
           </form>
-          <Link className="btn" to="/buy" style={{ width: "100%", justifyContent: "center", marginTop: 10 }}>
-            {tr("Buy a license")}
-          </Link>
           <p style={{ textAlign: "center", margin: "12px 0 0" }}>
             <Link to="/" style={{ color: "var(--accent)", fontWeight: 600, fontSize: 13 }}>
               {tr("Back to the school landing page")}

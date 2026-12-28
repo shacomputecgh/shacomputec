@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { GRADE_NAMES, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass } from "../lib/store";
 import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
@@ -624,7 +623,6 @@ export default function Settings() {
             {licNote ? <div className={`alert ${licNote.ok ? "alert-info" : "alert-error"}`}>{licNote.text}</div> : null}
             <div className="actions">
               <button className="btn btn-primary" onClick={() => void activate()}>Activate license key</button>
-              <Link className="btn" to="/buy">Buy a license online</Link>
             </div>
           </div>
         </Card>

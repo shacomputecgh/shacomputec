@@ -84,7 +84,7 @@ import { isSeniorRole } from "./lib/hierarchy";
 import { ShacomputecAI } from "./pages/shacomputec";
 import { ActivationScreen } from "./pages/activation";
 import { DeveloperConsole } from "./pages/developer";
-import BuyLicense, { PublicBuyLicense } from "./pages/buy";
+import BuyLicense from "./pages/buy";
 import { PublicSchoolWebsite, SchoolWebsiteAdmin } from "./pages/website";
 import { MockWASCE, WASSCEGrading, WASSCEReadiness, WASSCEResults } from "./pages/shs";
 import Landing from "./pages/landing";
@@ -104,7 +104,6 @@ function Router() {
   // The admission portal opens for parents and applicants without sign in.
   if (path === "/admissions" || path.startsWith("/admissions/")) return <PublicAdmissions />;
   if (!user) {
-    if (path === "/buy") return <PublicBuyLicense />;
     if (path === "/login") return <Login />;
     if (path === "/") return <Landing />;
     return <Navigate to="/" replace />;
@@ -196,7 +195,7 @@ function Router() {
         <Route path="sms-center" element={isTeacher ? <Navigate to="/" replace /> : <SmsCenter />} />
         <Route path="website" element={isTeacher ? <Navigate to="/" replace /> : <SchoolWebsiteAdmin />} />
         <Route path="admission" element={isAdmin || user.role === "head" ? <AdmissionAdmin /> : <Navigate to="/" replace />} />
-        <Route path="buy" element={<BuyLicense />} />
+        <Route path="buy" element={isDeveloper ? <BuyLicense /> : <Navigate to="/" replace />} />
         <Route path="developer-console" element={isDeveloper ? <DeveloperConsole /> : <Navigate to="/" replace />} />
 
         <Route path="overview" element={<SchoolOverview />} />

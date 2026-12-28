@@ -185,7 +185,6 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { to: "/super-admin", label: "Super Admin Control", icon: P.key, roles: ["regional", "district", "circuit", "it"] },
       { to: "/user-management", label: "User Management", icon: P.people, roles: ["admin"] },
       { to: "/settings", label: "Admin Settings", icon: P.cog, roles: ["admin"] },
-      { to: "/buy", label: "Buy License", icon: P.money, roles: ["admin", "head"] },
       { to: "/sms-center", label: "SMS Center & API Settings", icon: P.bell, roles: ["admin", "head"] },
       { to: "/website", label: "School Website", icon: P.globe, roles: ["admin", "head"] },
       { to: "/admission", label: "Admission Management", icon: P.file, roles: ["admin", "head"] },

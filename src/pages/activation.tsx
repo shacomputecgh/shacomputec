@@ -4,7 +4,6 @@ import { useStore } from "../lib/StoreContext";
 import { activateLicense, TRIAL_DAYS } from "../lib/license";
 import type { LicenseState } from "../lib/license";
 import { loadVault } from "../lib/integrations";
-import { BuyLicenseCard } from "../components/BuyLicense";
 
 /** Shown when the trial has ended and no valid license is active. */
 export function ActivationScreen({ state, onActivated }: { state: LicenseState; onActivated: () => void }) {
@@ -39,8 +38,8 @@ export function ActivationScreen({ state, onActivated }: { state: LicenseState; 
         </div>
         <h1>Activate your license</h1>
         <p className="muted">
-          The {TRIAL_DAYS}-day trial has ended on this computer. Enter the license key you bought to continue, or
-          buy a new key below.
+          The {TRIAL_DAYS}-day trial has ended on this computer. Enter the license key you bought to continue. To buy
+          a key, contact the developer.
         </p>
         {state.expiredLicense ? (
           <div className="alert alert-info">
@@ -73,17 +72,6 @@ export function ActivationScreen({ state, onActivated }: { state: LicenseState; 
             {busy ? "Checking key…" : "Activate license"}
           </button>
         </form>
-
-        <div className="divider" />
-        <BuyLicenseCard
-          defaultName={user?.name ?? ""}
-          defaultEmail={user?.email ?? ""}
-          onKeyReady={(newKey, newScope) => {
-            setKey(newKey);
-            setScope(newScope);
-          }}
-          onActivated={onActivated}
-        />
 
         <p className="muted" style={{ marginTop: 14 }}>
           Questions? Contact {support.supportName || "Shacomputec"} on {support.supportPhone || "the developer phone"} or{" "}
