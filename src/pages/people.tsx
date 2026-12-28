@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { appraisalTotal, classNameById, displayClass, downloadCSV, money, staffTitle, studentsInClass, teacherAttendanceRate, todayISO } from "../lib/store";
 import type { Appraisal as AppraisalType, PersonalRecord as PersonalRecordType, TeacherAttendance as TARecord } from "../lib/types";
@@ -90,7 +91,17 @@ export function HR() {
 
   return (
     <>
-      <PageHead title="HR Management" subtitle="Staff records: position, appointment, SSNIT, bank and leave." />
+      <PageHead
+        title="HR Management"
+        subtitle="Staff records: position, appointment, SSNIT, bank and leave."
+        actions={
+          <div className="actions">
+            <Link className="btn btn-sm" to="/teacher-attendance">Teacher Attendance</Link>
+            <Link className="btn btn-sm" to="/my-attendance">My Attendance (Fingerprint)</Link>
+            <Link className="btn btn-sm" to="/leave">Staff Leave</Link>
+          </div>
+        }
+      />
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
         <Stat label="Staff" value={db.staff.length} />
         <Stat label="Teaching staff" value={db.teachers.length} />
@@ -266,7 +277,16 @@ export function TeacherAttendance() {
 
   return (
     <>
-      <PageHead title="Teacher Attendance" subtitle="Daily staff register. Fingerprint reporting, movement and leaving times show here." />
+      <PageHead
+        title="Teacher Attendance"
+        subtitle="Daily staff register. Fingerprint reporting, movement and leaving times show here."
+        actions={
+          <div className="actions">
+            <Link className="btn btn-sm" to="/my-attendance">My Attendance (Fingerprint)</Link>
+            <Link className="btn btn-sm" to="/teacher-summary">Teacher Summary</Link>
+          </div>
+        }
+      />
       {schoolDay ? null : (
         <div className="alert alert-info">
           {date ? `${longDate} is not a school day. There is no staff register to keep for this day.` : "Choose a date first."}

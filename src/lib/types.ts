@@ -67,9 +67,11 @@ export interface User {
 /** The light mark the admin sets behind report sheets and printed pages. */
 export interface PrintWatermark {
   enabled: boolean;
-  /** "logo" uses the school logo, "text" uses the words below. */
-  kind: "logo" | "text";
+  /** "logo" uses the school logo, "picture" uses the uploaded picture, "text" uses the words below. */
+  kind: "logo" | "picture" | "text";
   text: string;
+  /** Uploaded watermark picture as a data URL. */
+  image?: string;
   /** Ink strength in percent, 2 to 25. */
   opacity: number;
 }

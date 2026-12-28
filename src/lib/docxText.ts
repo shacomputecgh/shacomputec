@@ -2,6 +2,8 @@ export interface DocxSource {
   text: string;
   /** Pictures inside the Word file, as image data URLs, in reading order. */
   images: string[];
+  /** Tables as rows of cell text, in document order. */
+  tables: string[][][];
 }
 
 const REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -94,5 +96,32 @@ export async function extractDocxSource(data: ArrayBuffer): Promise<DocxSource> 
     }
   }
 
-  return { text: lines.join("\n"), images };
+  // Keep each table as rows of cells, so a lesson plan sample can use its table layout.
+  const tables: string[][][] = Array.from(doc.getElementsByTagName("*"))
+    .filter((el) => el.localName === "tbl")
+    .map((table) =>
+      Array.from(table.getElementsByTagName("*") as ArrayLike<Element>)
+        .filter((el) => {
+          if (el.localName !== "tr") return false;
+          let parent = el.parentNode as Element | null;
+          while (parent && parent.localName !== "tbl") parent = parent.parentNode as Element | null;
+          return parent === table;
+        })
+        .map((row) =>
+          Array.from(row.children as ArrayLike<Element>)
+            .filter((cell) => cell.localName === "tc")
+            .map((cell) =>
+              Array.from(cell.getElementsByTagName("*") as ArrayLike<Element>)
+                .filter((el) => el.localName === "t")
+                .map((el) => el.textContent ?? "")
+                .join(" ")
+                .replace(/\s+/g, " ")
+                .trim()
+            )
+        )
+        .filter((row) => row.some(Boolean))
+    )
+    .filter((table) => table.length > 0);
+
+  return { text: lines.join("\n"), images, tables };
 }

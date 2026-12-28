@@ -211,8 +211,8 @@ async function makeWatermarkStamp(pageWidth: number): Promise<Stamp | null> {
   const wm = storedWatermark();
   if (!wm.enabled) return null;
   const alpha = wm.opacity / 100;
-  if (wm.kind === "logo" && wm.logo) {
-    const img = await loadStampImage(wm.logo);
+  if (wm.kind !== "text" && wm.image) {
+    const img = await loadStampImage(wm.image);
     if (img && img.naturalWidth > 0) {
       const baseW = pageWidth * 0.52;
       const baseH = (img.naturalHeight / img.naturalWidth) * baseW;

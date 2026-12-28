@@ -1,7 +1,7 @@
 import type { DB, User } from "./types";
 import { attendanceRate, balanceFor, classNameById, studentsInClass } from "./store";
 import { termDatesFor } from "./conduct";
-import { askLiveAI, hasLiveAI, loadAIConfig } from "./shacomputec";
+import { askLiveAI, askLiveAIJson, hasLiveAI, loadAIConfig } from "./shacomputec";
 
 /**
  * Short AI helpers for everyday school text: notices, guardian messages,
@@ -33,12 +33,28 @@ async function withLive<T>(
   user: User | undefined,
   prompt: string,
   parse: (reply: string) => T | null,
-  fallback: T
+  fallback: T,
+  images: string[] = []
 ): Promise<AIDraft<T>> {
   const config = loadAIConfig();
   if (!user || !hasLiveAI(config)) return { value: fallback, source: "offline" };
   try {
-    const reply = await askLiveAI(config, db, user, [{ role: "user", content: prompt }]);
+    let reply: string;
+    if (images.length) {
+      try {
+        reply = await askLiveAIJson(config, prompt, images);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "";
+        // Some connected AIs cannot read pictures. Try again with the sample text only.
+        if (/(400|415|422|image|vision|multimodal|not support|unsupported)/i.test(message)) {
+          reply = await askLiveAI(config, db, user, [{ role: "user", content: prompt }]);
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      reply = await askLiveAI(config, db, user, [{ role: "user", content: prompt }]);
+    }
     const value = parse(reply);
     if (!value) return { value: fallback, source: "offline", liveError: "The live AI reply could not be read." };
     return { value, source: "live" };
@@ -513,24 +529,119 @@ function parseText(reply: string): { text: string } | null {
 
 /* ---------------- Lesson plan (AI Teacher Assistant) ---------------- */
 
+export interface LessonPlanTable {
+  title?: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface LessonPlanSection {
+  heading: string;
+  lines: string[];
+  tables: LessonPlanTable[];
+}
+
 export interface LessonPlanDraft {
   objectives: string[];
   steps: string[];
+  /** Title copied from the sample plan. */
+  title?: string;
+  /** Short label/value pairs copied from the sample header. */
+  meta?: { label: string; value: string }[];
+  /** Full sample structure with headings, lines and tables. */
+  sections?: LessonPlanSection[];
+}
+
+function cleanCell(value: unknown): string {
+  if (typeof value === "number") return String(value);
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, 260);
+}
+
+function parseLessonTables(value: unknown): LessonPlanTable[] {
+  if (!Array.isArray(value)) return [];
+  const out: LessonPlanTable[] = [];
+  for (const raw of value.slice(0, 4)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    const rawHeaders = Array.isArray(item.headers)
+      ? item.headers
+      : Array.isArray(item.columns)
+        ? item.columns
+        : [];
+    let headers = rawHeaders.map(cleanCell).slice(0, 8);
+    let rows = Array.isArray(item.rows)
+      ? item.rows
+          .filter((row): row is unknown[] => Array.isArray(row))
+          .map((row) => row.map(cleanCell).slice(0, 8))
+          .filter((row) => row.some(Boolean))
+          .slice(0, 24)
+      : [];
+    if (!headers.some(Boolean) && rows.length) headers = rows.shift() ?? [];
+    if (!headers.some(Boolean) && !rows.length) continue;
+    const width = headers.length;
+    if (width > 0) {
+      rows = rows.map((row) => (row.length >= width ? row.slice(0, width) : [...row, ...Array(width - row.length).fill("")]));
+    }
+    const title = typeof item.title === "string" ? item.title.trim().slice(0, 160) : "";
+    out.push({ ...(title ? { title } : {}), headers, rows });
+  }
+  return out;
+}
+
+function parseLessonSections(value: unknown): LessonPlanSection[] {
+  if (!Array.isArray(value)) return [];
+  const out: LessonPlanSection[] = [];
+  for (const raw of value.slice(0, 14)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    const heading = cleanCell(item.heading ?? item.title ?? item.section).slice(0, 140);
+    const linesSource = item.lines ?? item.content ?? item.body;
+    const lines = typeof linesSource === "string" ? cleanList([linesSource], 14, 500) : cleanList(linesSource, 14, 500);
+    const tables = parseLessonTables(item.tables ?? (item.table ? [item.table] : []));
+    if (!heading && !lines.length && !tables.length) continue;
+    out.push({ heading: heading || "Lesson plan", lines, tables });
+  }
+  return out;
 }
 
 export async function draftLessonPlan(
   db: DB,
   user: User | undefined,
-  input: { className: string; subject: string; topic: string; fallback: LessonPlanDraft }
+  input: {
+    className: string;
+    subject: string;
+    topic: string;
+    fallback: LessonPlanDraft;
+    /** Text of the teacher's sample lesson plan. */
+    sampleText?: string;
+    /** Page or picture images of the sample lesson plan. */
+    sampleImages?: string[];
+  }
 ): Promise<AIDraft<LessonPlanDraft>> {
   const topic = input.topic.trim() || `${input.subject} revision`;
-  const prompt = [
-    "Write a 40-minute lesson plan for a school class in Ghana. Use simple English.",
-    'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."]}.',
-    `School: ${db.school.name}. Class: ${input.className}. Subject: ${input.subject}. Topic: ${topic}.`,
-    'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Write 5 steps with times and one clear example for the class. Keep each step under 35 words.',
-    "Use only the topic and class given. Do not invent facts about the pupils.",
-  ].join("\n");
+  const sampleText = (input.sampleText ?? "").trim();
+  const sampleImages = (input.sampleImages ?? []).filter(Boolean).slice(0, 4);
+  const hasSample = Boolean(sampleText || sampleImages.length);
+  const prompt = hasSample
+    ? [
+        "Copy the teacher's sample lesson plan format exactly. Use simple English.",
+        "The attached pictures are pages or pictures of the sample. Copy its visual design: heading style and order, section names, boxes, tables, columns, column headings, row labels and overall layout.",
+        'Reply with one JSON object only: {"title":"...","meta":[{"label":"...","value":"..."}],"objectives":["..."],"steps":["..."],"sections":[{"heading":"...","lines":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}]}]}.',
+        `School: ${db.school.name}. Class: ${input.className}. Subject: ${input.subject}. Topic: ${topic}.`,
+        'Write the new lesson plan for this class, subject and topic. Match every section heading, heading order, section label and table in the sample. Keep the same number of columns, the same column headings and the same row labels. Fill every cell with content for the new lesson.',
+        'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add sections that are not in the sample.',
+        "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short.",
+        "SAMPLE LESSON PLAN TEXT:",
+        sampleText ? sampleText.slice(0, 9000) : "(No selectable text. Read the attached sample pictures.)",
+      ].join("\n")
+    : [
+        "Write a 40-minute lesson plan for a school class in Ghana. Use simple English.",
+        'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."]}.',
+        `School: ${db.school.name}. Class: ${input.className}. Subject: ${input.subject}. Topic: ${topic}.`,
+        'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Write 5 steps with times and one clear example for the class. Keep each step under 35 words.',
+        "Use only the topic and class given. Do not invent facts about the pupils.",
+      ].join("\n");
 
   return withLive(
     db,
@@ -539,12 +650,30 @@ export async function draftLessonPlan(
     (reply) => {
       const data = parseJson(reply);
       if (!data) return null;
-      const objectives = cleanList(data.objectives, 3, 200);
-      const steps = cleanList(data.steps, 5, 320);
-      if (objectives.length < 2 || steps.length < 3) return null;
-      return { objectives, steps };
+      const objectives = cleanList(data.objectives, 6, 240);
+      const steps = cleanList(data.steps, 10, 400);
+      const sections = parseLessonSections(data.sections);
+      if ((objectives.length < 2 || steps.length < 3) && !sections.length) return null;
+      const title = typeof data.title === "string" ? data.title.trim().slice(0, 160) : "";
+      const rawMeta = Array.isArray(data.meta) ? data.meta : [];
+      const meta: { label: string; value: string }[] = [];
+      for (const entry of rawMeta.slice(0, 8)) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+        const item = entry as Record<string, unknown>;
+        const label = cleanCell(item.label ?? item.name).slice(0, 80);
+        const value = cleanCell(item.value).slice(0, 180);
+        if (label || value) meta.push({ label, value });
+      }
+      return {
+        objectives,
+        steps,
+        ...(title ? { title } : {}),
+        ...(meta.length ? { meta } : {}),
+        ...(sections.length ? { sections } : {}),
+      };
     },
-    input.fallback
+    input.fallback,
+    hasSample ? sampleImages : []
   );
 }
 

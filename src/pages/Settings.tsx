@@ -116,6 +116,7 @@ export default function Settings() {
           enabled: base.enabled,
           kind: base.kind,
           text: current.watermark?.text ?? base.text,
+          image: current.watermark?.image ?? "",
           opacity: base.opacity,
           ...patch,
         },
@@ -351,7 +352,7 @@ export default function Settings() {
                 ) : null}
               </div>
             </Field>
-            <Field label="Print watermark" hint="Shows in light ink on the report sheet, admission forms and letters, staff record and every printed page or PDF.">
+            <Field label="Print watermark" hint="Shows in light ink on the report sheet, admission forms and letters, staff record and every printed page or PDF. Choose the school logo or upload your own picture.">
               <div className="wm-editor">
                 <label className="wm-check">
                   <input type="checkbox" checked={wm.enabled} onChange={(e) => setWatermark({ enabled: e.target.checked })} />
@@ -360,9 +361,23 @@ export default function Settings() {
                 <div className="form-row">
                   <label className="wm-line">
                     <span>Watermark picture</span>
-                    <select value={wm.kind} onChange={(e) => setWatermark({ kind: e.target.value as "logo" | "text" })}>
+                    <select
+                      value={wm.kind}
+                      onChange={(e) => {
+                        const kind = e.target.value as "logo" | "picture" | "text";
+                        if (kind === "picture" && !wm.image && school.logo) {
+                          // Start with the school logo, then let the admin choose another picture.
+                          setWatermark({ kind: "picture", image: school.logo });
+                          return;
+                        }
+                        setWatermark({ kind });
+                      }}
+                    >
                       <option value="logo" disabled={!school.logo}>
                         {school.logo ? "School logo" : "School logo (add a logo first)"}
+                      </option>
+                      <option value="picture" disabled={!wm.image && !school.logo}>
+                        {wm.image || school.logo ? "Uploaded picture" : "Uploaded picture (choose a picture below)"}
                       </option>
                       <option value="text">Words</option>
                     </select>
@@ -379,6 +394,40 @@ export default function Settings() {
                     />
                   </label>
                 </div>
+                {wm.kind === "picture" ? (
+                  <div className="actions" style={{ alignItems: "center" }}>
+                    <label className="btn btn-sm" style={{ margin: 0 }}>
+                      {wm.image ? "Change watermark picture" : "Upload watermark picture"}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        style={{ display: "none" }}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setError("");
+                          try {
+                            const image = await prepareImage(file, 720, 0.78);
+                            setWatermark({ kind: "picture", image });
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Could not read that picture.");
+                          }
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {wm.image ? (
+                      <button
+                        className="btn btn-sm"
+                        type="button"
+                        onClick={() => setWatermark({ kind: school.logo ? "logo" : "text", image: "" })}
+                      >
+                        Remove picture
+                      </button>
+                    ) : null}
+                    <span className="muted" style={{ fontSize: 12 }}>PNG, JPG or WebP. The picture is shrunk before saving.</span>
+                  </div>
+                ) : null}
                 {wm.kind === "text" ? (
                   <label className="wm-line">
                     <span>Watermark words</span>
@@ -391,7 +440,7 @@ export default function Settings() {
                 ) : null}
                 <div className="wm-preview" aria-hidden="true">
                   <div className="wm-preview-ink" style={{ opacity: wm.enabled ? wm.opacity / 100 : 0 }}>
-                    {wm.kind === "logo" && wm.logo ? <img src={wm.logo} alt="" /> : <span>{wm.text}</span>}
+                    {wm.kind !== "text" && wm.image ? <img src={wm.image} alt="" /> : <span>{wm.text}</span>}
                   </div>
                   <small>{wm.enabled ? "Preview on paper" : "Watermark is off"}</small>
                 </div>

@@ -6,6 +6,8 @@ import { classNameById, newId, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { draftLessonPlan } from "../lib/workAI";
 import type { LessonPlanDraft } from "../lib/workAI";
+import { extractPdfSource } from "../lib/pdfText";
+import { extractDocxSource } from "../lib/docxText";
 import { Badge, Card, CardHead, Field, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
 
 /** Turns a name into a safe part of a file name. */
@@ -43,6 +45,13 @@ const PLAN_STEPS = {
   ],
 };
 
+interface LessonSample {
+  name: string;
+  text: string;
+  images: string[];
+  detail: string;
+}
+
 export function AITeacher() {
   const { db, user } = useStore();
   const [classId, setClassId] = useState(db.classes[0]?.id ?? "");
@@ -51,9 +60,67 @@ export function AITeacher() {
   const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
   const [busy, setBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
+  const [sample, setSample] = useState<LessonSample | null>(null);
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleError, setSampleError] = useState("");
 
   const subject = db.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
   const classroom = classNameById(db, classId, "Class");
+
+  async function onSampleFile(file: File | null) {
+    if (!file || sampleBusy) return;
+    setSampleError("");
+    const lower = file.name.toLowerCase();
+    const isPdf = lower.endsWith(".pdf") || file.type === "application/pdf";
+    const isDocx = lower.endsWith(".docx") || file.type.includes("wordprocessingml");
+    if (!isPdf && !isDocx) {
+      setSampleError("Upload a PDF or Word (.docx) sample lesson plan. Other file types do not work.");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setSampleError("The sample file is too large. Use a file under 20 MB.");
+      return;
+    }
+    setSampleBusy(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      if (isPdf) {
+        const source = await extractPdfSource(buffer, { renderPages: true, maxRenderPages: 4 });
+        const text = source.text.trim();
+        const images = source.pageImages.filter(Boolean).slice(0, 4);
+        if (!text && !images.length) throw new Error("No text or page picture could be read from this PDF.");
+        setSample({
+          name: file.name,
+          text,
+          images,
+          detail: `Read ${source.pages} ${source.pages === 1 ? "page" : "pages"} from ${file.name}${
+            images.length ? ` and made ${images.length} page ${images.length === 1 ? "picture" : "pictures"}` : ""
+          }.`,
+        });
+      } else {
+        const source = await extractDocxSource(buffer);
+        const tableText = source.tables
+          .map((rows, i) => `TABLE ${i + 1}:\n${rows.map((row) => row.join(" | ")).join("\n")}`)
+          .join("\n\n");
+        const text = [source.text.trim(), tableText].filter(Boolean).join("\n\n");
+        const images = source.images.slice(0, 4);
+        if (!text && !images.length) throw new Error("No text or picture could be read from this Word file.");
+        setSample({
+          name: file.name,
+          text,
+          images,
+          detail: `Read ${file.name}${
+            source.tables.length ? ` with ${source.tables.length} ${source.tables.length === 1 ? "table" : "tables"}` : ""
+          }${images.length ? ` and ${images.length} ${images.length === 1 ? "picture" : "pictures"}` : ""}.`,
+        });
+      }
+    } catch (err) {
+      setSample(null);
+      setSampleError(err instanceof Error ? err.message : "Could not read that sample file.");
+    } finally {
+      setSampleBusy(false);
+    }
+  }
 
   async function generate() {
     if (busy) return;
@@ -77,11 +144,23 @@ export function AITeacher() {
     };
     setBusy(true);
     setAiMsg("");
-    const result = await draftLessonPlan(db, user ?? undefined, { className: classroom, subject, topic: title, fallback });
+    const result = await draftLessonPlan(db, user ?? undefined, {
+      className: classroom,
+      subject,
+      topic: title,
+      fallback,
+      sampleText: sample?.text,
+      sampleImages: sample?.images,
+    });
     setPlan(result.value);
     const engine = result.source === "live" ? "live AI" : "built-in AI";
     const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
-    setAiMsg(`Lesson plan written with ${engine}. Check every line before you teach it.${warning}`);
+    const formatNote = sample
+      ? result.source === "live"
+        ? " It follows your sample lesson plan format. "
+        : " Live AI is needed to fill your sample format, so the built-in template was used. "
+      : " ";
+    setAiMsg(`Lesson plan written with ${engine}.${formatNote}Check every line before you teach it.${warning}`);
     setBusy(false);
   }
 
@@ -99,7 +178,40 @@ export function AITeacher() {
               <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
             </Field>
             <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
-            <button className="btn btn-primary" onClick={() => void generate()} disabled={busy} style={{ width: "100%" }}>{busy ? "Writing…" : "Make lesson plan"}</button>
+            <Field label="Sample lesson plan (optional)" hint="Upload a PDF or Word (.docx) sample. The AI copies its headings, design, tables and structure.">
+              <div className="actions" style={{ alignItems: "center" }}>
+                <label className="btn btn-sm" style={{ margin: 0 }}>
+                  {sampleBusy ? "Reading sample…" : sample ? "Change sample" : "Upload sample lesson plan"}
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    style={{ display: "none" }}
+                    disabled={sampleBusy}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      e.target.value = "";
+                      void onSampleFile(file);
+                    }}
+                  />
+                </label>
+                {sample ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setSample(null);
+                      setSampleError("");
+                    }}
+                    disabled={sampleBusy}
+                  >
+                    Remove sample
+                  </button>
+                ) : null}
+              </div>
+              {sample ? <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>{sample.detail}</p> : null}
+              {sampleError ? <div className="alert alert-error" style={{ marginTop: 8 }}>{sampleError}</div> : null}
+            </Field>
+            <button className="btn btn-primary" onClick={() => void generate()} disabled={busy || sampleBusy} style={{ width: "100%" }}>{busy ? "Writing…" : "Make lesson plan"}</button>
           </div>
         </Card>
         <Card>
@@ -122,16 +234,74 @@ export function AITeacher() {
             {aiMsg ? <div className="alert alert-info no-print">{aiMsg}</div> : null}
             {plan ? (
               <>
-                <h3 style={{ marginTop: 0 }}>{topic || `${subject} revision`}</h3>
-                <p className="muted">Class {classroom}. Length: 40 minutes.</p>
-                <h4>Learning objectives</h4>
-                <ul>{plan.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
-                <h4>Steps</h4>
-                <ol>{plan.steps.map((s) => <li key={s} style={{ marginBottom: 6 }}>{s}</li>)}</ol>
+                <h3 style={{ marginTop: 0 }}>{plan.title || topic || `${subject} revision`}</h3>
+                {plan.meta?.length ? (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                      gap: 8,
+                      margin: "8px 0 14px",
+                    }}
+                  >
+                    {plan.meta.map((item, index) => (
+                      <div key={`${item.label}-${index}`}>
+                        {item.label ? (
+                          <div style={{ fontSize: 11, textTransform: "uppercase", color: "var(--ink-soft)" }}>{item.label}</div>
+                        ) : null}
+                        <div style={{ fontWeight: 600 }}>{item.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">Class {classroom}. Length: 40 minutes.</p>
+                )}
+                {plan.sections?.length ? (
+                  plan.sections.map((section, sectionIndex) => (
+                    <section key={`${section.heading}-${sectionIndex}`} style={{ marginBottom: 14 }}>
+                      <h4>{section.heading}</h4>
+                      {section.lines.map((line, lineIndex) => (
+                        <p key={lineIndex} style={{ margin: "4px 0" }}>{line}</p>
+                      ))}
+                      {section.tables.map((table, tableIndex) => (
+                        <div className="table-wrap" key={tableIndex} style={{ marginTop: 8 }}>
+                          {table.title ? <div style={{ fontWeight: 700, marginBottom: 4 }}>{table.title}</div> : null}
+                          <table>
+                            {table.headers.length ? (
+                              <thead>
+                                <tr>
+                                  {table.headers.map((header, headerIndex) => (
+                                    <th key={headerIndex}>{header}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                            ) : null}
+                            <tbody>
+                              {table.rows.map((row, rowIndex) => (
+                                <tr key={rowIndex}>
+                                  {row.map((cell, cellIndex) => (
+                                    <td key={cellIndex}>{cell}</td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ))}
+                    </section>
+                  ))
+                ) : (
+                  <>
+                    <h4>Learning objectives</h4>
+                    <ul>{plan.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
+                    <h4>Steps</h4>
+                    <ol>{plan.steps.map((s) => <li key={s} style={{ marginBottom: 6 }}>{s}</li>)}</ol>
+                  </>
+                )}
                 <p className="muted" style={{ marginBottom: 0 }}>Teacher note: change the examples to fit your class and the scheme of work.</p>
               </>
             ) : (
-              <p className="muted">Fill the form and choose "Make lesson plan".</p>
+              <p className="muted">Fill the form and choose "Make lesson plan". Upload a sample first to copy its format.</p>
             )}
             {plan ? <DeveloperFooter embedded /> : null}
           </div>

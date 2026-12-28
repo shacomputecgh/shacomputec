@@ -312,7 +312,7 @@ export default function Layout() {
   const teachingStaff = Boolean(findTeacherForUser(db, user));
   const canSee = (item: NavItem) => {
     if (user?.role === "developer") return true;
-    if (item.needsTeacher) return user?.role === "teacher" || teachingStaff;
+    if (item.needsTeacher) return user?.role === "admin" || user?.role === "head" || user?.role === "teacher" || teachingStaff;
     return !item.roles || item.roles.includes(user!.role);
   };
   const groups = GROUPS.map((group) => ({

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { Badge, Card, CardHead, Field, PageHead } from "../components/ui";
-import { todayISO } from "../lib/store";
+import { newId, todayISO } from "../lib/store";
 import {
   attendanceFor,
   findTeacherForUser,
@@ -40,6 +41,7 @@ export default function StaffAttendance() {
   const [destination, setDestination] = useState("");
   const [reason, setReason] = useState("");
   const [password, setPassword] = useState("");
+  const [pickTeacher, setPickTeacher] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -58,16 +60,79 @@ export default function StaffAttendance() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacher?.id]);
 
+  function linkMyRecord(selectedId?: string) {
+    if (!user || busy) return;
+    setBusy("link");
+    const email = user.email.trim().toLowerCase();
+    const match = selectedId
+      ? db.teachers.find((t) => t.id === selectedId)
+      : db.teachers.find((t) => t.email.trim().toLowerCase() === email) ??
+        db.teachers.find((t) => t.name.trim().toLowerCase() === user.name.trim().toLowerCase());
+    const teacherId = match?.id ?? newId("t");
+    update((current) => ({
+      ...current,
+      teachers: match
+        ? current.teachers
+        : [
+            ...current.teachers,
+            { id: teacherId, name: user.name, email: user.email, phone: "", subjectIds: [], classIds: [] },
+          ],
+      // Link the sign-in to the staff record, so Teacher Attendance, HR and leave see the same person.
+      users: current.users.map((u) => (u.id === user.id ? { ...u, teacherId } : u)),
+    }));
+    setEnrollment(getBiometricEnrollment(teacherId));
+    setPickTeacher("");
+    setBusy(null);
+  }
+
   if (!teacher) {
+    const canLink = Boolean(user && ["admin", "head", "teacher", "developer"].includes(user.role));
+    const linkedIds = new Set(db.users.filter((u) => u.id !== user?.id && u.teacherId).map((u) => u.teacherId));
+    const choices = db.teachers.filter((t) => !linkedIds.has(t.id)).sort((a, b) => a.name.localeCompare(b.name));
     return (
       <>
         <PageHead title="My Attendance (Fingerprint)" subtitle="Touch the sensor to record reporting, movement and leaving times." />
         <Card>
           <div className="card-body">
-            <div className="alert alert-error">
-              Your sign-in is not linked to a teacher record. Ask the school admin to link your account to your teacher
-              record before you use fingerprint attendance.
-            </div>
+            {canLink ? (
+              <>
+                <p style={{ marginTop: 0 }}>
+                  Your sign-in is not linked to a staff record yet. Link it once to use fingerprint attendance. Your
+                  record then shows in <b>Teacher Attendance</b> and <b>HR Management</b>.
+                </p>
+                {choices.length ? (
+                  <Field label="Use an existing staff record">
+                    <select value={pickTeacher} onChange={(e) => setPickTeacher(e.target.value)}>
+                      <option value="">Choose a staff record</option>
+                      {choices.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}{t.email ? ` · ${t.email}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : null}
+                <div className="actions">
+                  {choices.length ? (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => linkMyRecord(pickTeacher)}
+                      disabled={!pickTeacher || busy === "link"}
+                    >
+                      {busy === "link" ? "Linking…" : "Link my account"}
+                    </button>
+                  ) : null}
+                  <button className="btn" onClick={() => linkMyRecord()} disabled={busy === "link"}>
+                    {busy === "link" ? "Linking…" : "Create my staff record"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="alert alert-error">
+                Your sign-in is not linked to a teacher record. Ask the school admin to link your account to your teacher
+                record before you use fingerprint attendance.
+              </div>
+            )}
           </div>
         </Card>
       </>
@@ -185,6 +250,19 @@ export default function StaffAttendance() {
       <PageHead
         title="My Attendance (Fingerprint)"
         subtitle="Touch the sensor to record reporting, movement and leaving times."
+        actions={
+          <div className="actions">
+            {user?.role === "admin" || user?.role === "head" ? (
+              <Link className="btn btn-sm" to="/teacher-attendance">Teacher Attendance</Link>
+            ) : null}
+            {user?.role === "admin" || user?.role === "head" ? (
+              <Link className="btn btn-sm" to="/hr">HR Management</Link>
+            ) : null}
+            <Link className="btn btn-sm" to="/leave">Staff Leave</Link>
+            <Link className="btn btn-sm" to="/my-timetable">My Timetable</Link>
+            <Link className="btn btn-sm" to="/my-record">My Personal Record</Link>
+          </div>
+        }
       />
 
       <div className="grid grid-2" style={{ alignItems: "start" }}>

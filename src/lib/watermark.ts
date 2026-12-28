@@ -6,13 +6,18 @@ export interface WatermarkSource {
   watermark?: Partial<PrintWatermark> | null;
 }
 
+export type WatermarkKind = "logo" | "picture" | "text";
+
 export interface ResolvedWatermark {
   enabled: boolean;
-  kind: "logo" | "text";
+  kind: WatermarkKind;
   text: string;
   /** Ink strength in percent, 2 to 25. */
   opacity: number;
+  /** The school logo, kept for old records. */
   logo: string;
+  /** The selected picture for a logo or picture watermark. Empty for words. */
+  image: string;
 }
 
 export const WATERMARK_MIN_OPACITY = 2;
@@ -25,25 +30,41 @@ function clampOpacity(value: unknown): number {
   return Math.min(WATERMARK_MAX_OPACITY, Math.max(WATERMARK_MIN_OPACITY, n));
 }
 
+function cleanImage(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const image = value.trim();
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(image)) return "";
+  // Keep saved school records small. A watermark picture is shrunk before saving.
+  return image.length <= 2_000_000 ? image : "";
+}
+
 /** The watermark the admin set, with safe defaults for old records. */
 export function resolveWatermark(source: WatermarkSource): ResolvedWatermark {
   const w = source.watermark ?? {};
   const logo = (source.logo || "").trim();
+  const picture = cleanImage(w.image);
   const enabled = w.enabled !== false;
-  const requested: "logo" | "text" = w.kind === "text" ? "text" : w.kind === "logo" ? "logo" : logo ? "logo" : "text";
-  const kind: "logo" | "text" = requested === "logo" && !logo ? "text" : requested;
+  const requested: WatermarkKind =
+    w.kind === "text" ? "text" : w.kind === "picture" ? "picture" : w.kind === "logo" ? "logo" : logo ? "logo" : picture ? "picture" : "text";
+  let kind: WatermarkKind = requested;
+  if (kind === "logo" && !logo) kind = picture ? "picture" : "text";
+  if (kind === "picture" && !picture) kind = logo ? "logo" : "text";
+  const image = kind === "logo" ? logo : kind === "picture" ? picture : "";
   const text = (typeof w.text === "string" ? w.text.trim() : "") || (source.name || "").trim() || "School";
-  return { enabled, kind, text, opacity: clampOpacity(w.opacity), logo };
+  return { enabled, kind, text, opacity: clampOpacity(w.opacity), logo, image };
 }
 
 /** Keep a watermark loaded from the server clean and small. */
 export function cleanWatermark(raw: unknown): PrintWatermark | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;
+  const kind: WatermarkKind = r.kind === "text" ? "text" : r.kind === "picture" ? "picture" : "logo";
+  const image = cleanImage(r.image);
   return {
     enabled: r.enabled !== false,
-    kind: r.kind === "text" ? "text" : "logo",
+    kind,
     text: typeof r.text === "string" ? r.text.slice(0, 80) : "",
+    ...(image ? { image } : {}),
     opacity: clampOpacity(r.opacity),
   };
 }
@@ -56,5 +77,5 @@ export function storedWatermark(): ResolvedWatermark {
   } catch {
     // Fall through to the off state.
   }
-  return { enabled: false, kind: "text", text: "", opacity: WATERMARK_DEFAULT_OPACITY, logo: "" };
+  return { enabled: false, kind: "text", text: "", opacity: WATERMARK_DEFAULT_OPACITY, logo: "", image: "" };
 }
