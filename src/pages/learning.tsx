@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { printPage, savePagePdf } from "../lib/pdf";
@@ -92,9 +92,15 @@ export function AITeacher() {
   const [sample, setSample] = useState<LessonSample | null>(null);
   const [sampleBusy, setSampleBusy] = useState(false);
   const [sampleError, setSampleError] = useState("");
+  const sampleInputRef = useRef<HTMLInputElement>(null);
 
   const subject = db.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
   const classroom = classNameById(db, classId, "Class");
+  const chosenClass = db.classes.find((c) => c.id === classId);
+  const isShs = chosenClass ? chosenClass.level === "SHS" : db.school.level === "shs";
+  const stage = isShs ? "shs" : "basic";
+  // SHS classes use "students". Basic classes use "pupils".
+  const learners = isShs ? "students" : "pupils";
 
   async function onSampleFile(file: File | null) {
     if (!file || sampleBusy) return;
@@ -168,9 +174,9 @@ export function AITeacher() {
     const pick = (list: string[], offset: number) => list[(seed + offset) % list.length];
     const fallback: LessonPlanDraft = {
       objectives: [
-        `By the end of the lesson, pupils can explain ${title.toLowerCase()} in their own words.`,
-        `Pupils can give one example of ${title.toLowerCase()} and use it in a task.`,
-        `Pupils can answer three questions on ${title.toLowerCase()} without help.`,
+        `By the end of the lesson, ${learners} can explain ${title.toLowerCase()} in their own words.`,
+        `${isShs ? "Students" : "Pupils"} can give one example of ${title.toLowerCase()} and use it in a task.`,
+        `${isShs ? "Students" : "Pupils"} can answer three questions on ${title.toLowerCase()} without help.`,
       ],
       steps: [
         `Starter (5 min): ${pick(PLAN_STEPS.starter, 1)}`,
@@ -186,6 +192,7 @@ export function AITeacher() {
       className: classroom,
       subject,
       topic: title,
+      stage,
       fallback,
       sampleText: sample?.text,
       sampleImages: sample?.images,
@@ -216,37 +223,47 @@ export function AITeacher() {
               <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
             </Field>
             <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
-            <Field label="Sample lesson plan (optional)" hint="Upload a PDF or Word (.docx) sample. The AI copies its headings, design, tables and structure.">
-              <div className="actions" style={{ alignItems: "center" }}>
-                <label className="btn btn-sm" style={{ margin: 0 }}>
-                  {sampleBusy ? "Reading sample…" : sample ? "Change sample" : "Upload sample lesson plan"}
-                  <input
-                    type="file"
-                    accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    style={{ display: "none" }}
-                    disabled={sampleBusy}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] ?? null;
-                      e.target.value = "";
-                      void onSampleFile(file);
-                    }}
-                  />
-                </label>
-                {sample ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setSample(null);
-                      setSampleError("");
-                    }}
-                    disabled={sampleBusy}
-                  >
-                    Remove sample
-                  </button>
-                ) : null}
-              </div>
-              {sample ? <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>{sample.detail}</p> : null}
+            <Field label="Sample lesson plan (optional)" hint="Upload a PDF or Word (.docx) sample. The AI copies its headings, design, tables, structure and colour, and writes the plan for a GES basic or SHS class.">
+              <input
+                ref={sampleInputRef}
+                type="file"
+                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                style={{ display: "none" }}
+                disabled={sampleBusy}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  e.target.value = "";
+                  void onSampleFile(file);
+                }}
+              />
+              <button
+                type="button"
+                className="btn"
+                style={{ width: "100%" }}
+                onClick={() => sampleInputRef.current?.click()}
+                disabled={sampleBusy}
+              >
+                {sampleBusy ? "Reading sample…" : sample ? "Change PDF or Word sample" : "Upload PDF or Word sample"}
+              </button>
+              {sample ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ width: "100%" }}
+                  onClick={() => {
+                    setSample(null);
+                    setSampleError("");
+                  }}
+                  disabled={sampleBusy}
+                >
+                  Remove sample
+                </button>
+              ) : null}
+              {sample ? (
+                <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>{sample.detail}</p>
+              ) : (
+                <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>PDF or Word (.docx), up to 20 MB.</p>
+              )}
               {sampleError ? <div className="alert alert-error" style={{ marginTop: 8 }}>{sampleError}</div> : null}
             </Field>
             <button className="btn btn-primary" onClick={() => void generate()} disabled={busy || sampleBusy} style={{ width: "100%" }}>{busy ? "Writing…" : "Make lesson plan"}</button>
