@@ -99,10 +99,16 @@ export function AITeacher() {
         });
       } else {
         const source = await extractDocxSource(buffer);
+        // Keep paragraphs and tables in document order, so the AI sees the real sample layout.
+        const ordered = source.blocks
+          .map((block) =>
+            block.type === "p" ? block.text : `[TABLE]\n${block.rows.map((row) => row.join(" | ")).join("\n")}\n[/TABLE]`
+          )
+          .join("\n\n");
         const tableText = source.tables
           .map((rows, i) => `TABLE ${i + 1}:\n${rows.map((row) => row.join(" | ")).join("\n")}`)
           .join("\n\n");
-        const text = [source.text.trim(), tableText].filter(Boolean).join("\n\n");
+        const text = (ordered || [source.text.trim(), tableText].filter(Boolean).join("\n\n")).trim();
         const images = source.images.slice(0, 4);
         if (!text && !images.length) throw new Error("No text or picture could be read from this Word file.");
         setSample({
@@ -230,43 +236,38 @@ export function AITeacher() {
               ) : undefined
             }
           />
-          <div className="card-body" id="lesson-plan">
+          <div className="card-body lesson-doc" id="lesson-plan">
             {aiMsg ? <div className="alert alert-info no-print">{aiMsg}</div> : null}
             {plan ? (
               <>
-                <h3 style={{ marginTop: 0 }}>{plan.title || topic || `${subject} revision`}</h3>
+                <h2 className="lesson-title">{plan.title || topic || `${subject} revision`}</h2>
                 {plan.meta?.length ? (
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                      gap: 8,
-                      margin: "8px 0 14px",
-                    }}
-                  >
-                    {plan.meta.map((item, index) => (
-                      <div key={`${item.label}-${index}`}>
-                        {item.label ? (
-                          <div style={{ fontSize: 11, textTransform: "uppercase", color: "var(--ink-soft)" }}>{item.label}</div>
-                        ) : null}
-                        <div style={{ fontWeight: 600 }}>{item.value}</div>
-                      </div>
-                    ))}
-                  </div>
+                  <table className="lesson-meta">
+                    <tbody>
+                      {plan.meta.map((item, index) => (
+                        <tr key={`${item.label}-${index}`}>
+                          {item.label ? <th>{item.label}</th> : null}
+                          <td colSpan={item.label ? 1 : 2}>{item.value}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 ) : (
                   <p className="muted">Class {classroom}. Length: 40 minutes.</p>
                 )}
                 {plan.sections?.length ? (
                   plan.sections.map((section, sectionIndex) => (
-                    <section key={`${section.heading}-${sectionIndex}`} style={{ marginBottom: 14 }}>
-                      <h4>{section.heading}</h4>
+                    <section className="lesson-section" key={`${section.heading}-${sectionIndex}`}>
+                      <h4 className="lesson-heading">{section.heading}</h4>
                       {section.lines.map((line, lineIndex) => (
-                        <p key={lineIndex} style={{ margin: "4px 0" }}>{line}</p>
+                        <p key={lineIndex} className="lesson-line">{line}</p>
                       ))}
                       {section.tables.map((table, tableIndex) => (
-                        <div className="table-wrap" key={tableIndex} style={{ marginTop: 8 }}>
-                          {table.title ? <div style={{ fontWeight: 700, marginBottom: 4 }}>{table.title}</div> : null}
-                          <table>
+                        <div className="lesson-table-wrap" key={tableIndex}>
+                          {table.title && table.title.trim().toLowerCase() !== section.heading.trim().toLowerCase() ? (
+                            <div className="lesson-table-title">{table.title}</div>
+                          ) : null}
+                          <table className="lesson-table">
                             {table.headers.length ? (
                               <thead>
                                 <tr>
@@ -292,13 +293,13 @@ export function AITeacher() {
                   ))
                 ) : (
                   <>
-                    <h4>Learning objectives</h4>
+                    <h4 className="lesson-heading">Learning objectives</h4>
                     <ul>{plan.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
-                    <h4>Steps</h4>
+                    <h4 className="lesson-heading">Steps</h4>
                     <ol>{plan.steps.map((s) => <li key={s} style={{ marginBottom: 6 }}>{s}</li>)}</ol>
                   </>
                 )}
-                <p className="muted" style={{ marginBottom: 0 }}>Teacher note: change the examples to fit your class and the scheme of work.</p>
+                <p className="muted no-print" style={{ marginBottom: 0 }}>Teacher note: change the examples to fit your class and the scheme of work.</p>
               </>
             ) : (
               <p className="muted">Fill the form and choose "Make lesson plan". Upload a sample first to copy its format.</p>

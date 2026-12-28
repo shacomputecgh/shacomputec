@@ -1,9 +1,15 @@
+export type DocxBlock =
+  | { type: "p"; text: string }
+  | { type: "table"; rows: string[][] };
+
 export interface DocxSource {
   text: string;
   /** Pictures inside the Word file, as image data URLs, in reading order. */
   images: string[];
   /** Tables as rows of cell text, in document order. */
   tables: string[][][];
+  /** Paragraphs and tables in the same order as in the Word file. */
+  blocks: DocxBlock[];
 }
 
 const REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -71,17 +77,48 @@ export async function extractDocxSource(data: ArrayBuffer): Promise<DocxSource> 
     if (base64) images.push(`data:${info.mime};base64,${base64}`);
   }
 
-  const lines: string[] = [];
-  const paragraphs = Array.from(doc.getElementsByTagName("*")).filter((el) => el.localName === "p");
-  for (const paragraph of paragraphs) {
+  function paragraphLine(paragraph: Element): string {
     let line = "";
-    const relIds: string[] = [];
     for (const el of Array.from(paragraph.getElementsByTagName("*"))) {
       const name = el.localName;
       if (name === "t") line += el.textContent ?? "";
       else if (name === "tab") line += " ";
       else if (name === "br" || name === "cr") line += "\n";
-      else if (name === "blip") {
+    }
+    return line;
+  }
+
+  function tableRows(table: Element): string[][] {
+    return Array.from(table.getElementsByTagName("*") as ArrayLike<Element>)
+      .filter((el) => {
+        if (el.localName !== "tr") return false;
+        let parent = el.parentNode as Element | null;
+        while (parent && parent.localName !== "tbl") parent = parent.parentNode as Element | null;
+        return parent === table;
+      })
+      .map((row) =>
+        Array.from(row.children as ArrayLike<Element>)
+          .filter((cell) => cell.localName === "tc")
+          .map((cell) =>
+            Array.from(cell.getElementsByTagName("*") as ArrayLike<Element>)
+              .filter((el) => el.localName === "t")
+              .map((el) => el.textContent ?? "")
+              .join(" ")
+              .replace(/\s+/g, " ")
+              .trim()
+          )
+      )
+      .filter((row) => row.some(Boolean));
+  }
+
+  const lines: string[] = [];
+  const paragraphs = Array.from(doc.getElementsByTagName("*")).filter((el) => el.localName === "p");
+  for (const paragraph of paragraphs) {
+    const line = paragraphLine(paragraph);
+    const relIds: string[] = [];
+    for (const el of Array.from(paragraph.getElementsByTagName("*"))) {
+      const name = el.localName;
+      if (name === "blip") {
         const id = el.getAttribute("r:embed") ?? el.getAttributeNS(REL_NS, "embed");
         if (id) relIds.push(id);
       } else if (name === "imagedata") {
@@ -97,31 +134,31 @@ export async function extractDocxSource(data: ArrayBuffer): Promise<DocxSource> 
   }
 
   // Keep each table as rows of cells, so a lesson plan sample can use its table layout.
-  const tables: string[][][] = Array.from(doc.getElementsByTagName("*"))
-    .filter((el) => el.localName === "tbl")
-    .map((table) =>
-      Array.from(table.getElementsByTagName("*") as ArrayLike<Element>)
-        .filter((el) => {
-          if (el.localName !== "tr") return false;
-          let parent = el.parentNode as Element | null;
-          while (parent && parent.localName !== "tbl") parent = parent.parentNode as Element | null;
-          return parent === table;
-        })
-        .map((row) =>
-          Array.from(row.children as ArrayLike<Element>)
-            .filter((cell) => cell.localName === "tc")
-            .map((cell) =>
-              Array.from(cell.getElementsByTagName("*") as ArrayLike<Element>)
-                .filter((el) => el.localName === "t")
-                .map((el) => el.textContent ?? "")
-                .join(" ")
-                .replace(/\s+/g, " ")
-                .trim()
-            )
-        )
-        .filter((row) => row.some(Boolean))
-    )
-    .filter((table) => table.length > 0);
+  const tableElements = Array.from(doc.getElementsByTagName("*")).filter((el) => el.localName === "tbl");
+  const tables: string[][][] = tableElements.map((table) => tableRows(table)).filter((table) => table.length > 0);
 
-  return { text: lines.join("\n"), images, tables };
+  // Keep paragraphs and tables in document order, so the AI knows where each table sits.
+  const blocks: DocxBlock[] = [];
+  const walk = (parent: Element) => {
+    for (const child of Array.from(parent.children as ArrayLike<Element>)) {
+      const name = child.localName;
+      if (name === "p") {
+        const text = paragraphLine(child)
+          .split("\n")
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .join("\n");
+        if (text) blocks.push({ type: "p", text });
+      } else if (name === "tbl") {
+        const rows = tableRows(child);
+        if (rows.length) blocks.push({ type: "table", rows });
+      } else if (name !== "sectPr" && name !== "tblPr" && name !== "tblGrid" && name !== "tr" && name !== "tc") {
+        walk(child);
+      }
+    }
+  };
+  const body = Array.from(doc.getElementsByTagName("*")).find((el) => el.localName === "body");
+  if (body) walk(body);
+
+  return { text: lines.join("\n"), images, tables, blocks };
 }

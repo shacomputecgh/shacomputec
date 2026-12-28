@@ -597,7 +597,8 @@ function parseLessonSections(value: unknown): LessonPlanSection[] {
     const item = raw as Record<string, unknown>;
     const heading = cleanCell(item.heading ?? item.title ?? item.section).slice(0, 140);
     const linesSource = item.lines ?? item.content ?? item.body;
-    const lines = typeof linesSource === "string" ? cleanList([linesSource], 14, 500) : cleanList(linesSource, 14, 500);
+    const lineItems = typeof linesSource === "string" ? linesSource.split(/\n+/).map((s) => s.trim()) : linesSource;
+    const lines = cleanList(lineItems, 20, 500);
     const tables = parseLessonTables(item.tables ?? (item.table ? [item.table] : []));
     if (!heading && !lines.length && !tables.length) continue;
     out.push({ heading: heading || "Lesson plan", lines, tables });
@@ -630,10 +631,11 @@ export async function draftLessonPlan(
         'Reply with one JSON object only: {"title":"...","meta":[{"label":"...","value":"..."}],"objectives":["..."],"steps":["..."],"sections":[{"heading":"...","lines":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}]}]}.',
         `School: ${db.school.name}. Class: ${input.className}. Subject: ${input.subject}. Topic: ${topic}.`,
         'Write the new lesson plan for this class, subject and topic. Match every section heading, heading order, section label and table in the sample. Keep the same number of columns, the same column headings and the same row labels. Fill every cell with content for the new lesson.',
-        'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add sections that are not in the sample.',
+        'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the title and the top label/value rows (class, subject, week, date, period and so on) in "title" and "meta".',
+        'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add sections that are not in the sample. Do not shorten or skip any row of a sample table.',
         "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short.",
-        "SAMPLE LESSON PLAN TEXT:",
-        sampleText ? sampleText.slice(0, 9000) : "(No selectable text. Read the attached sample pictures.)",
+        "SAMPLE LESSON PLAN TEXT (in page order; [TABLE] marks a table):",
+        sampleText ? sampleText.slice(0, 12000) : "(No selectable text. Read the attached sample pictures.)",
       ].join("\n")
     : [
         "Write a 40-minute lesson plan for a school class in Ghana. Use simple English.",
