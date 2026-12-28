@@ -546,6 +546,8 @@ export interface LessonPlanDraft {
   steps: string[];
   /** Title copied from the sample plan. */
   title?: string;
+  /** The small line under the title in the sample (for example school name and term). */
+  subtitle?: string;
   /** Short label/value pairs copied from the sample header. */
   meta?: { label: string; value: string }[];
   /** Full sample structure with headings, lines and tables. */
@@ -601,9 +603,15 @@ function parseLessonSections(value: unknown): LessonPlanSection[] {
     const lines = cleanList(lineItems, 20, 500);
     const tables = parseLessonTables(item.tables ?? (item.table ? [item.table] : []));
     if (!heading && !lines.length && !tables.length) continue;
-    out.push({ heading: heading || "Lesson plan", lines, tables });
+    // A section may have no heading, when the sample has a table straight after another section.
+    out.push({ heading, lines, tables });
   }
   return out;
+}
+
+/** Lower-case letters and numbers only, so headings compare across spacing and punctuation. */
+function plainKey(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 export async function draftLessonPlan(
@@ -628,11 +636,13 @@ export async function draftLessonPlan(
     ? [
         "Copy the teacher's sample lesson plan format exactly. Use simple English.",
         "The attached pictures are pages or pictures of the sample. Copy its visual design: heading style and order, section names, boxes, tables, columns, column headings, row labels and overall layout.",
-        'Reply with one JSON object only: {"title":"...","meta":[{"label":"...","value":"..."}],"objectives":["..."],"steps":["..."],"sections":[{"heading":"...","lines":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}]}]}.',
-        `School: ${db.school.name}. Class: ${input.className}. Subject: ${input.subject}. Topic: ${topic}.`,
+        'Reply with one JSON object only: {"title":"...","subtitle":"...","meta":[{"label":"...","value":"..."}],"objectives":["..."],"steps":["..."],"sections":[{"heading":"...","lines":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}]}]}.',
+        `School: ${db.school.name}. Term: ${db.school.term}. Academic year: ${db.school.academicYear}. Class: ${input.className}. Subject: ${input.subject}. Topic: ${topic}.`,
         'Write the new lesson plan for this class, subject and topic. Match every section heading, heading order, section label and table in the sample. Keep the same number of columns, the same column headings and the same row labels. Fill every cell with content for the new lesson.',
-        'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the title and the top label/value rows (class, subject, week, date, period and so on) in "title" and "meta".',
-        'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add sections that are not in the sample. Do not shorten or skip any row of a sample table.',
+        'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the top label/value rows (class, subject, week, date, period and so on) in "meta".',
+        'Set "title" to the sample title only (for example "WEEKLY LESSON PLAN"), without the school name or the term. Put the small line under the title (for example the school name and term) in "subtitle". Use the school name, current term and academic year given here in the subtitle.',
+        'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. Do not write a page number unless the topic gives one.',
+        'Write 3 learning objectives that start with "By the end of the lesson, pupils can". Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add a section heading or table title that is not in the sample. Do not shorten or skip any row of a sample table.',
         "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short.",
         "SAMPLE LESSON PLAN TEXT (in page order; [TABLE] marks a table):",
         sampleText ? sampleText.slice(0, 12000) : "(No selectable text. Read the attached sample pictures.)",
@@ -654,9 +664,31 @@ export async function draftLessonPlan(
       if (!data) return null;
       const objectives = cleanList(data.objectives, 6, 240);
       const steps = cleanList(data.steps, 10, 400);
-      const sections = parseLessonSections(data.sections);
+      let sections = parseLessonSections(data.sections);
       if ((objectives.length < 2 || steps.length < 3) && !sections.length) return null;
       const title = typeof data.title === "string" ? data.title.trim().slice(0, 160) : "";
+      const subtitle = typeof data.subtitle === "string" ? data.subtitle.trim().slice(0, 160) : "";
+      // With a typed sample, keep only the headings and table titles that are really in the sample.
+      // Then the new plan has the same sections as the sample, with no added heading.
+      if (hasSample && sampleText) {
+        const sampleKey = plainKey(sampleText);
+        const titleKey = plainKey(title);
+        sections = sections
+          .map((section) => {
+            const headingKey = plainKey(section.heading);
+            const keepHeading = Boolean(headingKey) && headingKey !== titleKey && sampleKey.includes(headingKey);
+            const tables = section.tables.map((table) => {
+              if (!table.title) return table;
+              const tableKey = plainKey(table.title);
+              const keepTitle = Boolean(tableKey) && tableKey !== headingKey && sampleKey.includes(tableKey);
+              if (keepTitle) return table;
+              const { title: _drop, ...rest } = table;
+              return rest;
+            });
+            return { ...section, heading: keepHeading ? section.heading : "", tables };
+          })
+          .filter((section) => section.heading || section.lines.length || section.tables.length);
+      }
       const rawMeta = Array.isArray(data.meta) ? data.meta : [];
       const meta: { label: string; value: string }[] = [];
       for (const entry of rawMeta.slice(0, 8)) {
@@ -670,6 +702,7 @@ export async function draftLessonPlan(
         objectives,
         steps,
         ...(title ? { title } : {}),
+        ...(subtitle ? { subtitle } : {}),
         ...(meta.length ? { meta } : {}),
         ...(sections.length ? { sections } : {}),
       };

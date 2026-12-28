@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { printPage, savePagePdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
@@ -8,6 +9,7 @@ import { draftLessonPlan } from "../lib/workAI";
 import type { LessonPlanDraft } from "../lib/workAI";
 import { extractPdfSource } from "../lib/pdfText";
 import { extractDocxSource } from "../lib/docxText";
+import { inkOn, lineOn, pickAccentColor, tintOn } from "../lib/lessonStyle";
 import { Badge, Card, CardHead, Field, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
 
 /** Turns a name into a safe part of a file name. */
@@ -50,6 +52,33 @@ interface LessonSample {
   text: string;
   images: string[];
   detail: string;
+  /** Main colour of the sample page picture, so the plan can copy its look. */
+  accent: string;
+}
+
+/** Read the main colour of the sample page picture. Empty when the page has no clear colour. */
+async function accentFromImage(src: string): Promise<string> {
+  const img = await new Promise<HTMLImageElement | null>((resolve) => {
+    const picture = new Image();
+    picture.onload = () => resolve(picture);
+    picture.onerror = () => resolve(null);
+    picture.src = src;
+  });
+  if (!img || !img.naturalWidth) return "";
+  try {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 700 / img.naturalWidth);
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return pickAccentColor(ctx.getImageData(0, 0, canvas.width, canvas.height));
+  } catch {
+    return "";
+  }
 }
 
 export function AITeacher() {
@@ -89,10 +118,12 @@ export function AITeacher() {
         const text = source.text.trim();
         const images = source.pageImages.filter(Boolean).slice(0, 4);
         if (!text && !images.length) throw new Error("No text or page picture could be read from this PDF.");
+        const accent = images.length ? await accentFromImage(images[0]) : "";
         setSample({
           name: file.name,
           text,
           images,
+          accent,
           detail: `Read ${source.pages} ${source.pages === 1 ? "page" : "pages"} from ${file.name}${
             images.length ? ` and made ${images.length} page ${images.length === 1 ? "picture" : "pictures"}` : ""
           }.`,
@@ -115,6 +146,7 @@ export function AITeacher() {
           name: file.name,
           text,
           images,
+          accent: "",
           detail: `Read ${file.name}${
             source.tables.length ? ` with ${source.tables.length} ${source.tables.length === 1 ? "table" : "tables"}` : ""
           }${images.length ? ` and ${images.length} ${images.length === 1 ? "picture" : "pictures"}` : ""}.`,
@@ -163,7 +195,7 @@ export function AITeacher() {
     const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
     const formatNote = sample
       ? result.source === "live"
-        ? " It follows your sample lesson plan format. "
+        ? ` It follows your sample lesson plan format${sample.accent ? " and colour" : ""}. `
         : " Live AI is needed to fill your sample format, so the built-in template was used. "
       : " ";
     setAiMsg(`Lesson plan written with ${engine}.${formatNote}Check every line before you teach it.${warning}`);
@@ -236,20 +268,52 @@ export function AITeacher() {
               ) : undefined
             }
           />
-          <div className="card-body lesson-doc" id="lesson-plan">
+          <div
+            className={`card-body lesson-doc${sample?.accent ? " has-accent" : ""}`}
+            id="lesson-plan"
+            style={
+              sample?.accent
+                ? ({
+                    "--lesson-accent": sample.accent,
+                    "--lesson-accent-ink": inkOn(sample.accent),
+                    "--lesson-tint": tintOn(sample.accent),
+                    "--lesson-line": lineOn(sample.accent),
+                  } as CSSProperties)
+                : undefined
+            }
+          >
             {aiMsg ? <div className="alert alert-info no-print">{aiMsg}</div> : null}
             {plan ? (
               <>
-                <h2 className="lesson-title">{plan.title || topic || `${subject} revision`}</h2>
+                <div className="lesson-head">
+                  <h2 className="lesson-title">{plan.title || topic || `${subject} revision`}</h2>
+                  {plan.subtitle ? <p className="lesson-subtitle">{plan.subtitle}</p> : null}
+                </div>
                 {plan.meta?.length ? (
                   <table className="lesson-meta">
                     <tbody>
-                      {plan.meta.map((item, index) => (
-                        <tr key={`${item.label}-${index}`}>
-                          {item.label ? <th>{item.label}</th> : null}
-                          <td colSpan={item.label ? 1 : 2}>{item.value}</td>
-                        </tr>
-                      ))}
+                      {plan.meta
+                        .reduce<{ label: string; value: string }[][]>((rows, item, index) => {
+                          if (index % 2 === 0) rows.push([item]);
+                          else rows[rows.length - 1].push(item);
+                          return rows;
+                        }, [])
+                        .map((row, rowIndex) => (
+                          <tr key={rowIndex}>
+                            {row.map((item, itemIndex) => (
+                              <Fragment key={itemIndex}>
+                                <th>{item.label || "\u00a0"}</th>
+                                <td>{item.value}</td>
+                              </Fragment>
+                            ))}
+                            {row.length === 1 ? (
+                              <>
+                                <th aria-hidden="true" />
+                                <td aria-hidden="true" />
+                              </>
+                            ) : null}
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 ) : (
@@ -257,8 +321,11 @@ export function AITeacher() {
                 )}
                 {plan.sections?.length ? (
                   plan.sections.map((section, sectionIndex) => (
-                    <section className="lesson-section" key={`${section.heading}-${sectionIndex}`}>
-                      <h4 className="lesson-heading">{section.heading}</h4>
+                    <section
+                      className={`lesson-section${section.heading ? "" : " no-heading"}`}
+                      key={`${section.heading}-${sectionIndex}`}
+                    >
+                      {section.heading ? <h4 className="lesson-heading">{section.heading}</h4> : null}
                       {section.lines.map((line, lineIndex) => (
                         <p key={lineIndex} className="lesson-line">{line}</p>
                       ))}

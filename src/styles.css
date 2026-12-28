@@ -1815,21 +1815,33 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 
 /* ---------------- AI Teacher Assistant lesson plan ---------------- */
 .lesson-doc { color: #16233a; line-height: 1.5; }
-.lesson-doc .lesson-title { text-align: center; font-family: var(--font-display); font-size: 21px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 2px solid #16233a; text-transform: uppercase; letter-spacing: 0.03em; }
+.lesson-doc .lesson-head { margin: 0 0 12px; }
+.lesson-doc .lesson-title { text-align: center; font-family: var(--font-display); font-size: 21px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--lesson-accent, #16233a); text-transform: uppercase; letter-spacing: 0.03em; }
+.lesson-doc .lesson-subtitle { text-align: center; font-size: 12.5px; margin: -8px 0 12px; letter-spacing: 0.03em; color: #4a5a73; }
+/* A coloured sample gets the same colour in the title band, section headings and table headings. */
+.lesson-doc.has-accent .lesson-head { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-radius: 6px; padding: 10px 12px 8px; }
+.lesson-doc.has-accent .lesson-title { color: var(--lesson-accent-ink); border-bottom: 0; margin: 0; padding-bottom: 2px; }
+.lesson-doc.has-accent .lesson-subtitle { color: var(--lesson-accent-ink); margin: 0; opacity: 0.92; }
 .lesson-doc .lesson-meta { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 13px; }
-.lesson-doc .lesson-meta th { width: 30%; text-align: left; font-size: 12px; text-transform: none; letter-spacing: 0; color: #16233a; background: #eef3fa; border: 1px solid #9fb0c8; padding: 6px 10px; white-space: normal; }
-.lesson-doc .lesson-meta td { border: 1px solid #9fb0c8; padding: 6px 10px; font-weight: 600; }
+.lesson-doc .lesson-meta th { width: 16%; text-align: left; font-size: 12px; text-transform: none; letter-spacing: 0; color: #16233a; background: var(--lesson-tint, #eef3fa); border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 10px; white-space: normal; }
+.lesson-doc .lesson-meta td { border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 10px; font-weight: 600; }
 .lesson-doc .lesson-section { margin-bottom: 14px; }
-.lesson-doc .lesson-heading { margin: 0; padding: 6px 10px; background: #e8eef8; border: 1px solid #9fb0c8; border-bottom: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #16233a; }
+.lesson-doc .lesson-section.no-heading { margin-top: 10px; }
+.lesson-doc .lesson-heading { margin: 0; padding: 6px 10px; background: var(--lesson-tint, #e8eef8); border: 1px solid var(--lesson-line, #9fb0c8); border-bottom: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #16233a; }
+.lesson-doc.has-accent .lesson-heading { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-color: var(--lesson-accent); }
 .lesson-doc .lesson-line { margin: 5px 0; font-size: 13.5px; }
 .lesson-doc .lesson-table-wrap { margin-top: 8px; }
+.lesson-doc .lesson-section.no-heading .lesson-table-wrap:first-child { margin-top: 0; }
 .lesson-doc .lesson-table-title { font-weight: 700; margin: 0 0 4px; font-size: 13px; }
 .lesson-doc .lesson-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.lesson-doc .lesson-table th, .lesson-doc .lesson-table td { border: 1px solid #9fb0c8; padding: 6px 9px; vertical-align: top; text-align: left; white-space: normal; }
-.lesson-doc .lesson-table th { background: #e8eef8; color: #16233a; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+.lesson-doc .lesson-table th, .lesson-doc .lesson-table td { border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 9px; vertical-align: top; text-align: left; white-space: normal; }
+.lesson-doc .lesson-table th { background: var(--lesson-tint, #e8eef8); color: #16233a; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+.lesson-doc.has-accent .lesson-table th { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-color: var(--lesson-accent); }
 .lesson-doc .lesson-table tbody tr:nth-child(even) td { background: #fbfcff; }
 .lesson-doc .lesson-table tr { break-inside: avoid; page-break-inside: avoid; }
 @media print {
-  .lesson-doc .lesson-title { border-color: #16233a !important; }
-  .lesson-doc .lesson-meta th, .lesson-doc .lesson-heading, .lesson-doc .lesson-table th { background: #eef3fa !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .lesson-doc .lesson-head, .lesson-doc.has-accent .lesson-title, .lesson-doc.has-accent .lesson-subtitle { background: var(--lesson-accent, transparent) !important; color: var(--lesson-accent-ink, #16233a) !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .lesson-doc .lesson-meta th, .lesson-doc .lesson-heading, .lesson-doc .lesson-table th { background: var(--lesson-tint, #eef3fa) !important; color: #16233a !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .lesson-doc.has-accent .lesson-heading, .lesson-doc.has-accent .lesson-table th { background: var(--lesson-accent) !important; color: var(--lesson-accent-ink) !important; }
+  .lesson-doc .lesson-meta th, .lesson-doc .lesson-meta td, .lesson-doc .lesson-heading, .lesson-doc .lesson-table th, .lesson-doc .lesson-table td { border-color: var(--lesson-line, #9fb0c8) !important; }
 }
