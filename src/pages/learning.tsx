@@ -86,6 +86,7 @@ export function AITeacher() {
   const [classId, setClassId] = useState(db.classes[0]?.id ?? "");
   const [subjectId, setSubjectId] = useState(db.subjects[0]?.id ?? "");
   const [topic, setTopic] = useState("");
+  const [subTopic, setSubTopic] = useState("");
   const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
   const [busy, setBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
@@ -169,7 +170,7 @@ export function AITeacher() {
   async function generate() {
     if (busy) return;
     // Use the topic when it is given. An empty box falls back to the subject name, so no step is blank.
-    const title = topic.trim() || `${subject} revision`;
+    const title = topic.trim() || subTopic.trim() || `${subject} revision`;
     const seed = title.length + title.charCodeAt(0) + subject.length;
     const pick = (list: string[], offset: number) => list[(seed + offset) % list.length];
     const fallback: LessonPlanDraft = {
@@ -192,6 +193,7 @@ export function AITeacher() {
       className: classroom,
       subject,
       topic: title,
+      subTopic: subTopic.trim(),
       stage,
       fallback,
       sampleText: sample?.text,
@@ -223,6 +225,7 @@ export function AITeacher() {
               <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
             </Field>
             <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
+            <Field label="Sub topic"><input value={subTopic} onChange={(e) => setSubTopic(e.target.value)} placeholder="Fractions with the same denominator" /></Field>
             <Field label="Sample lesson plan (optional)" hint="Upload a PDF or Word (.docx) sample. The AI copies its headings, design, tables, structure and colour, and writes the plan for a GES basic or SHS class.">
               <input
                 ref={sampleInputRef}

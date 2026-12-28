@@ -621,6 +621,8 @@ export async function draftLessonPlan(
     className: string;
     subject: string;
     topic: string;
+    /** Smaller part of the topic for this lesson, if any. */
+    subTopic?: string;
     /** School stage: basic (KG to JHS) or shs (SHS 1 to 3). */
     stage?: "basic" | "shs";
     fallback: LessonPlanDraft;
@@ -631,6 +633,7 @@ export async function draftLessonPlan(
   }
 ): Promise<AIDraft<LessonPlanDraft>> {
   const topic = input.topic.trim() || `${input.subject} revision`;
+  const subTopic = (input.subTopic ?? "").trim();
   const sampleText = (input.sampleText ?? "").trim();
   const sampleImages = (input.sampleImages ?? []).filter(Boolean).slice(0, 4);
   const hasSample = Boolean(sampleText || sampleImages.length);
@@ -643,11 +646,11 @@ export async function draftLessonPlan(
         "Copy the teacher's sample lesson plan format exactly. Use simple English. The plan is for a Ghana Education Service (GES) school.",
         "The attached pictures are pages or pictures of the sample. Copy its visual design: heading style and order, section names, boxes, tables, columns, column headings, row labels and overall layout.",
         'Reply with one JSON object only: {"title":"...","subtitle":"...","meta":[{"label":"...","value":"..."}],"objectives":["..."],"steps":["..."],"sections":[{"heading":"...","lines":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}]}]}.',
-        `School: ${db.school.name}. Term: ${db.school.term}. Academic year: ${db.school.academicYear}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}.`,
+        `School: ${db.school.name}. Term: ${db.school.term}. Academic year: ${db.school.academicYear}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
         'Write the new lesson plan for this class, subject and topic. Match every section heading, heading order, section label and table in the sample. Keep the same number of columns, the same column headings and the same row labels. Fill every cell with content for the new lesson.',
         'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the top label/value rows (class, subject, week, date, period and so on) in "meta".',
         'Set "title" to the sample title only (for example "WEEKLY LESSON PLAN"), without the school name or the term. Put the small line under the title (for example the school name and term) in "subtitle". Use the school name, current term and academic year given here in the subtitle.',
-        'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. Do not write a page number unless the topic gives one.',
+        'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. If a sub-topic is given, write the plan for that sub-topic. Put the sub-topic in the sample sub-topic line or meta when the sample has one. Do not write a page number unless the topic gives one.',
         `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add a section heading or table title that is not in the sample. Do not shorten or skip any row of a sample table.`,
         "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short.",
         "SAMPLE LESSON PLAN TEXT (in page order; [TABLE] marks a table):",
@@ -656,8 +659,8 @@ export async function draftLessonPlan(
     : [
         "Write a 40-minute lesson plan for a GES school class in Ghana. Use simple English.",
         'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."]}.',
-        `School: ${db.school.name}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}.`,
-        `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Write 5 steps with times and one clear example for the class. Keep each step under 35 words.`,
+        `School: ${db.school.name}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
+        `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. If a sub-topic is given, focus the objectives on it. Write 5 steps with times and one clear example for the class. Keep each step under 35 words.`,
         `Use only the topic and class given. Do not invent facts about the ${learners}.`,
       ].join("\n");
 
