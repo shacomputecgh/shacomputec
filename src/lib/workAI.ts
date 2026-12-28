@@ -623,6 +623,18 @@ export async function draftLessonPlan(
     topic: string;
     /** Smaller part of the topic for this lesson, if any. */
     subTopic?: string;
+    /** User-filled meta value: week ending date. */
+    weekEnding?: string;
+    /** User-filled meta value: day of the week. */
+    day?: string;
+    /** User-filled meta value: lesson duration. */
+    duration?: string;
+    /** User-filled meta value: strand. */
+    strand?: string;
+    /** User-filled meta value: class size. */
+    classSize?: string;
+    /** User-filled meta value: sub strand. */
+    subStrand?: string;
     /** School stage: basic (KG to JHS) or shs (SHS 1 to 3). */
     stage?: "basic" | "shs";
     fallback: LessonPlanDraft;
@@ -634,6 +646,23 @@ export async function draftLessonPlan(
 ): Promise<AIDraft<LessonPlanDraft>> {
   const topic = input.topic.trim() || `${input.subject} revision`;
   const subTopic = (input.subTopic ?? "").trim();
+  const weekEnding = (input.weekEnding ?? "").trim();
+  const day = (input.day ?? "").trim();
+  const duration = (input.duration ?? "").trim();
+  const strand = (input.strand ?? "").trim();
+  const classSize = (input.classSize ?? "").trim();
+  const subStrand = (input.subStrand ?? "").trim();
+  // User-filled meta values. When one is given, the plan must use it exactly.
+  const metaLines: string[] = [];
+  if (weekEnding) metaLines.push(`Week Ending: ${weekEnding}`);
+  if (day) metaLines.push(`DAY: ${day}`);
+  if (duration) metaLines.push(`Duration: ${duration}`);
+  if (strand) metaLines.push(`Strand: ${strand}`);
+  if (input.className) metaLines.push(`Class: ${input.className}`);
+  if (classSize) metaLines.push(`Class Size: ${classSize}`);
+  if (subStrand) metaLines.push(`Sub Strand: ${subStrand}`);
+  if (input.subject) metaLines.push(`Subject: ${input.subject}`);
+  const metaBlock = metaLines.length ? `User-filled meta values (use these exact values in the plan header; do not change them): ${metaLines.join(" | ")}.` : "";
   const sampleText = (input.sampleText ?? "").trim();
   const sampleImages = (input.sampleImages ?? []).filter(Boolean).slice(0, 4);
   const hasSample = Boolean(sampleText || sampleImages.length);
@@ -647,10 +676,11 @@ export async function draftLessonPlan(
         "The attached pictures are pages or pictures of the sample. Copy its visual design: heading style and order, section names, boxes, tables, columns, column headings, row labels and overall layout.",
         'Reply with one JSON object only: {"title":"...","subtitle":"...","meta":[{"label":"...","value":"..."}],"objectives":["..."],"steps":["..."],"sections":[{"heading":"...","lines":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}]}]}.',
         `School: ${db.school.name}. Term: ${db.school.term}. Academic year: ${db.school.academicYear}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
+        metaBlock,
         'Write the new lesson plan for this class, subject and topic. Match every section heading, heading order, section label and table in the sample. Keep the same number of columns, the same column headings and the same row labels. Fill every cell with content for the new lesson.',
         'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the top label/value rows (class, subject, week, date, period and so on) in "meta".',
         'Set "title" to the sample title only (for example "WEEKLY LESSON PLAN"), without the school name or the term. Put the small line under the title (for example the school name and term) in "subtitle". Use the school name, current term and academic year given here in the subtitle.',
-        'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. If a sub-topic is given, write the plan for that sub-topic. Put the sub-topic in the sample sub-topic line or meta when the sample has one. Do not write a page number unless the topic gives one.',
+        'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. If a sub-topic is given, write the plan for that sub-topic. Put the sub-topic in the sample sub-topic line or meta when the sample has one. When a user-filled meta value is given, use it exactly for the matching meta label and do not change it. Do not write a page number unless the topic gives one.',
         `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add a section heading or table title that is not in the sample. Do not shorten or skip any row of a sample table.`,
         "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short.",
         "SAMPLE LESSON PLAN TEXT (in page order; [TABLE] marks a table):",
@@ -660,6 +690,7 @@ export async function draftLessonPlan(
         "Write a 40-minute lesson plan for a GES school class in Ghana. Use simple English.",
         'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."]}.',
         `School: ${db.school.name}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
+        metaBlock,
         `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. If a sub-topic is given, focus the objectives on it. Write 5 steps with times and one clear example for the class. Keep each step under 35 words.`,
         `Use only the topic and class given. Do not invent facts about the ${learners}.`,
       ].join("\n");

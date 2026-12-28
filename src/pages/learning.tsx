@@ -87,6 +87,12 @@ export function AITeacher() {
   const [subjectId, setSubjectId] = useState(db.subjects[0]?.id ?? "");
   const [topic, setTopic] = useState("");
   const [subTopic, setSubTopic] = useState("");
+  const [weekEnding, setWeekEnding] = useState("");
+  const [day, setDay] = useState("");
+  const [duration, setDuration] = useState("");
+  const [strand, setStrand] = useState("");
+  const [classSize, setClassSize] = useState("");
+  const [subStrand, setSubStrand] = useState("");
   const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
   const [busy, setBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
@@ -194,6 +200,12 @@ export function AITeacher() {
       subject,
       topic: title,
       subTopic: subTopic.trim(),
+      weekEnding: weekEnding.trim(),
+      day: day.trim(),
+      duration: duration.trim(),
+      strand: strand.trim(),
+      classSize: classSize.trim(),
+      subStrand: subStrand.trim(),
       stage,
       fallback,
       sampleText: sample?.text,
@@ -226,6 +238,12 @@ export function AITeacher() {
             </Field>
             <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
             <Field label="Sub topic"><input value={subTopic} onChange={(e) => setSubTopic(e.target.value)} placeholder="Fractions with the same denominator" /></Field>
+            <Field label="Week Ending"><input value={weekEnding} onChange={(e) => setWeekEnding(e.target.value)} placeholder="24-07-2026" /></Field>
+            <Field label="DAY"><input value={day} onChange={(e) => setDay(e.target.value)} placeholder="Wednesday" /></Field>
+            <Field label="Duration"><input value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="60mins" /></Field>
+            <Field label="Strand"><input value={strand} onChange={(e) => setStrand(e.target.value)} placeholder="Introduction To Computing" /></Field>
+            <Field label="Class Size"><input value={classSize} onChange={(e) => setClassSize(e.target.value)} placeholder="40" /></Field>
+            <Field label="Sub Strand"><input value={subStrand} onChange={(e) => setSubStrand(e.target.value)} placeholder="generation of computers" /></Field>
             <Field label="Sample lesson plan (optional)" hint="Upload a PDF or Word (.docx) sample. The AI copies its headings, design, tables, structure and colour, and writes the plan for a GES basic or SHS class.">
               <input
                 ref={sampleInputRef}
