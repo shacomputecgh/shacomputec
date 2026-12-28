@@ -1830,6 +1830,7 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .lesson-doc .lesson-heading { margin: 0; padding: 6px 10px; background: var(--lesson-tint, #e8eef8); border: 1px solid var(--lesson-line, #9fb0c8); border-bottom: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #16233a; }
 .lesson-doc.has-accent .lesson-heading { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-color: var(--lesson-accent); }
 .lesson-doc .lesson-line { margin: 5px 0; font-size: 13.5px; }
+.lesson-doc .lesson-image { max-width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--lesson-line, #9fb0c8); border-radius: 6px; display: block; }
 .lesson-doc .lesson-table-wrap { margin-top: 8px; }
 .lesson-doc .lesson-section.no-heading .lesson-table-wrap:first-child { margin-top: 0; }
 .lesson-doc .lesson-table-title { font-weight: 700; margin: 0 0 4px; font-size: 13px; }

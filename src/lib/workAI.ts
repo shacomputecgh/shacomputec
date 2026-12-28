@@ -539,6 +539,8 @@ export interface LessonPlanSection {
   heading: string;
   lines: string[];
   tables: LessonPlanTable[];
+  /** Index of a sample picture to show in this section, if any. */
+  image?: number;
 }
 
 export interface LessonPlanDraft {
@@ -552,6 +554,8 @@ export interface LessonPlanDraft {
   meta?: { label: string; value: string }[];
   /** Full sample structure with headings, lines and tables. */
   sections?: LessonPlanSection[];
+  /** Index of a sample picture to show at the top of the plan, if any. */
+  image?: number;
 }
 
 function cleanCell(value: unknown): string {
@@ -602,9 +606,10 @@ function parseLessonSections(value: unknown): LessonPlanSection[] {
     const lineItems = typeof linesSource === "string" ? linesSource.split(/\n+/).map((s) => s.trim()) : linesSource;
     const lines = cleanList(lineItems, 20, 500);
     const tables = parseLessonTables(item.tables ?? (item.table ? [item.table] : []));
-    if (!heading && !lines.length && !tables.length) continue;
+    const image = typeof item.image === "number" && Number.isFinite(item.image) ? Math.max(0, Math.floor(item.image)) : undefined;
+    if (!heading && !lines.length && !tables.length && image === undefined) continue;
     // A section may have no heading, when the sample has a table straight after another section.
-    out.push({ heading, lines, tables });
+    out.push({ heading, lines, tables, ...(image !== undefined ? { image } : {}) });
   }
   return out;
 }
@@ -680,6 +685,7 @@ export async function draftLessonPlan(
         'Write the new lesson plan for this class, subject and topic. Match every section heading, heading order, section label and table in the sample. Keep the same number of columns, the same column headings and the same row labels. Fill every cell with content for the new lesson.',
         'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the top label/value rows (class, subject, week, date, period and so on) in "meta".',
         'Set "title" to the sample title only (for example "WEEKLY LESSON PLAN"), without the school name or the term. Put the small line under the title (for example the school name and term) in "subtitle". Use the school name, current term and academic year given here in the subtitle.',
+        'If the sample contains pictures, keep each picture in the same place and record it with an "image" field holding its zero-based picture index (0 for the first sample picture): put it at the top of the plan or inside the matching section.',
         'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. If a sub-topic is given, write the plan for that sub-topic. Put the sub-topic in the sample sub-topic line or meta when the sample has one. When a user-filled meta value is given, use it exactly for the matching meta label and do not change it. Do not write a page number unless the topic gives one.',
         `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add a section heading or table title that is not in the sample. Do not shorten or skip any row of a sample table.`,
         "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short and keep the whole plan short enough to fit on two A4 pages.",
@@ -708,6 +714,7 @@ export async function draftLessonPlan(
       if ((objectives.length < 2 || steps.length < 3) && !sections.length) return null;
       const title = typeof data.title === "string" ? data.title.trim().slice(0, 160) : "";
       const subtitle = typeof data.subtitle === "string" ? data.subtitle.trim().slice(0, 160) : "";
+      const image = typeof data.image === "number" && Number.isFinite(data.image) ? Math.max(0, Math.floor(data.image)) : undefined;
       // With a typed sample, keep only the headings and table titles that are really in the sample.
       // Then the new plan has the same sections as the sample, with no added heading.
       if (hasSample && sampleText) {
@@ -745,6 +752,7 @@ export async function draftLessonPlan(
         ...(subtitle ? { subtitle } : {}),
         ...(meta.length ? { meta } : {}),
         ...(sections.length ? { sections } : {}),
+        ...(image !== undefined ? { image } : {}),
       };
     },
     input.fallback,

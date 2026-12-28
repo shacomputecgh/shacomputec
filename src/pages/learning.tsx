@@ -94,6 +94,7 @@ export function AITeacher() {
   const [classSize, setClassSize] = useState("");
   const [subStrand, setSubStrand] = useState("");
   const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
+  const [planImages, setPlanImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
   const [sample, setSample] = useState<LessonSample | null>(null);
@@ -212,6 +213,7 @@ export function AITeacher() {
       sampleImages: sample?.images,
     });
     setPlan(result.value);
+    setPlanImages(sample?.images ?? []);
     const engine = result.source === "live" ? "live AI" : "built-in AI";
     const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
     const formatNote = sample
@@ -327,6 +329,9 @@ export function AITeacher() {
                   <h2 className="lesson-title">{plan.title || topic || `${subject} revision`}</h2>
                   {plan.subtitle ? <p className="lesson-subtitle">{plan.subtitle}</p> : null}
                 </div>
+                {plan.image !== undefined && planImages[plan.image] ? (
+                  <img className="lesson-image" src={planImages[plan.image]} alt="" />
+                ) : null}
                 {plan.meta?.length ? (
                   <table className="lesson-meta">
                     <tbody>
@@ -364,6 +369,9 @@ export function AITeacher() {
                       key={`${section.heading}-${sectionIndex}`}
                     >
                       {section.heading ? <h4 className="lesson-heading">{section.heading}</h4> : null}
+                      {section.image !== undefined && planImages[section.image] ? (
+                        <img className="lesson-image" src={planImages[section.image]} alt="" />
+                      ) : null}
                       {section.lines.map((line, lineIndex) => (
                         <p key={lineIndex} className="lesson-line">{line}</p>
                       ))}
