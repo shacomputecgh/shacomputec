@@ -78,6 +78,11 @@ export async function savePagePdf(elementId: string, filename: string): Promise<
   await saveFitPdf(elementId, filename, orientation);
 }
 
+/** Save the lesson plan as a PDF of at most two A4 pages. */
+export async function saveLessonPlanPdf(elementId: string, filename: string): Promise<void> {
+  await saveFitPdf(elementId, filename, "portrait", 2);
+}
+
 /**
  * Save one page element as a PDF file, through the browser.
  * A wide table is scaled to the page width, so no column is lost.
@@ -258,7 +263,8 @@ async function makeWatermarkStamp(pageWidth: number): Promise<Stamp | null> {
 export async function saveFitPdf(
   elementId: string,
   filename: string,
-  orientation: "portrait" | "landscape" = "portrait"
+  orientation: "portrait" | "landscape" = "portrait",
+  maxPages: number = Infinity
 ): Promise<void> {
   const el = document.getElementById(elementId);
   if (!el) return;
@@ -292,6 +298,11 @@ export async function saveFitPdf(
     const maxHeight = pageHeight - margin * 2;
     const mmPerPx = maxWidth / canvas.width;
     const pagePx = Math.floor(maxHeight / mmPerPx);
+    // Cap the number of pages when asked. The content is scaled down to fit.
+    const totalPages = Math.max(1, Math.ceil(canvas.height / Math.max(1, pagePx)));
+    const useCap = Number.isFinite(maxPages) && totalPages > maxPages;
+    const effectivePagePx = useCap ? Math.floor(canvas.height / Math.max(1, maxPages)) : pagePx;
+    const drawScale = useCap ? (maxPages * pagePx) / canvas.height : 1;
 
     // A cut may not fall through a table row. The picture can be a little
     // narrower than the page, so measure its real scale instead of assuming 2.
@@ -335,9 +346,9 @@ export async function saveFitPdf(
         ? null
         : heads.find((h) => top >= h.headTop + h.headHeight && top > h.tableTop && top < h.tableBottom) ?? null;
       const repeatH = repeat ? repeat.headHeight + 2 : 0;
-      const capacity = pagePx - repeatH;
+      const capacity = effectivePagePx - repeatH;
       // Too little room left for the heading and some rows: stop here.
-      if (capacity < pagePx * 0.3) break;
+      if (capacity < effectivePagePx * 0.3) break;
       let end = Math.min(canvas.height, top + capacity);
       if (end < canvas.height) {
         // Move the cut up to the last row that still fits.
@@ -360,8 +371,8 @@ export async function saveFitPdf(
       ctx.drawImage(canvas, 0, top, canvas.width, sliceHeight, 0, repeatH, canvas.width, sliceHeight);
       stamp?.(ctx, part.width, part.height);
       if (!first) pdf.addPage();
-      const left = (pageWidth - maxWidth) / 2;
-      pdf.addImage(part.toDataURL("image/jpeg", 0.98), "JPEG", left, margin, maxWidth, part.height * mmPerPx);
+      const left = (pageWidth - maxWidth * drawScale) / 2;
+      pdf.addImage(part.toDataURL("image/jpeg", 0.98), "JPEG", left, margin, maxWidth * drawScale, part.height * mmPerPx * drawScale);
       first = false;
       top = end;
     }

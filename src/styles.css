@@ -1834,7 +1834,7 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .lesson-doc .lesson-section.no-heading .lesson-table-wrap:first-child { margin-top: 0; }
 .lesson-doc .lesson-table-title { font-weight: 700; margin: 0 0 4px; font-size: 13px; }
 .lesson-doc .lesson-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.lesson-doc .lesson-table th, .lesson-doc .lesson-table td { border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 9px; vertical-align: top; text-align: left; white-space: normal; }
+.lesson-doc .lesson-table th, .lesson-doc .lesson-table td { border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 9px; vertical-align: top; text-align: left; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
 .lesson-doc .lesson-table th { background: var(--lesson-tint, #e8eef8); color: #16233a; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
 .lesson-doc.has-accent .lesson-table th { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-color: var(--lesson-accent); }
 .lesson-doc .lesson-table tbody tr:nth-child(even) td { background: #fbfcff; }

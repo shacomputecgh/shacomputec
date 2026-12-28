@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
-import { printPage, savePagePdf } from "../lib/pdf";
+import { printPage, savePagePdf, saveLessonPlanPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
 import { classNameById, newId, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
@@ -296,7 +296,7 @@ export function AITeacher() {
             action={
               plan ? (
                 <div className="actions no-print">
-                  <button className="btn btn-sm" onClick={() => void savePagePdf("lesson-plan", `Lesson-plan-${safeName(classroom)}-${safeName(subject)}.pdf`)}>
+                  <button className="btn btn-sm" onClick={() => void saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(classroom)}-${safeName(subject)}.pdf`)}>
                     PDF
                   </button>
                   <button className="btn btn-sm" onClick={printPage}>
