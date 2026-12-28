@@ -6,6 +6,7 @@ import DeveloperFooter from "../components/DeveloperFooter";
 import { classNameById, newId, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { draftLessonPlan } from "../lib/workAI";
+import { searchImage } from "../lib/imageSearch";
 import type { LessonPlanDraft } from "../lib/workAI";
 import { extractPdfSource } from "../lib/pdfText";
 import { extractDocxSource } from "../lib/docxText";
@@ -95,6 +96,8 @@ export function AITeacher() {
   const [subStrand, setSubStrand] = useState("");
   const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
   const [planImages, setPlanImages] = useState<string[]>([]);
+  const [webImages, setWebImages] = useState<Record<string, string>>({});
+  const [webImageLoading, setWebImageLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
   const [sample, setSample] = useState<LessonSample | null>(null);
@@ -214,6 +217,20 @@ export function AITeacher() {
     });
     setPlan(result.value);
     setPlanImages(sample?.images ?? []);
+    const slots: { key: string; prompt: string }[] = [];
+    if (result.value.imagePrompt) slots.push({ key: "top", prompt: result.value.imagePrompt });
+    result.value.sections?.forEach((section, i) => {
+      if (section.imagePrompt) slots.push({ key: `section-${i}`, prompt: section.imagePrompt });
+    });
+    setWebImageLoading(slots.length > 0);
+    setWebImages({});
+    if (slots.length) {
+      const entries = await Promise.all(slots.map(async (slot) => [slot.key, await searchImage(slot.prompt)] as const));
+      const map: Record<string, string> = {};
+      for (const [k, v] of entries) if (v) map[k] = v;
+      setWebImages(map);
+      setWebImageLoading(false);
+    }
     const engine = result.source === "live" ? "live AI" : "built-in AI";
     const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
     const formatNote = sample
@@ -332,6 +349,13 @@ export function AITeacher() {
                 {plan.image !== undefined && planImages[plan.image] ? (
                   <img className="lesson-image" src={planImages[plan.image]} alt="" />
                 ) : null}
+                {plan.imagePrompt ? (
+                  webImages["top"] ? (
+                    <img className="lesson-image" src={webImages["top"]} alt="" crossOrigin="anonymous" />
+                  ) : webImageLoading ? (
+                    <p className="muted" style={{ fontSize: 12 }}>Loading picture…</p>
+                  ) : null
+                ) : null}
                 {plan.meta?.length ? (
                   <table className="lesson-meta">
                     <tbody>
@@ -371,6 +395,13 @@ export function AITeacher() {
                       {section.heading ? <h4 className="lesson-heading">{section.heading}</h4> : null}
                       {section.image !== undefined && planImages[section.image] ? (
                         <img className="lesson-image" src={planImages[section.image]} alt="" />
+                      ) : null}
+                      {section.imagePrompt ? (
+                        webImages[`section-${sectionIndex}`] ? (
+                          <img className="lesson-image" src={webImages[`section-${sectionIndex}`]} alt="" crossOrigin="anonymous" />
+                        ) : webImageLoading ? (
+                          <p className="muted" style={{ fontSize: 12 }}>Loading picture…</p>
+                        ) : null
                       ) : null}
                       {section.lines.map((line, lineIndex) => (
                         <p key={lineIndex} className="lesson-line">{line}</p>

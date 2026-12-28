@@ -541,6 +541,8 @@ export interface LessonPlanSection {
   tables: LessonPlanTable[];
   /** Index of a sample picture to show in this section, if any. */
   image?: number;
+  /** Short search text for a picture to fetch from the web when the lesson needs one. */
+  imagePrompt?: string;
 }
 
 export interface LessonPlanDraft {
@@ -556,6 +558,8 @@ export interface LessonPlanDraft {
   sections?: LessonPlanSection[];
   /** Index of a sample picture to show at the top of the plan, if any. */
   image?: number;
+  /** Short search text for a picture to fetch from the web when the lesson needs one. */
+  imagePrompt?: string;
 }
 
 function cleanCell(value: unknown): string {
@@ -607,9 +611,10 @@ function parseLessonSections(value: unknown): LessonPlanSection[] {
     const lines = cleanList(lineItems, 20, 500);
     const tables = parseLessonTables(item.tables ?? (item.table ? [item.table] : []));
     const image = typeof item.image === "number" && Number.isFinite(item.image) ? Math.max(0, Math.floor(item.image)) : undefined;
+    const imagePrompt = typeof item.imagePrompt === "string" ? item.imagePrompt.trim().slice(0, 120) : undefined;
     if (!heading && !lines.length && !tables.length && image === undefined) continue;
     // A section may have no heading, when the sample has a table straight after another section.
-    out.push({ heading, lines, tables, ...(image !== undefined ? { image } : {}) });
+    out.push({ heading, lines, tables, ...(image !== undefined ? { image } : {}), ...(imagePrompt ? { imagePrompt } : {}) });
   }
   return out;
 }
@@ -686,6 +691,7 @@ export async function draftLessonPlan(
         'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the top label/value rows (class, subject, week, date, period and so on) in "meta".',
         'Set "title" to the sample title only (for example "WEEKLY LESSON PLAN"), without the school name or the term. Put the small line under the title (for example the school name and term) in "subtitle". Use the school name, current term and academic year given here in the subtitle.',
         'If the sample contains pictures, keep each picture in the same place and record it with an "image" field holding its zero-based picture index (0 for the first sample picture): put it at the top of the plan or inside the matching section.',
+        'If the new lesson needs a picture to teach or illustrate a point and the sample does not provide one, add an "imagePrompt" field with a short search phrase (3 to 6 words) for that picture, at the top of the plan or inside the matching section. Add at most 3 pictures in total. Only add a picture when it is truly needed.',
         'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. If a sub-topic is given, write the plan for that sub-topic. Put the sub-topic in the sample sub-topic line or meta when the sample has one. When a user-filled meta value is given, use it exactly for the matching meta label and do not change it. Do not write a page number unless the topic gives one.',
         `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add a section heading or table title that is not in the sample. Do not shorten or skip any row of a sample table.`,
         "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short and keep the whole plan short enough to fit on two A4 pages.",
@@ -694,10 +700,10 @@ export async function draftLessonPlan(
       ].join("\n")
     : [
         "Write a 40-minute lesson plan for a GES school class in Ghana. Use simple English.",
-        'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."]}.',
+        'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."], "imagePrompt": "..."}.',
         `School: ${db.school.name}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
         metaBlock,
-        `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. If a sub-topic is given, focus the objectives on it. Write 5 steps with times and one clear example for the class. Keep each step under 35 words.`,
+        `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. If a sub-topic is given, focus the objectives on it. Write 5 steps with times and one clear example for the class. Keep each step under 35 words. Add an "imagePrompt" only if a picture is truly needed to teach the lesson, with a short search phrase of 3 to 6 words.`,
         `Use only the topic and class given. Do not invent facts about the ${learners}.`,
       ].join("\n");
 
@@ -715,6 +721,7 @@ export async function draftLessonPlan(
       const title = typeof data.title === "string" ? data.title.trim().slice(0, 160) : "";
       const subtitle = typeof data.subtitle === "string" ? data.subtitle.trim().slice(0, 160) : "";
       const image = typeof data.image === "number" && Number.isFinite(data.image) ? Math.max(0, Math.floor(data.image)) : undefined;
+      const imagePrompt = typeof data.imagePrompt === "string" ? data.imagePrompt.trim().slice(0, 120) : undefined;
       // With a typed sample, keep only the headings and table titles that are really in the sample.
       // Then the new plan has the same sections as the sample, with no added heading.
       if (hasSample && sampleText) {
@@ -753,6 +760,7 @@ export async function draftLessonPlan(
         ...(meta.length ? { meta } : {}),
         ...(sections.length ? { sections } : {}),
         ...(image !== undefined ? { image } : {}),
+        ...(imagePrompt ? { imagePrompt } : {}),
       };
     },
     input.fallback,
