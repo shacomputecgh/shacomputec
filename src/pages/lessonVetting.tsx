@@ -78,6 +78,7 @@ export default function LessonVetting() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "vetted" | "pending">("all");
 
   async function refreshAll(list: SavedLessonShare[], quiet = false): Promise<void> {
     if (!list.length) {
@@ -163,6 +164,12 @@ export default function LessonVetting() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverMode, items]);
 
+  const filteredItems = items.filter((item) => {
+    if (statusFilter === "all") return true;
+    const rec = records[item.id];
+    const done = rec?.status === "vetted";
+    return statusFilter === "vetted" ? done : !done;
+  });
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
   const selectedCopy = selectedCopyId ? copies.find((copy) => copy.id === selectedCopyId) : undefined;
   const data = selectedCopy?.data ?? selected?.data;
@@ -263,7 +270,20 @@ export default function LessonVetting() {
       <Card>
         <CardHead
           title={serverMode ? `Plans for ${userName || "you"}` : "Shared lesson plans"}
-          action={<span className="muted">{items.length} {items.length === 1 ? "plan" : "plans"}</span>}
+          action={
+            <div style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as "all" | "vetted" | "pending")}
+                aria-label="Filter plans"
+              >
+                <option value="all">All plans</option>
+                <option value="vetted">Vetted</option>
+                <option value="pending">Waiting</option>
+              </select>
+              <span className="muted">{filteredItems.length} of {items.length}</span>
+            </div>
+          }
         />
         {items.length === 0 ? (
           <div className="card-body">
@@ -291,7 +311,7 @@ export default function LessonVetting() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => {
+                {filteredItems.map((item) => {
                   const d = item.data;
                   const rec = records[item.id];
                   const done = rec?.status === "vetted";
