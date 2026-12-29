@@ -716,7 +716,7 @@ export function AITeacher() {
             <Field label="DAY"><input value={day} onChange={(e) => setDay(e.target.value)} placeholder="Wednesday" /></Field>
             <Field label="Duration"><input value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="60mins" /></Field>
             <Field label="Strand">
-              {strandNames.length ? (
+              {band ? (
                 <>
                   <select
                     value={strandOther ? "__other__" : strandNames.includes(strand) ? strand : ""}
@@ -730,7 +730,7 @@ export function AITeacher() {
                     {strandNames.map((n) => <option key={n} value={n}>{n}</option>)}
                     <option value="__other__">Other (type your own)</option>
                   </select>
-                  {strandOther ? (
+                  {(strandOther || strandNames.length === 0) ? (
                     <input value={strand} onChange={(e) => setStrand(e.target.value)} placeholder="Type strand" style={{ marginTop: 4 }} />
                   ) : null}
                 </>
@@ -740,7 +740,7 @@ export function AITeacher() {
             </Field>
             <Field label="Class Size"><input value={classSize} onChange={(e) => setClassSize(e.target.value)} placeholder="40" /></Field>
             <Field label="Sub Strand">
-              {subStrandNames.length ? (
+              {band ? (
                 <>
                   <select
                     value={subStrandOther ? "__other__" : subStrandNames.includes(subStrand) ? subStrand : ""}
@@ -754,7 +754,7 @@ export function AITeacher() {
                     {subStrandNames.map((n) => <option key={n} value={n}>{n}</option>)}
                     <option value="__other__">Other (type your own)</option>
                   </select>
-                  {subStrandOther ? (
+                  {(subStrandOther || subStrandNames.length === 0) ? (
                     <input value={subStrand} onChange={(e) => setSubStrand(e.target.value)} placeholder="Type sub-strand" style={{ marginTop: 4 }} />
                   ) : null}
                 </>
