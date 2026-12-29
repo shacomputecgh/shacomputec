@@ -54,11 +54,19 @@ export default function LessonVetting() {
 
   /** True when this teacher is the class teacher or the subject teacher for the plan. */
   function belongsToMe(data: SavedLessonShare["data"]): boolean {
-    if (serverMode) {
-      if (Array.isArray(data.teacherIds) && data.teacherIds.length) return data.teacherIds.includes(teacherId);
-      return Boolean(userId && data.sharedBy === userId);
-    }
-    return Boolean(userId && data.sharedBy === userId);
+    const hasIds = Array.isArray(data.teacherIds) && data.teacherIds.length > 0;
+    if (serverMode && hasIds) return data.teacherIds!.includes(teacherId);
+    if (data.sharedBy) return data.sharedBy === userId;
+    // Older plans saved before the teacher list was added: match by the teacher name.
+    return Boolean(userName && data.teacherName === userName && (serverMode || !teacherId));
+  }
+
+  /** True when this user made the plan. Only those plans come back on the AI Teacher page. */
+  function madeByMe(data: SavedLessonShare["data"]): boolean {
+    if (data.sharedBy) return Boolean(userId && data.sharedBy === userId);
+    const hasIds = Array.isArray(data.teacherIds) && data.teacherIds.length > 0;
+    if (hasIds) return Boolean(teacherId && data.teacherIds!.includes(teacherId));
+    return Boolean(userName && data.teacherName === userName);
   }
 
   const [items, setItems] = useState<SavedLessonShare[]>(() => (serverMode ? [] : readSavedShares()));
@@ -119,7 +127,7 @@ export default function LessonVetting() {
       seen.add(rec.id);
       nextRecords[rec.id] = rec;
       nextItems.push({ id: rec.id, data: rec.data });
-      rememberLessonShare(rec.id, rec.data);
+      if (madeByMe(rec.data)) rememberLessonShare(rec.id, rec.data);
     }
     // Keep older plans shared from this browser before the server list was added.
     const extra = readSavedShares().filter((item) => !seen.has(item.id) && belongsToMe(item.data));
@@ -201,6 +209,7 @@ export default function LessonVetting() {
 
   async function onWord() {
     if (!data) return;
+    const stamp = selectedCopy ? `-${copyStamp(selectedCopy.vettedAt)}` : "";
     await downloadLessonWord(
       {
         signature: vetted?.signature,
@@ -223,7 +232,7 @@ export default function LessonVetting() {
         image: data.image,
         sheet: data.sheet,
       },
-      `Lesson-notes-${safeName(data.classroom)}-${safeName(data.subject)}.docx`
+      `Lesson-notes-${safeName(data.classroom)}-${safeName(data.subject)}${stamp}.docx`
     );
   }
 
@@ -436,7 +445,7 @@ export default function LessonVetting() {
                   {vetted.signature ? <img src={vetted.signature} alt="Headteacher signature" /> : null}
                   <div style={{ fontSize: 12.5 }}>
                     <b>{vetted.headName || "Headteacher"}</b>
-                    {vetted.vettedAt ? <span className="muted"> · {shortDate(vetted.vettedAt)}</span> : null}
+                    {vetted.vettedAt ? <span className="muted"> · {selectedCopy ? dateTime(vetted.vettedAt) : shortDate(vetted.vettedAt)}</span> : null}
                     {vetted.headNote ? <div className="muted">{vetted.headNote}</div> : null}
                     <div className="muted">The signature is now on the plan and in Word, PDF and Print.</div>
                   </div>

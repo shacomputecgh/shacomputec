@@ -94,6 +94,9 @@ export default function HeadteacherVet() {
     setRecord(null);
     setCopies([]);
     setViewCopyId("");
+    setHeadName("");
+    setHeadNote("");
+    setSignature("");
     setLoading(true);
     try {
       window.history.replaceState(null, "", `/vet?id=${next}`);
@@ -253,25 +256,27 @@ export default function HeadteacherVet() {
               </div>
             ) : null}
             <div className="lesson-doc" id="vet-plan">
+              {shownData ? (
               <LessonNote
-                sheet={data.sheet}
-                school={{ name: data.schoolName, phone: "", term: data.termNumber, level: data.level }}
-                issuer={data.issuer}
-                classroom={data.classroom}
-                subject={data.subject}
-                week={data.week}
-                weekEnding={data.weekEnding}
-                day={data.day}
-                duration={data.duration}
-                strand={data.strand}
-                classSize={data.classSize}
-                subStrand={data.subStrand}
-                image={data.image}
+                sheet={shownData.sheet}
+                school={{ name: shownData.schoolName, phone: "", term: shownData.termNumber, level: shownData.level }}
+                issuer={shownData.issuer}
+                classroom={shownData.classroom}
+                subject={shownData.subject}
+                week={shownData.week}
+                weekEnding={shownData.weekEnding}
+                day={shownData.day}
+                duration={shownData.duration}
+                strand={shownData.strand}
+                classSize={shownData.classSize}
+                subStrand={shownData.subStrand}
+                image={shownData.image}
                 signature={viewCopy ? viewCopy.signature : vetted ? record?.signature : undefined}
                 signatureName={viewCopy ? viewCopy.headName : vetted ? record?.headName : undefined}
                 signatureNote={viewCopy ? viewCopy.headNote : vetted ? record?.headNote : undefined}
                 signatureDate={viewCopy ? viewCopy.vettedAt : vetted ? record?.vettedAt : undefined}
               />
+              ) : null}
             </div>
           </div>
 

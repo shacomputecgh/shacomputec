@@ -313,6 +313,15 @@ export function AITeacher() {
     const saved = readSavedLessonShare();
     if (!saved) return;
     const d = saved.data;
+    // Bring back only a plan this teacher made. Other plans stay on the Lesson Vetting page.
+    const myTeacherId = user?.role === "teacher" ? user.teacherId ?? "" : "";
+    const hasIds = Array.isArray(d.teacherIds) && d.teacherIds.length > 0;
+    const mine = d.sharedBy
+      ? Boolean(user?.id && d.sharedBy === user.id)
+      : hasIds
+        ? Boolean(myTeacherId && d.teacherIds!.includes(myTeacherId))
+        : !user?.name || d.teacherName === user.name;
+    if (!mine) return;
     if (db.classes.some((c) => c.id === d.classId)) setClassId(d.classId);
     if (db.subjects.some((s) => s.id === d.subjectId)) setSubjectId(d.subjectId);
     setTopic(d.topic ?? "");
