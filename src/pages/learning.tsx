@@ -537,6 +537,14 @@ export function AITeacher() {
   /** The plan as it is now, for the headteacher link. */
   function currentShareData(): LessonShareData | null {
     if (!plan?.sheet) return null;
+    // The plan goes back to the class teacher and the subject teacher of this class and subject.
+    const teacherIds = new Set<string>();
+    if (user?.teacherId) teacherIds.add(user.teacherId);
+    const cls = db.classes.find((c) => c.id === classId);
+    if (cls?.teacherId) teacherIds.add(cls.teacherId);
+    for (const a of db.assignments) {
+      if (a.classId === classId && a.subjectId === subjectId && a.teacherId) teacherIds.add(a.teacherId);
+    }
     return {
       schoolName: db.school.name,
       issuer: [db.school.name, db.school.phone].filter(Boolean).join(" "),
@@ -559,6 +567,8 @@ export function AITeacher() {
       imagePrompt: plan.imagePrompt,
       sheet: plan.sheet,
       teacherName: user?.name ?? "",
+      sharedBy: user?.id,
+      teacherIds: Array.from(teacherIds),
       createdAt: new Date().toISOString(),
     };
   }
@@ -758,7 +768,7 @@ export function AITeacher() {
                 {share ? (
                   <>
                     <p className="muted" style={{ margin: "8px 0 0", fontSize: 12.5 }}>
-                      Send this link to the headteacher. The headteacher can vet the plan and upload a signature. The signature comes back here for Word, PDF and Print.
+                      Send this link to the headteacher. The headteacher can vet the plan and upload a signature. The signed plan comes back here and to the Lesson Vetting page of the class teacher and the subject teacher for Word, PDF and Print.
                     </p>
                     <div className="lesson-share-row">
                       <input

@@ -1797,7 +1797,34 @@ async function handleLessonShare(request, env) {
     return json({ ok: false, error: `Could not open the lesson link store: ${error instanceof Error ? error.message : "server error"}` }, 500);
   }
   if (request.method === "GET") {
-    const id = String(new URL(request.url).searchParams.get("id") || "").toLowerCase();
+    const params = new URL(request.url).searchParams;
+    const teacher = String(params.get("teacher") || "").trim();
+    if (teacher) {
+      // Plans for the class teacher and the subject teacher of this class and subject.
+      if (!/^[A-Za-z0-9_-]{2,64}$/.test(teacher)) return json({ ok: false, error: "The teacher code is not correct." }, 400);
+      try {
+        let rows = [];
+        try {
+          rows =
+            (await env.DB.prepare(
+              "SELECT * FROM lesson_shares WHERE EXISTS (SELECT 1 FROM json_each(lesson_shares.data, '$.teacherIds') WHERE json_each.value = ?) ORDER BY updated_at DESC LIMIT 100"
+            )
+              .bind(teacher)
+              .all()).results || [];
+        } catch {
+          rows = (await env.DB.prepare("SELECT * FROM lesson_shares ORDER BY updated_at DESC LIMIT 200").all()).results || [];
+        }
+        const shares = rows.map(lessonShareRow).filter((share) => {
+          if (!share.data) return false;
+          const ids = share.data.teacherIds;
+          return Array.isArray(ids) && ids.includes(teacher);
+        });
+        return json({ ok: true, shares });
+      } catch (error) {
+        return json({ ok: false, error: `Could not load the lesson plans: ${error instanceof Error ? error.message : "server error"}` }, 500);
+      }
+    }
+    const id = String(params.get("id") || "").toLowerCase();
     if (!LESSON_SHARE_ID_RE.test(id)) return json({ ok: false, error: "This lesson plan link is not correct." }, 400);
     try {
       const row = ((await env.DB.prepare("SELECT * FROM lesson_shares WHERE id = ?").bind(id).all()).results || [])[0];

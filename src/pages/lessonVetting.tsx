@@ -4,8 +4,16 @@ import { Badge, Card, CardHead, Empty, PageHead } from "../components/ui";
 import { LessonNote, TERM_ORDINAL } from "./learning";
 import { printLessonPlan, saveLessonPlanPdf } from "../lib/pdf";
 import { downloadLessonWord } from "../lib/lessonWord";
-import { forgetLessonShare, getLessonShare, lessonVetUrl, readSavedShares } from "../lib/lessonShare";
+import {
+  forgetLessonShare,
+  getLessonShare,
+  lessonVetUrl,
+  listLessonShares,
+  readSavedShares,
+  rememberLessonShare,
+} from "../lib/lessonShare";
 import type { LessonShareRecord, SavedLessonShare } from "../lib/lessonShare";
+import { useStore } from "../lib/StoreContext";
 
 function safeName(text: string): string {
   return text.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "file";
@@ -18,18 +26,36 @@ function shortDate(iso?: string): string {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** Teacher area: lesson plans sent for vetting, with the returned signature for Word, PDF and Print. */
+/** Teacher area: plans sent back by the headteacher for this teacher's classes and subjects. */
 export default function LessonVetting() {
-  const [items, setItems] = useState<SavedLessonShare[]>(() => readSavedShares());
+  const { user } = useStore();
+  const teacherId = user?.role === "teacher" ? user.teacherId ?? "" : "";
+  const serverMode = Boolean(teacherId);
+  const userId = user?.id ?? "";
+  const userName = user?.name ?? "";
+
+  /** True when this teacher is the class teacher or the subject teacher for the plan. */
+  function belongsToMe(data: SavedLessonShare["data"]): boolean {
+    if (serverMode) {
+      if (Array.isArray(data.teacherIds) && data.teacherIds.length) return data.teacherIds.includes(teacherId);
+      return Boolean(userId && data.sharedBy === userId);
+    }
+    return Boolean(userId && data.sharedBy === userId);
+  }
+
+  const [items, setItems] = useState<SavedLessonShare[]>(() => (serverMode ? [] : readSavedShares()));
   const [records, setRecords] = useState<Record<string, LessonShareRecord>>({});
-  const [selectedId, setSelectedId] = useState(() => readSavedShares()[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState(() => (serverMode ? "" : readSavedShares()[0]?.id ?? ""));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [copiedId, setCopiedId] = useState("");
 
   async function refreshAll(list: SavedLessonShare[], quiet = false): Promise<void> {
-    if (!list.length) return;
+    if (!list.length) {
+      if (!quiet) setMessage("Checked for new signatures.");
+      return;
+    }
     if (!quiet) setBusy(true);
     const next: Record<string, LessonShareRecord> = {};
     let failed = "";
@@ -49,27 +75,75 @@ export default function LessonVetting() {
     }
   }
 
+  /** Load the vetted plans the headteacher sent back for this teacher's classes and subjects. */
+  async function loadForTeacher(quiet = false): Promise<void> {
+    if (!teacherId) return;
+    if (!quiet) {
+      setBusy(true);
+      setError("");
+    }
+    const result = await listLessonShares(teacherId);
+    if (!result.ok || !result.shares) {
+      if (!quiet) {
+        setError(result.error ?? "Could not load your lesson plans.");
+        setBusy(false);
+      }
+      return;
+    }
+    const nextRecords: Record<string, LessonShareRecord> = {};
+    const nextItems: SavedLessonShare[] = [];
+    const seen = new Set<string>();
+    for (const rec of result.shares) {
+      if (!rec.data) continue;
+      seen.add(rec.id);
+      nextRecords[rec.id] = rec;
+      nextItems.push({ id: rec.id, data: rec.data });
+      rememberLessonShare(rec.id, rec.data);
+    }
+    // Keep older plans shared from this browser before the server list was added.
+    const extra = readSavedShares().filter((item) => !seen.has(item.id) && belongsToMe(item.data));
+    for (const item of extra) {
+      nextItems.push(item);
+      const rec = await getLessonShare(item.id);
+      if (rec.ok && rec.share) nextRecords[item.id] = rec.share;
+    }
+    setRecords(nextRecords);
+    setItems(nextItems);
+    setSelectedId((current) => (current && nextItems.some((x) => x.id === current) ? current : nextItems[0]?.id ?? ""));
+    if (!quiet) {
+      setError("");
+      setBusy(false);
+      setMessage("Checked for new signatures.");
+    }
+  }
+
   useEffect(() => {
-    void refreshAll(items);
-    // Load the status of each saved plan once when the page opens.
+    if (serverMode) void loadForTeacher();
+    else void refreshAll(items);
+    // Load the status of each plan once when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Look again for the headteacher signature while this page is open.
   useEffect(() => {
-    if (!items.length) return;
     const timer = window.setInterval(() => {
-      void refreshAll(items, true);
+      if (serverMode) void loadForTeacher(true);
+      else if (items.length) void refreshAll(items, true);
     }, 20000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items]);
+  }, [serverMode, items]);
 
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
   const data = selected?.data;
   const record = selected ? records[selected.id] : undefined;
   const vetted = record?.status === "vetted" ? record : null;
   const term = data ? (TERM_ORDINAL[data.termNumber] ? `${TERM_ORDINAL[data.termNumber]} TERM` : `TERM ${data.termNumber}`) : "";
+
+  async function check() {
+    if (serverMode) await loadForTeacher();
+    else await refreshAll(items);
+  }
 
   async function copyLink(id: string) {
     try {
@@ -121,13 +195,17 @@ export default function LessonVetting() {
     await saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(data.classroom)}-${safeName(data.subject)}.pdf`);
   }
 
+  const emptyText = serverMode
+    ? `No lesson plan has been sent back to ${userName || "you"} yet. You only see plans for the classes and subjects you teach.`
+    : "No lesson plan has been sent for vetting yet.";
+
   return (
     <>
       <PageHead
         title="Lesson Vetting & Signatures"
-        subtitle="Lesson plans you sent to the headteacher. The signed plan comes back here for Word, PDF and Print."
+        subtitle="Lesson plans sent back by the headteacher for your classes and subjects. Open a signed plan and download it as Word or PDF."
         actions={
-          <button className="btn" onClick={() => void refreshAll(items)} disabled={busy || !items.length}>
+          <button className="btn" onClick={() => void check()} disabled={busy}>
             {busy ? "Checking…" : "Check for signatures"}
           </button>
         }
@@ -136,13 +214,22 @@ export default function LessonVetting() {
       {error ? <div className="alert alert-error no-print">{error}</div> : null}
 
       <Card>
-        <CardHead title="Shared lesson plans" action={<span className="muted">{items.length} {items.length === 1 ? "plan" : "plans"}</span>} />
+        <CardHead
+          title={serverMode ? `Plans for ${userName || "you"}` : "Shared lesson plans"}
+          action={<span className="muted">{items.length} {items.length === 1 ? "plan" : "plans"}</span>}
+        />
         {items.length === 0 ? (
           <div className="card-body">
-            <Empty text="No lesson plan has been sent for vetting yet." />
-            <p className="muted" style={{ marginBottom: 0 }}>
-              Open <Link to="/ai-teacher">AI Teacher Assistant</Link>, make a lesson plan and press <b>Send for vetting</b>. Then copy the link and send it to the headteacher.
-            </p>
+            <Empty text={emptyText} />
+            {serverMode ? (
+              <p className="muted" style={{ marginBottom: 0 }}>
+                A plan comes here after a teacher sends it to the headteacher and the headteacher vets it and signs it.
+              </p>
+            ) : (
+              <p className="muted" style={{ marginBottom: 0 }}>
+                Open <Link to="/ai-teacher">AI Teacher Assistant</Link>, make a lesson plan and press <b>Send for vetting</b>. Then copy the link and send it to the headteacher.
+              </p>
+            )}
           </div>
         ) : (
           <div className="table-wrap no-print">
@@ -180,9 +267,11 @@ export default function LessonVetting() {
                           <button className="btn btn-sm" onClick={() => void copyLink(item.id)}>
                             {copiedId === item.id ? "Copied" : "Copy headteacher link"}
                           </button>
-                          <button className="btn btn-sm" onClick={() => removeItem(item.id)} title="Remove this plan from the list on this browser">
-                            Remove
-                          </button>
+                          {serverMode ? null : (
+                            <button className="btn btn-sm" onClick={() => removeItem(item.id)} title="Remove this plan from the list on this browser">
+                              Remove
+                            </button>
+                          )}
                         </span>
                       </td>
                     </tr>
@@ -194,7 +283,9 @@ export default function LessonVetting() {
         )}
         <div className="card-body" style={{ paddingTop: 8 }}>
           <p className="muted no-print" style={{ margin: 0, fontSize: 12.5 }}>
-            Plans are kept in this browser. The headteacher opens the link, vets the plan and uploads a signature. Then come back here, press <b>Check for signatures</b>, and download the signed plan as Word or PDF.
+            {serverMode
+              ? "Only the class teacher and the subject teacher of that class and subject see a plan here. The headteacher opens the link, vets the plan and uploads a signature. Then come back here, press Check for signatures, and download the signed plan as Word or PDF."
+              : "Plans are kept in this browser. The headteacher opens the link, vets the plan and uploads a signature. Then come back here, press Check for signatures, and download the signed plan as Word or PDF."}
           </p>
         </div>
       </Card>

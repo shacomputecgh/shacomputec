@@ -27,6 +27,10 @@ export interface LessonShareData {
   imagePrompt?: string;
   sheet: LessonSheet;
   teacherName: string;
+  /** User account id of the teacher who sent the plan. */
+  sharedBy?: string;
+  /** Teacher record ids that must get the plan: the class teacher and the subject teacher. */
+  teacherIds?: string[];
   createdAt: string;
 }
 
@@ -172,6 +176,28 @@ export async function getLessonShare(id: string): Promise<{ ok: boolean; share?:
       return { ok: false, error: reply?.error || `The server did not answer (${response.status}).` };
     }
     return { ok: true, share: reply.share };
+  } catch {
+    return { ok: false, error: "Cannot reach the server. Check the internet connection and try again." };
+  }
+}
+
+/** The plans sent back for one teacher (class teacher or subject teacher of the class and subject). */
+export async function listLessonShares(
+  teacherId: string
+): Promise<{ ok: boolean; shares?: LessonShareRecord[]; error?: string }> {
+  try {
+    const response = await fetch(`${LESSON_SHARE_URL}?teacher=${encodeURIComponent(teacherId)}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    const reply = (await response.json().catch(() => null)) as
+      | { ok?: boolean; shares?: LessonShareRecord[]; error?: string }
+      | null;
+    if (!response.ok || !reply?.ok || !Array.isArray(reply.shares)) {
+      return { ok: false, error: reply?.error || `The server did not answer (${response.status}).` };
+    }
+    return { ok: true, shares: reply.shares };
   } catch {
     return { ok: false, error: "Cannot reach the server. Check the internet connection and try again." };
   }

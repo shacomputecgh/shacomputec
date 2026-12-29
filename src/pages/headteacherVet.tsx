@@ -111,7 +111,7 @@ export default function HeadteacherVet() {
       return;
     }
     await load(record.id);
-    setMessage("The lesson plan is vetted. Your signature is sent back to the teacher.");
+    setMessage("The lesson plan is vetted. Your signature is sent back to the class teacher and the subject teacher on their Lesson Vetting page.");
     setShowForm(false);
     setBusy(false);
   }
@@ -188,7 +188,7 @@ export default function HeadteacherVet() {
             {vetted && !showForm ? (
               <>
                 <div className="alert alert-info">
-                  Vetted by <b>{record?.headName}</b>. The signature is now on the teacher's lesson plan page.
+                  Vetted by <b>{record?.headName}</b>. The signed plan is now on the Lesson Vetting page of the class teacher and the subject teacher.
                 </div>
                 <button className="btn" onClick={() => { setShowForm(true); setMessage(""); setError(""); }}>
                   Change signature or note
