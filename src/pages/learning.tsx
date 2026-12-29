@@ -7,6 +7,7 @@ import { classNameById, newId, studentsInClass, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { chooseLessonPicture, draftLessonPlan } from "../lib/workAI";
 import { collectPictures, fitsSubStrandStrict, keyWords } from "../lib/imageSearch";
+import { curriculumBand, strandsFor } from "../lib/curriculum";
 import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
 import { downloadLessonWord } from "../lib/lessonWord";
 import { getLessonShare, lessonVetUrl, readSavedLessonShare, rememberLessonShare, saveLessonShare } from "../lib/lessonShare";
@@ -252,6 +253,8 @@ export function AITeacher() {
   const [strand, setStrand] = useState("");
   const [classSize, setClassSize] = useState("");
   const [subStrand, setSubStrand] = useState("");
+  const [strandOther, setStrandOther] = useState(false);
+  const [subStrandOther, setSubStrandOther] = useState(false);
   const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
   const [editing, setEditing] = useState(false);
   const [planImages, setPlanImages] = useState<string[]>([]);
@@ -354,6 +357,21 @@ export function AITeacher() {
 
   const subject = db.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
   const classroom = classNameById(db, classId, "Class");
+  const band = curriculumBand(classroom);
+  const strandOptions = strandsFor(band, subject);
+  const strandNames = strandOptions.map((s) => s.name);
+  const selectedStrandObj = strandOptions.find((s) => s.name === strand);
+  const subStrandNames = selectedStrandObj ? selectedStrandObj.subStrands : [];
+
+  // Keep the "Other" flags in sync with the current strand values.
+  useEffect(() => {
+    if (strand && strandNames.length && !strandNames.includes(strand)) setStrandOther(true);
+    if (strand && strandNames.includes(strand)) setStrandOther(false);
+  }, [strand, strandNames]);
+  useEffect(() => {
+    if (subStrand && subStrandNames.length && !subStrandNames.includes(subStrand)) setSubStrandOther(true);
+    if (subStrand && subStrandNames.includes(subStrand)) setSubStrandOther(false);
+  }, [subStrand, subStrandNames]);
   const chosenClass = db.classes.find((c) => c.id === classId);
   const isShs = chosenClass ? chosenClass.level === "SHS" : db.school.level === "shs";
   const stage = isShs ? "shs" : "basic";
@@ -686,10 +704,10 @@ export function AITeacher() {
           <CardHead title="Lesson details" />
           <div className="card-body">
             <Field label="Class">
-              <select value={classId} onChange={(e) => setClassId(e.target.value)}><ClassOptions classes={db.classes} /></select>
+              <select value={classId} onChange={(e) => { setClassId(e.target.value); setStrand(""); setSubStrand(""); setStrandOther(false); setSubStrandOther(false); }}><ClassOptions classes={db.classes} /></select>
             </Field>
             <Field label="Subject">
-              <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+              <select value={subjectId} onChange={(e) => { setSubjectId(e.target.value); setStrand(""); setSubStrand(""); setStrandOther(false); setSubStrandOther(false); }}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
             </Field>
             <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
             <Field label="Sub topic"><input value={subTopic} onChange={(e) => setSubTopic(e.target.value)} placeholder="Fractions with the same denominator" /></Field>
@@ -697,9 +715,53 @@ export function AITeacher() {
             <Field label="Week Ending"><input value={weekEnding} onChange={(e) => setWeekEnding(e.target.value)} placeholder="24-07-2026" /></Field>
             <Field label="DAY"><input value={day} onChange={(e) => setDay(e.target.value)} placeholder="Wednesday" /></Field>
             <Field label="Duration"><input value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="60mins" /></Field>
-            <Field label="Strand"><input value={strand} onChange={(e) => setStrand(e.target.value)} placeholder="Introduction To Computing" /></Field>
+            <Field label="Strand">
+              {strandNames.length ? (
+                <>
+                  <select
+                    value={strandOther ? "__other__" : strandNames.includes(strand) ? strand : ""}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === "__other__") { setStrandOther(true); setStrand(""); }
+                      else { setStrandOther(false); setStrand(v); setSubStrand(""); setSubStrandOther(false); }
+                    }}
+                  >
+                    <option value="">— choose strand —</option>
+                    {strandNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                    <option value="__other__">Other (type your own)</option>
+                  </select>
+                  {strandOther ? (
+                    <input value={strand} onChange={(e) => setStrand(e.target.value)} placeholder="Type strand" style={{ marginTop: 4 }} />
+                  ) : null}
+                </>
+              ) : (
+                <input value={strand} onChange={(e) => setStrand(e.target.value)} placeholder="Introduction To Computing" />
+              )}
+            </Field>
             <Field label="Class Size"><input value={classSize} onChange={(e) => setClassSize(e.target.value)} placeholder="40" /></Field>
-            <Field label="Sub Strand"><input value={subStrand} onChange={(e) => setSubStrand(e.target.value)} placeholder="generation of computers" /></Field>
+            <Field label="Sub Strand">
+              {subStrandNames.length ? (
+                <>
+                  <select
+                    value={subStrandOther ? "__other__" : subStrandNames.includes(subStrand) ? subStrand : ""}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === "__other__") { setSubStrandOther(true); setSubStrand(""); }
+                      else { setSubStrandOther(false); setSubStrand(v); }
+                    }}
+                  >
+                    <option value="">— choose sub-strand —</option>
+                    {subStrandNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                    <option value="__other__">Other (type your own)</option>
+                  </select>
+                  {subStrandOther ? (
+                    <input value={subStrand} onChange={(e) => setSubStrand(e.target.value)} placeholder="Type sub-strand" style={{ marginTop: 4 }} />
+                  ) : null}
+                </>
+              ) : (
+                <input value={subStrand} onChange={(e) => setSubStrand(e.target.value)} placeholder="generation of computers" />
+              )}
+            </Field>
             <Field label="Sample lesson plan (optional)" hint="Upload a PDF or Word (.docx) sample. The AI copies its headings, design, tables, structure and colour, and writes the plan for a GES basic or SHS class.">
               <input
                 ref={sampleInputRef}
