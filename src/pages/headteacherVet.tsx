@@ -160,6 +160,7 @@ export default function HeadteacherVet() {
   const showEditor = !vetted || showForm;
   const viewCopy = copies.find((copy) => copy.id === viewCopyId);
   const shownData = viewCopy?.data ?? data;
+  const shownPlans = shownData?.bulk && Array.isArray(shownData.plans) && shownData.plans.length ? shownData.plans : shownData ? [shownData] : [];
 
   async function onWord() {
     if (!shownData) return;
@@ -167,32 +168,34 @@ export default function HeadteacherVet() {
     const name = viewCopy ? viewCopy.headName : vetted ? record?.headName : undefined;
     const note = viewCopy ? viewCopy.headNote : vetted ? record?.headNote : undefined;
     const when = viewCopy ? viewCopy.vettedAt : vetted ? record?.vettedAt : undefined;
-    const termLabel = TERM_ORDINAL[shownData.termNumber] ? `${TERM_ORDINAL[shownData.termNumber]} TERM` : `TERM ${shownData.termNumber}`;
     const stamp = viewCopy ? `-${copyStamp(viewCopy.vettedAt)}` : "";
-    await downloadLessonWord(
-      {
-        signature: sig,
-        headName: name,
-        headNote: note,
-        vettedOn: when,
-        issuer: shownData.issuer || shownData.schoolName,
-        term: termLabel,
-        title: `WEEKLY LESSON NOTES – ${shownData.classroom.toUpperCase()}`,
-        week: shownData.week.trim() ? `WEEK ${shownData.week.trim()}` : "",
-        weekEnding: shownData.weekEnding,
-        day: shownData.day,
-        subject: shownData.subject,
-        duration: shownData.duration,
-        strand: shownData.strand,
-        classroom: shownData.classroom,
-        classSize: shownData.classSize,
-        subStrand: shownData.subStrand,
-        difficultyWord: shownData.difficultyWord || "Learner",
-        image: shownData.image,
-        sheet: shownData.sheet,
-      },
-      `Lesson-notes-${safeName(shownData.classroom)}-${safeName(shownData.subject)}${stamp}.docx`
-    );
+    for (const p of shownPlans) {
+      const termLabel = TERM_ORDINAL[p.termNumber] ? `${TERM_ORDINAL[p.termNumber]} TERM` : `TERM ${p.termNumber}`;
+      await downloadLessonWord(
+        {
+          signature: sig,
+          headName: name,
+          headNote: note,
+          vettedOn: when,
+          issuer: p.issuer || p.schoolName,
+          term: termLabel,
+          title: `WEEKLY LESSON NOTES – ${p.classroom.toUpperCase()}`,
+          week: p.week.trim() ? `WEEK ${p.week.trim()}` : "",
+          weekEnding: p.weekEnding,
+          day: p.day,
+          subject: p.subject,
+          duration: p.duration,
+          strand: p.strand,
+          classroom: p.classroom,
+          classSize: p.classSize,
+          subStrand: p.subStrand,
+          difficultyWord: p.difficultyWord || "Learner",
+          image: p.image,
+          sheet: p.sheet,
+        },
+        `Lesson-notes-${safeName(p.classroom)}-${safeName(p.subject)}${stamp}.docx`
+      );
+    }
   }
 
   async function onPdf() {
@@ -256,27 +259,28 @@ export default function HeadteacherVet() {
               </div>
             ) : null}
             <div className="lesson-doc" id="vet-plan">
-              {shownData ? (
+              {shownPlans.map((p, i) => (
               <LessonNote
-                sheet={shownData.sheet}
-                school={{ name: shownData.schoolName, phone: "", term: shownData.termNumber, level: shownData.level }}
-                issuer={shownData.issuer}
-                classroom={shownData.classroom}
-                subject={shownData.subject}
-                week={shownData.week}
-                weekEnding={shownData.weekEnding}
-                day={shownData.day}
-                duration={shownData.duration}
-                strand={shownData.strand}
-                classSize={shownData.classSize}
-                subStrand={shownData.subStrand}
-                image={shownData.image}
+                key={i}
+                sheet={p.sheet}
+                school={{ name: p.schoolName, phone: "", term: p.termNumber, level: p.level }}
+                issuer={p.issuer}
+                classroom={p.classroom}
+                subject={p.subject}
+                week={p.week}
+                weekEnding={p.weekEnding}
+                day={p.day}
+                duration={p.duration}
+                strand={p.strand}
+                classSize={p.classSize}
+                subStrand={p.subStrand}
+                image={p.image}
                 signature={viewCopy ? viewCopy.signature : vetted ? record?.signature : undefined}
                 signatureName={viewCopy ? viewCopy.headName : vetted ? record?.headName : undefined}
                 signatureNote={viewCopy ? viewCopy.headNote : vetted ? record?.headNote : undefined}
                 signatureDate={viewCopy ? viewCopy.vettedAt : vetted ? record?.vettedAt : undefined}
               />
-              ) : null}
+              ))}
             </div>
           </div>
 

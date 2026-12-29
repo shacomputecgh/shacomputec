@@ -31,6 +31,10 @@ export interface LessonShareData {
   sharedBy?: string;
   /** Teacher record ids that must get the plan: the class teacher and the subject teacher. */
   teacherIds?: string[];
+  /** True when this share holds many lesson plans (for example Basic 7, 8 and 9 Computing). */
+  bulk?: boolean;
+  /** The lesson plans in this bulk share. */
+  plans?: LessonShareData[];
   createdAt: string;
 }
 

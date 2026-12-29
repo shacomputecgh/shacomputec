@@ -279,6 +279,11 @@ export function AITeacher() {
   const [shareMsg, setShareMsg] = useState("");
   const [shareError, setShareError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkClassIds, setBulkClassIds] = useState<string[]>([]);
+  const [bulkPlans, setBulkPlans] = useState<Array<{ classId: string; plan: LessonPlanDraft; image: string }>>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState("");
 
   async function refreshShare(shareId: string): Promise<void> {
     const result = await getLessonShare(shareId);
@@ -374,10 +379,7 @@ export function AITeacher() {
   }, [subStrand, subStrandNames]);
   const chosenClass = db.classes.find((c) => c.id === classId);
   const isShs = chosenClass ? chosenClass.level === "SHS" : db.school.level === "shs";
-  const stage = isShs ? "shs" : "basic";
   const enrolled = studentsInClass(db, classId).length;
-  // SHS classes use "students". Basic classes use "pupils".
-  const learners = isShs ? "students" : "pupils";
 
   async function onSampleFile(file: File | null) {
     if (!file || sampleBusy) return;
@@ -443,8 +445,14 @@ export function AITeacher() {
     }
   }
 
-  async function generate() {
-    if (busy) return;
+  async function generate(targetClassId?: string): Promise<{ plan: LessonPlanDraft; image: string; classId: string } | null> {
+    if (busy) return null;
+    const cid = targetClassId ?? classId;
+    const classroom = classNameById(db, cid, "Class");
+    const chosenClass = db.classes.find((c) => c.id === cid);
+    const isShs = chosenClass ? chosenClass.level === "SHS" : db.school.level === "shs";
+    const stage = isShs ? "shs" : "basic";
+    const learners = isShs ? "students" : "pupils";
     // Use the topic when it is given. An empty box falls back to the subject name, so no step is blank.
     const title = topic.trim() || subTopic.trim() || `${subject} revision`;
     const seed = title.length + title.charCodeAt(0) + subject.length;
@@ -577,6 +585,108 @@ export function AITeacher() {
       : " ";
     setAiMsg(`Lesson plan written with ${engine}.${formatNote}Check every line before you teach it.${warning}`);
     setBusy(false);
+    return { plan: result.value, image: picture, classId: cid };
+  }
+
+  async function generateBulk() {
+    if (bulkBusy || !bulkClassIds.length) return;
+    setBulkBusy(true);
+    setBulkMsg("");
+    const results: Array<{ classId: string; plan: LessonPlanDraft; image: string }> = [];
+    for (const cid of bulkClassIds) {
+      setClassId(cid);
+      const result = await generate(cid);
+      if (result) results.push(result);
+    }
+    setBulkPlans(results);
+    if (results.length) setBulkMsg(`Made ${results.length} lesson plan${results.length === 1 ? "" : "s"}. Check each one before sending.`);
+    else setBulkMsg("No plan was made. Try again.");
+    setBulkBusy(false);
+  }
+
+  async function sendBulkForVet() {
+    if (bulkBusy || !bulkPlans.length) return;
+    setBulkBusy(true);
+    setShareError("");
+    setShareMsg("");
+    const teacherIds = new Set<string>();
+    if (user?.teacherId) teacherIds.add(user.teacherId);
+    const plansData: LessonShareData[] = bulkPlans.map((item) => {
+      const cls = db.classes.find((c) => c.id === item.classId);
+      if (cls?.teacherId) teacherIds.add(cls.teacherId);
+      for (const a of db.assignments) {
+        if (a.classId === item.classId && a.subjectId === subjectId && a.teacherId) teacherIds.add(a.teacherId);
+      }
+      const classroom = classNameById(db, item.classId, "Class");
+      const enrolled = studentsInClass(db, item.classId).length;
+      return {
+        schoolName: db.school.name,
+        issuer: [db.school.name, db.school.phone].filter(Boolean).join(" "),
+        termNumber: db.school.term,
+        level: db.school.level,
+        classId: item.classId,
+        subjectId,
+        topic: topic.trim() || subject,
+        classroom,
+        subject,
+        week: week.trim(),
+        weekEnding: weekEnding.trim(),
+        day: day.trim(),
+        duration: duration.trim(),
+        strand: strand.trim() || item.plan.sheet!.strand,
+        classSize: classSize.trim() || (enrolled ? String(enrolled) : ""),
+        subStrand: subStrand.trim() || item.plan.sheet!.subStrand,
+        difficultyWord: (cls?.level === "SHS" ? "Student" : "Learner"),
+        image: item.image || undefined,
+        imagePrompt: item.plan.imagePrompt,
+        sheet: item.plan.sheet!,
+        teacherName: user?.name ?? "",
+        sharedBy: user?.id,
+        teacherIds: [],
+        createdAt: new Date().toISOString(),
+      };
+    });
+    // Set teacherIds on each plan (same set) so the plans come back to all teachers.
+    for (const p of plansData) p.teacherIds = Array.from(teacherIds);
+    const bulkData: LessonShareData = {
+      schoolName: db.school.name,
+      issuer: [db.school.name, db.school.phone].filter(Boolean).join(" "),
+      termNumber: db.school.term,
+      level: db.school.level,
+      classId: bulkPlans[0].classId,
+      subjectId,
+      topic: topic.trim() || subject,
+      classroom: `Bulk lesson plans (${bulkPlans.length})`,
+      subject,
+      week: week.trim(),
+      weekEnding: weekEnding.trim(),
+      day: day.trim(),
+      duration: duration.trim(),
+      strand: strand.trim(),
+      classSize: "",
+      subStrand: subStrand.trim(),
+      difficultyWord: "Learner",
+      sheet: bulkPlans[0].plan.sheet!,
+      teacherName: user?.name ?? "",
+      sharedBy: user?.id,
+      teacherIds: Array.from(teacherIds),
+      createdAt: new Date().toISOString(),
+      bulk: true,
+      plans: plansData,
+    };
+    const result = await saveLessonShare(null, bulkData);
+    if (!result.ok || !result.id) {
+      setShareError(result.error ?? "Could not make the link.");
+      setBulkBusy(false);
+      return;
+    }
+    const id = result.id;
+    rememberLessonShare(id, bulkData);
+    setShare({ id, status: "pending", signature: "", headName: "", headNote: "", vettedAt: "" });
+    setSharePanel(true);
+    setShareMsg("Link made. Copy it and send it to the headteacher.");
+    await refreshShare(id);
+    setBulkBusy(false);
   }
 
   function updateSheet(patch: Partial<LessonSheet>) {
@@ -703,9 +813,35 @@ export function AITeacher() {
         <Card className="no-print">
           <CardHead title="Lesson details" />
           <div className="card-body">
-            <Field label="Class">
-              <select value={classId} onChange={(e) => { setClassId(e.target.value); setStrand(""); setSubStrand(""); setStrandOther(false); setSubStrandOther(false); }}><ClassOptions classes={db.classes} /></select>
-            </Field>
+            <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+              <button type="button" className={`btn btn-sm${bulkMode ? "" : " btn-primary"}`} onClick={() => setBulkMode(false)} disabled={bulkBusy}>One class</button>
+              <button type="button" className={`btn btn-sm${bulkMode ? " btn-primary" : ""}`} onClick={() => { setBulkMode(true); setBulkClassIds((current) => (current.length ? current : [classId])); }} disabled={bulkBusy}>Several classes (bulk)</button>
+            </div>
+            {bulkMode ? (
+              <Field label="Classes for the bulk lesson">
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 180, overflow: "auto" }}>
+                  {db.classes.map((c) => (
+                    <label key={c.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                      <input
+                        type="checkbox"
+                        checked={bulkClassIds.includes(c.id)}
+                        disabled={bulkBusy}
+                        onChange={(e) => {
+                          setBulkClassIds((current) =>
+                            e.target.checked ? [...new Set([...current, c.id])] : current.filter((x) => x !== c.id)
+                          );
+                        }}
+                      />
+                      {c.name}{c.stream ? ` ${c.stream}` : ""}
+                    </label>
+                  ))}
+                </div>
+              </Field>
+            ) : (
+              <Field label="Class">
+                <select value={classId} onChange={(e) => { setClassId(e.target.value); setStrand(""); setSubStrand(""); setStrandOther(false); setSubStrandOther(false); }}><ClassOptions classes={db.classes} /></select>
+              </Field>
+            )}
             <Field label="Subject">
               <select value={subjectId} onChange={(e) => { setSubjectId(e.target.value); setStrand(""); setSubStrand(""); setStrandOther(false); setSubStrandOther(false); }}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
             </Field>
@@ -805,7 +941,11 @@ export function AITeacher() {
               )}
               {sampleError ? <div className="alert alert-error" style={{ marginTop: 8 }}>{sampleError}</div> : null}
             </Field>
-            <button className="btn btn-primary" onClick={() => void generate()} disabled={busy || sampleBusy} style={{ width: "100%" }}>{busy ? "Writing…" : "Make lesson plan"}</button>
+            {bulkMode ? (
+              <button className="btn btn-primary" onClick={() => void generateBulk()} disabled={bulkBusy || sampleBusy || !bulkClassIds.length} style={{ width: "100%" }}>{bulkBusy ? "Writing…" : `Make ${bulkClassIds.length || 0} lesson plan${bulkClassIds.length === 1 ? "" : "s"}`}</button>
+            ) : (
+              <button className="btn btn-primary" onClick={() => void generate()} disabled={busy || sampleBusy} style={{ width: "100%" }}>{busy ? "Writing…" : "Make lesson plan"}</button>
+            )}
           </div>
         </Card>
         <Card>
@@ -1056,6 +1196,22 @@ export function AITeacher() {
           </div>
         </Card>
       </div>
+      {bulkMode && bulkPlans.length ? (
+        <Card className="no-print" style={{ marginTop: 12 }}>
+          <CardHead title={`Bulk lesson plans (${bulkPlans.length})`} />
+          <div className="card-body">
+            {bulkMsg ? <div className="alert alert-info">{bulkMsg}</div> : null}
+            <ul style={{ margin: "0 0 10px", paddingLeft: 18 }}>
+              {bulkPlans.map((item) => (
+                <li key={item.classId}>{classNameById(db, item.classId, "Class")} · {subject}</li>
+              ))}
+            </ul>
+            <button className="btn btn-primary" onClick={() => void sendBulkForVet()} disabled={bulkBusy || shareBusy} style={{ width: "100%" }}>
+              {bulkBusy ? "Sending…" : "Send all to headteacher"}
+            </button>
+          </div>
+        </Card>
+      ) : null}
     </>
   );
 }

@@ -173,6 +173,7 @@ export default function LessonVetting() {
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
   const selectedCopy = selectedCopyId ? copies.find((copy) => copy.id === selectedCopyId) : undefined;
   const data = selectedCopy?.data ?? selected?.data;
+  const shownPlans = data?.bulk && Array.isArray(data.plans) && data.plans.length ? data.plans : data ? [data] : [];
   const record = selectedCopy ? undefined : selected ? records[selected.id] : undefined;
   const vetted: LessonShareRecord | null = selectedCopy
     ? {
@@ -190,7 +191,6 @@ export default function LessonVetting() {
       ? record
       : null;
   const shareId = selectedCopy ? selectedCopy.shareId : selected?.id ?? "";
-  const term = data ? (TERM_ORDINAL[data.termNumber] ? `${TERM_ORDINAL[data.termNumber]} TERM` : `TERM ${data.termNumber}`) : "";
 
   async function check() {
     if (serverMode) await loadForTeacher();
@@ -217,30 +217,33 @@ export default function LessonVetting() {
   async function onWord() {
     if (!data) return;
     const stamp = selectedCopy ? `-${copyStamp(selectedCopy.vettedAt)}` : "";
-    await downloadLessonWord(
-      {
-        signature: vetted?.signature,
-        headName: vetted?.headName,
-        headNote: vetted?.headNote,
-        vettedOn: vetted?.vettedAt,
-        issuer: data.issuer || data.schoolName,
-        term,
-        title: `WEEKLY LESSON NOTES – ${data.classroom.toUpperCase()}`,
-        week: data.week.trim() ? `WEEK ${data.week.trim()}` : "",
-        weekEnding: data.weekEnding,
-        day: data.day,
-        subject: data.subject,
-        duration: data.duration,
-        strand: data.strand,
-        classroom: data.classroom,
-        classSize: data.classSize,
-        subStrand: data.subStrand,
-        difficultyWord: data.difficultyWord || "Learner",
-        image: data.image,
-        sheet: data.sheet,
-      },
-      `Lesson-notes-${safeName(data.classroom)}-${safeName(data.subject)}${stamp}.docx`
-    );
+    for (const p of shownPlans) {
+      const pTerm = TERM_ORDINAL[p.termNumber] ? `${TERM_ORDINAL[p.termNumber]} TERM` : `TERM ${p.termNumber}`;
+      await downloadLessonWord(
+        {
+          signature: vetted?.signature,
+          headName: vetted?.headName,
+          headNote: vetted?.headNote,
+          vettedOn: vetted?.vettedAt,
+          issuer: p.issuer || p.schoolName,
+          term: pTerm,
+          title: `WEEKLY LESSON NOTES – ${p.classroom.toUpperCase()}`,
+          week: p.week.trim() ? `WEEK ${p.week.trim()}` : "",
+          weekEnding: p.weekEnding,
+          day: p.day,
+          subject: p.subject,
+          duration: p.duration,
+          strand: p.strand,
+          classroom: p.classroom,
+          classSize: p.classSize,
+          subStrand: p.subStrand,
+          difficultyWord: p.difficultyWord || "Learner",
+          image: p.image,
+          sheet: p.sheet,
+        },
+        `Lesson-notes-${safeName(p.classroom)}-${safeName(p.subject)}${stamp}.docx`
+      );
+    }
   }
 
   async function onPdf() {
@@ -476,25 +479,28 @@ export default function LessonVetting() {
                 </p>
               )}
             </div>
-            <LessonNote
-              sheet={data.sheet}
-              school={{ name: data.schoolName, phone: "", term: data.termNumber, level: data.level }}
-              issuer={data.issuer}
-              classroom={data.classroom}
-              subject={data.subject}
-              week={data.week}
-              weekEnding={data.weekEnding}
-              day={data.day}
-              duration={data.duration}
-              strand={data.strand}
-              classSize={data.classSize}
-              subStrand={data.subStrand}
-              image={data.image}
-              signature={vetted?.signature || undefined}
-              signatureName={vetted?.headName}
-              signatureNote={vetted?.headNote}
-              signatureDate={vetted?.vettedAt}
-            />
+            {shownPlans.map((p, i) => (
+              <LessonNote
+                key={i}
+                sheet={p.sheet}
+                school={{ name: p.schoolName, phone: "", term: p.termNumber, level: p.level }}
+                issuer={p.issuer}
+                classroom={p.classroom}
+                subject={p.subject}
+                week={p.week}
+                weekEnding={p.weekEnding}
+                day={p.day}
+                duration={p.duration}
+                strand={p.strand}
+                classSize={p.classSize}
+                subStrand={p.subStrand}
+                image={p.image}
+                signature={vetted?.signature || undefined}
+                signatureName={vetted?.headName}
+                signatureNote={vetted?.headNote}
+                signatureDate={vetted?.vettedAt}
+              />
+            ))}
           </div>
         </Card>
       ) : null}
