@@ -101,6 +101,11 @@ export async function saveLessonPlanPdf(elementId: string, filename: string): Pr
   await saveFitPdf(elementId, filename, "portrait", 2, LESSON_WIDTH_PX, false);
 }
 
+/** The same PDF save for a lesson plan on another page, with its own element id. */
+export async function saveLessonPlanElementPdf(elementId: string, filename: string): Promise<void> {
+  await saveFitPdf(elementId, filename, "portrait", 2, LESSON_WIDTH_PX, false);
+}
+
 /**
  * Save one page element as a PDF file, through the browser.
  * A wide table is scaled to the page width, so no column is lost.

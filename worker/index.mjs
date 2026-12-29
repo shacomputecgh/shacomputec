@@ -1756,7 +1756,30 @@ async function ensureLessonSharesTable(env) {
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS lesson_shares (id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL, signature TEXT NOT NULL, head_name TEXT NOT NULL, head_note TEXT NOT NULL, vetted_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
   ).run();
+  // Every signed lesson plan keeps a dated copy as evidence, for the headteacher and the teacher.
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS lesson_share_copies (id TEXT PRIMARY KEY, share_id TEXT NOT NULL, teacher_ids TEXT NOT NULL, data TEXT NOT NULL, signature TEXT NOT NULL, head_name TEXT NOT NULL, head_note TEXT NOT NULL, vetted_at TEXT NOT NULL, saved_at TEXT NOT NULL)"
+  ).run();
   return true;
+}
+
+function lessonCopyRow(row) {
+  let data = null;
+  try {
+    data = JSON.parse(String(row.data || ""));
+  } catch {
+    data = null;
+  }
+  return {
+    id: String(row.id),
+    shareId: String(row.share_id || ""),
+    data,
+    signature: String(row.signature || ""),
+    headName: String(row.head_name || ""),
+    headNote: String(row.head_note || ""),
+    vettedAt: String(row.vetted_at || ""),
+    savedAt: String(row.saved_at || ""),
+  };
 }
 
 function lessonShareRow(row) {
@@ -1798,6 +1821,44 @@ async function handleLessonShare(request, env) {
   }
   if (request.method === "GET") {
     const params = new URL(request.url).searchParams;
+    const copiesFor = String(params.get("copies") || "").trim();
+    if (copiesFor) {
+      // Saved signed copies for one teacher (class teacher or subject teacher).
+      if (!/^[A-Za-z0-9_-]{2,64}$/.test(copiesFor)) return json({ ok: false, error: "The teacher code is not correct." }, 400);
+      try {
+        let rows = [];
+        try {
+          rows =
+            (await env.DB.prepare(
+              "SELECT * FROM lesson_share_copies WHERE EXISTS (SELECT 1 FROM json_each(lesson_share_copies.teacher_ids) WHERE json_each.value = ?) ORDER BY vetted_at DESC LIMIT 60"
+            )
+              .bind(copiesFor)
+              .all()).results || [];
+        } catch {
+          rows = (await env.DB.prepare("SELECT * FROM lesson_share_copies ORDER BY vetted_at DESC LIMIT 200").all()).results || [];
+        }
+        const copies = rows.map(lessonCopyRow).filter((copy) => {
+          if (!copy.data) return false;
+          const ids = copy.data.teacherIds;
+          return Array.isArray(ids) && ids.includes(copiesFor);
+        });
+        return json({ ok: true, copies });
+      } catch (error) {
+        return json({ ok: false, error: `Could not load the signed copies: ${error instanceof Error ? error.message : "server error"}` }, 500);
+      }
+    }
+    const shareForCopies = String(params.get("share") || "").trim().toLowerCase();
+    if (shareForCopies) {
+      // Saved signed copies of one lesson plan, for the headteacher record.
+      if (!LESSON_SHARE_ID_RE.test(shareForCopies)) return json({ ok: false, error: "This lesson plan link is not correct." }, 400);
+      try {
+        const rows =
+          (await env.DB.prepare("SELECT * FROM lesson_share_copies WHERE share_id = ? ORDER BY vetted_at DESC LIMIT 60").bind(shareForCopies).all()).results || [];
+        return json({ ok: true, copies: rows.map(lessonCopyRow) });
+      } catch (error) {
+        return json({ ok: false, error: `Could not load the signed copies: ${error instanceof Error ? error.message : "server error"}` }, 500);
+      }
+    }
     const teacher = String(params.get("teacher") || "").trim();
     if (teacher) {
       // Plans for the class teacher and the subject teacher of this class and subject.
@@ -1892,13 +1953,33 @@ async function handleLessonShare(request, env) {
     if (!headName) return json({ ok: false, error: "Enter the name of the headteacher." }, 400);
     if (!signature) return json({ ok: false, error: "Upload a signature picture (PNG or JPG, under 500 KB)." }, 400);
     try {
-      const row = ((await env.DB.prepare("SELECT id FROM lesson_shares WHERE id = ?").bind(id).all()).results || [])[0];
+      const row = ((await env.DB.prepare("SELECT id, data FROM lesson_shares WHERE id = ?").bind(id).all()).results || [])[0];
       if (!row) return json({ ok: false, error: "This lesson plan link was not found. Ask the teacher for a new link." }, 404);
       await env.DB.prepare(
         "UPDATE lesson_shares SET status = 'vetted', signature = ?, head_name = ?, head_note = ?, vetted_at = ?, updated_at = ? WHERE id = ?"
       )
         .bind(signature, headName, headNote, now, now, id)
         .run();
+      // Keep a dated copy of the signed plan. It is the record that the headteacher
+      // vetted this plan on this day and time. The teacher gets the same copy.
+      try {
+        let teacherIds = [];
+        try {
+          const parsed = JSON.parse(String(row.data || ""));
+          if (Array.isArray(parsed?.teacherIds)) teacherIds = parsed.teacherIds.filter((t) => typeof t === "string");
+        } catch {
+          teacherIds = [];
+        }
+        const copyBytes = crypto.getRandomValues(new Uint8Array(12));
+        const copyId = Array.from(copyBytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+        await env.DB.prepare(
+          "INSERT INTO lesson_share_copies (id, share_id, teacher_ids, data, signature, head_name, head_note, vetted_at, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+          .bind(copyId, id, JSON.stringify(teacherIds), String(row.data || ""), signature, headName, headNote, now, now)
+          .run();
+      } catch {
+        // The vetting is saved. The copy will be made on the next vet.
+      }
       return json({ ok: true, id, vettedAt: now });
     } catch (error) {
       return json({ ok: false, error: `Could not save the signature: ${error instanceof Error ? error.message : "server error"}` }, 500);

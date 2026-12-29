@@ -1883,8 +1883,8 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .lesson-editor { border: 1px solid #dbe2ee; border-radius: 8px; background: #f8fafc; padding: 12px; margin: 0 0 14px; }
 .lesson-editor textarea { min-height: 44px; resize: vertical; }
 /* The saved PDF shows only the sheet, on the same A4 width as the print. */
-.pdf-mode #lesson-plan { padding: 0 !important; }
-.pdf-mode #lesson-plan .no-print, .pdf-mode .lesson-editor { display: none !important; }
+.pdf-mode #lesson-plan, .pdf-mode #vet-plan { padding: 0 !important; }
+.pdf-mode #lesson-plan .no-print, .pdf-mode #vet-plan .no-print, .pdf-mode .lesson-editor { display: none !important; }
 @media print {
   .lesson-sheet tr, .lesson-sheet td, .lesson-sheet th { break-inside: auto !important; page-break-inside: auto !important; }
   .lesson-sheet .ls-info td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }

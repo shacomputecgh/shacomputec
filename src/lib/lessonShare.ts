@@ -46,6 +46,18 @@ export interface LessonShareRecord {
   updatedAt: string;
 }
 
+/** A dated copy of a signed lesson plan, kept as evidence. */
+export interface LessonShareCopy {
+  id: string;
+  shareId: string;
+  data: LessonShareData | null;
+  signature: string;
+  headName: string;
+  headNote: string;
+  vettedAt: string;
+  savedAt: string;
+}
+
 const LESSON_SHARE_URL = apiUrl("lesson-share");
 
 /** The last plan shared from this browser, used to open it again on the teacher page. */
@@ -201,6 +213,35 @@ export async function listLessonShares(
   } catch {
     return { ok: false, error: "Cannot reach the server. Check the internet connection and try again." };
   }
+}
+
+async function fetchLessonCopies(query: string): Promise<{ ok: boolean; copies?: LessonShareCopy[]; error?: string }> {
+  try {
+    const response = await fetch(`${LESSON_SHARE_URL}?${query}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    const reply = (await response.json().catch(() => null)) as
+      | { ok?: boolean; copies?: LessonShareCopy[]; error?: string }
+      | null;
+    if (!response.ok || !reply?.ok || !Array.isArray(reply.copies)) {
+      return { ok: false, error: reply?.error || `The server did not answer (${response.status}).` };
+    }
+    return { ok: true, copies: reply.copies };
+  } catch {
+    return { ok: false, error: "Cannot reach the server. Check the internet connection and try again." };
+  }
+}
+
+/** Saved signed copies of the plans for one teacher, newest first. */
+export async function listLessonCopies(teacherId: string): Promise<{ ok: boolean; copies?: LessonShareCopy[]; error?: string }> {
+  return fetchLessonCopies(`copies=${encodeURIComponent(teacherId)}`);
+}
+
+/** Saved signed copies of one lesson plan link, newest first. */
+export async function listShareCopies(shareId: string): Promise<{ ok: boolean; copies?: LessonShareCopy[]; error?: string }> {
+  return fetchLessonCopies(`share=${encodeURIComponent(shareId)}`);
 }
 
 /** The headteacher vets the plan and sends the signature back to the teacher. */

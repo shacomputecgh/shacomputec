@@ -1,10 +1,38 @@
 import { useEffect, useState } from "react";
-import { LessonNote } from "./learning";
-import { getLessonShare, readSignatureFile, shareIdFromText, vetLessonShare } from "../lib/lessonShare";
-import type { LessonShareRecord } from "../lib/lessonShare";
+import { LessonNote, TERM_ORDINAL } from "./learning";
+import {
+  getLessonShare,
+  listShareCopies,
+  readSignatureFile,
+  shareIdFromText,
+  vetLessonShare,
+} from "../lib/lessonShare";
+import type { LessonShareCopy, LessonShareRecord } from "../lib/lessonShare";
+import { downloadLessonWord } from "../lib/lessonWord";
+import { saveLessonPlanElementPdf } from "../lib/pdf";
 
 function shareIdFromUrl(): string {
   return new URLSearchParams(window.location.search).get("id")?.trim().toLowerCase() ?? "";
+}
+
+function safeName(text: string): string {
+  return text.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "file";
+}
+
+/** The day and the time of a vetting, for example "29 Dec 2026, 15:57". */
+function dateTime(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function copyStamp(iso?: string): string {
+  if (!iso) return "signed";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "signed";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
 }
 
 /** Public page for the headteacher: read the plan, vet it and upload a signature. */
@@ -12,6 +40,8 @@ export default function HeadteacherVet() {
   const [id, setId] = useState(shareIdFromUrl);
   const [linkText, setLinkText] = useState("");
   const [record, setRecord] = useState<LessonShareRecord | null>(null);
+  const [copies, setCopies] = useState<LessonShareCopy[]>([]);
+  const [viewCopyId, setViewCopyId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [headName, setHeadName] = useState("");
@@ -29,6 +59,9 @@ export default function HeadteacherVet() {
       return;
     }
     setRecord(result.share);
+    const copyResult = await listShareCopies(shareId);
+    if (copyResult.ok && copyResult.copies) setCopies(copyResult.copies);
+    setViewCopyId((current) => (current && copyResult.copies?.some((c) => c.id === current) ? current : ""));
     setHeadName((current) => current || result.share?.headName || "");
     setHeadNote((current) => current || result.share?.headNote || "");
     setSignature((current) => current || result.share?.signature || "");
@@ -59,6 +92,8 @@ export default function HeadteacherVet() {
     setError("");
     setMessage("");
     setRecord(null);
+    setCopies([]);
+    setViewCopyId("");
     setLoading(true);
     try {
       window.history.replaceState(null, "", `/vet?id=${next}`);
@@ -110,8 +145,9 @@ export default function HeadteacherVet() {
       setBusy(false);
       return;
     }
+    setViewCopyId("");
     await load(record.id);
-    setMessage("The lesson plan is vetted. Your signature is sent back to the class teacher and the subject teacher on their Lesson Vetting page.");
+    setMessage("The lesson plan is vetted. A signed copy is saved with this date and time. It goes back to the class teacher and the subject teacher on their Lesson Vetting page.");
     setShowForm(false);
     setBusy(false);
   }
@@ -119,6 +155,48 @@ export default function HeadteacherVet() {
   const data = record?.data ?? null;
   const vetted = record?.status === "vetted" && Boolean(record.signature);
   const showEditor = !vetted || showForm;
+  const viewCopy = copies.find((copy) => copy.id === viewCopyId);
+  const shownData = viewCopy?.data ?? data;
+
+  async function onWord() {
+    if (!shownData) return;
+    const sig = viewCopy ? viewCopy.signature : vetted ? record?.signature : undefined;
+    const name = viewCopy ? viewCopy.headName : vetted ? record?.headName : undefined;
+    const note = viewCopy ? viewCopy.headNote : vetted ? record?.headNote : undefined;
+    const when = viewCopy ? viewCopy.vettedAt : vetted ? record?.vettedAt : undefined;
+    const termLabel = TERM_ORDINAL[shownData.termNumber] ? `${TERM_ORDINAL[shownData.termNumber]} TERM` : `TERM ${shownData.termNumber}`;
+    const stamp = viewCopy ? `-${copyStamp(viewCopy.vettedAt)}` : "";
+    await downloadLessonWord(
+      {
+        signature: sig,
+        headName: name,
+        headNote: note,
+        vettedOn: when,
+        issuer: shownData.issuer || shownData.schoolName,
+        term: termLabel,
+        title: `WEEKLY LESSON NOTES – ${shownData.classroom.toUpperCase()}`,
+        week: shownData.week.trim() ? `WEEK ${shownData.week.trim()}` : "",
+        weekEnding: shownData.weekEnding,
+        day: shownData.day,
+        subject: shownData.subject,
+        duration: shownData.duration,
+        strand: shownData.strand,
+        classroom: shownData.classroom,
+        classSize: shownData.classSize,
+        subStrand: shownData.subStrand,
+        difficultyWord: shownData.difficultyWord || "Learner",
+        image: shownData.image,
+        sheet: shownData.sheet,
+      },
+      `Lesson-notes-${safeName(shownData.classroom)}-${safeName(shownData.subject)}${stamp}.docx`
+    );
+  }
+
+  async function onPdf() {
+    if (!shownData) return;
+    const stamp = viewCopy ? `-${copyStamp(viewCopy.vettedAt)}` : "";
+    await saveLessonPlanElementPdf("vet-plan", `Lesson-plan-${safeName(shownData.classroom)}-${safeName(shownData.subject)}${stamp}.pdf`);
+  }
 
   return (
     <div className="vet-page">
@@ -162,25 +240,39 @@ export default function HeadteacherVet() {
       {data ? (
         <>
           <div className="vet-card vet-sheet-card">
-            <LessonNote
-              sheet={data.sheet}
-              school={{ name: data.schoolName, phone: "", term: data.termNumber, level: data.level }}
-              issuer={data.issuer}
-              classroom={data.classroom}
-              subject={data.subject}
-              week={data.week}
-              weekEnding={data.weekEnding}
-              day={data.day}
-              duration={data.duration}
-              strand={data.strand}
-              classSize={data.classSize}
-              subStrand={data.subStrand}
-              image={data.image}
-              signature={vetted ? record?.signature : undefined}
-              signatureName={vetted ? record?.headName : undefined}
-              signatureNote={vetted ? record?.headNote : undefined}
-              signatureDate={vetted ? record?.vettedAt : undefined}
-            />
+            {(vetted || viewCopy) ? (
+              <div className="actions no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
+                <span className="muted" style={{ fontSize: 12.5, flex: "1 1 auto" }}>
+                  {viewCopy
+                    ? `Saved signed copy from ${dateTime(viewCopy.vettedAt)}`
+                    : `Vetted by ${record?.headName || "headteacher"}${record?.vettedAt ? ` on ${dateTime(record.vettedAt)}` : ""}`}
+                </span>
+                <button className="btn btn-sm btn-primary" onClick={() => void onWord()}>Word</button>
+                <button className="btn btn-sm" onClick={() => void onPdf()}>PDF</button>
+                <button className="btn btn-sm" onClick={() => window.print()}>Print</button>
+              </div>
+            ) : null}
+            <div className="lesson-doc" id="vet-plan">
+              <LessonNote
+                sheet={data.sheet}
+                school={{ name: data.schoolName, phone: "", term: data.termNumber, level: data.level }}
+                issuer={data.issuer}
+                classroom={data.classroom}
+                subject={data.subject}
+                week={data.week}
+                weekEnding={data.weekEnding}
+                day={data.day}
+                duration={data.duration}
+                strand={data.strand}
+                classSize={data.classSize}
+                subStrand={data.subStrand}
+                image={data.image}
+                signature={viewCopy ? viewCopy.signature : vetted ? record?.signature : undefined}
+                signatureName={viewCopy ? viewCopy.headName : vetted ? record?.headName : undefined}
+                signatureNote={viewCopy ? viewCopy.headNote : vetted ? record?.headNote : undefined}
+                signatureDate={viewCopy ? viewCopy.vettedAt : vetted ? record?.vettedAt : undefined}
+              />
+            </div>
           </div>
 
           <div className="vet-card">
@@ -188,7 +280,7 @@ export default function HeadteacherVet() {
             {vetted && !showForm ? (
               <>
                 <div className="alert alert-info">
-                  Vetted by <b>{record?.headName}</b>. The signed plan is now on the Lesson Vetting page of the class teacher and the subject teacher.
+                  Vetted by <b>{record?.headName}</b>. A signed copy is saved with the date and the time. It is on the Lesson Vetting page of the class teacher and the subject teacher.
                 </div>
                 <button className="btn" onClick={() => { setShowForm(true); setMessage(""); setError(""); }}>
                   Change signature or note
@@ -235,6 +327,51 @@ export default function HeadteacherVet() {
                 </div>
               </>
             ) : null}
+          </div>
+
+          <div className="vet-card">
+            <h2 className="vet-form-title">Saved signed copies</h2>
+            {copies.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>
+                No signed copy is saved yet. Each time you vet and sign, a copy is kept with the date and the time as proof.
+              </p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Signed on</th>
+                      <th>Headteacher</th>
+                      <th>Note</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {copies.map((copy) => (
+                      <tr key={copy.id} style={copy.id === viewCopy?.id ? { background: "#f4f8ff" } : undefined}>
+                        <td><b>{dateTime(copy.vettedAt)}</b></td>
+                        <td>{copy.headName || "Headteacher"}</td>
+                        <td>{copy.headNote || <span className="muted">—</span>}</td>
+                        <td className="num">
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setViewCopyId(copy.id === viewCopyId ? "" : copy.id);
+                              setMessage("");
+                            }}
+                          >
+                            {copy.id === viewCopy?.id ? "Close copy" : "Open copy"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="muted" style={{ margin: "8px 0 0", fontSize: 12.5 }}>
+              Open a saved copy to see the plan with its signature at that date and time. Then use Word, PDF or Print. The class teacher and the subject teacher get the same copies on their Lesson Vetting page.
+            </p>
           </div>
         </>
       ) : null}

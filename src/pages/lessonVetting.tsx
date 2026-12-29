@@ -8,11 +8,12 @@ import {
   forgetLessonShare,
   getLessonShare,
   lessonVetUrl,
+  listLessonCopies,
   listLessonShares,
   readSavedShares,
   rememberLessonShare,
 } from "../lib/lessonShare";
-import type { LessonShareRecord, SavedLessonShare } from "../lib/lessonShare";
+import type { LessonShareCopy, LessonShareRecord, SavedLessonShare } from "../lib/lessonShare";
 import { useStore } from "../lib/StoreContext";
 
 function safeName(text: string): string {
@@ -24,6 +25,23 @@ function shortDate(iso?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The day and the time of a vetting, for example "29 Dec 2026, 15:57". */
+function dateTime(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** The file name part for a signed copy. */
+function copyStamp(iso?: string): string {
+  if (!iso) return "signed";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "signed";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
 }
 
 /** Teacher area: plans sent back by the headteacher for this teacher's classes and subjects. */
@@ -45,7 +63,9 @@ export default function LessonVetting() {
 
   const [items, setItems] = useState<SavedLessonShare[]>(() => (serverMode ? [] : readSavedShares()));
   const [records, setRecords] = useState<Record<string, LessonShareRecord>>({});
+  const [copies, setCopies] = useState<LessonShareCopy[]>([]);
   const [selectedId, setSelectedId] = useState(() => (serverMode ? "" : readSavedShares()[0]?.id ?? ""));
+  const [selectedCopyId, setSelectedCopyId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -82,7 +102,8 @@ export default function LessonVetting() {
       setBusy(true);
       setError("");
     }
-    const result = await listLessonShares(teacherId);
+    const [result, copyResult] = await Promise.all([listLessonShares(teacherId), listLessonCopies(teacherId)]);
+    if (copyResult.ok && copyResult.copies) setCopies(copyResult.copies);
     if (!result.ok || !result.shares) {
       if (!quiet) {
         setError(result.error ?? "Could not load your lesson plans.");
@@ -135,9 +156,25 @@ export default function LessonVetting() {
   }, [serverMode, items]);
 
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
-  const data = selected?.data;
-  const record = selected ? records[selected.id] : undefined;
-  const vetted = record?.status === "vetted" ? record : null;
+  const selectedCopy = selectedCopyId ? copies.find((copy) => copy.id === selectedCopyId) : undefined;
+  const data = selectedCopy?.data ?? selected?.data;
+  const record = selectedCopy ? undefined : selected ? records[selected.id] : undefined;
+  const vetted: LessonShareRecord | null = selectedCopy
+    ? {
+        id: selectedCopy.id,
+        status: "vetted",
+        data: selectedCopy.data,
+        signature: selectedCopy.signature,
+        headName: selectedCopy.headName,
+        headNote: selectedCopy.headNote,
+        vettedAt: selectedCopy.vettedAt,
+        createdAt: selectedCopy.vettedAt,
+        updatedAt: selectedCopy.vettedAt,
+      }
+    : record?.status === "vetted"
+      ? record
+      : null;
+  const shareId = selectedCopy ? selectedCopy.shareId : selected?.id ?? "";
   const term = data ? (TERM_ORDINAL[data.termNumber] ? `${TERM_ORDINAL[data.termNumber]} TERM` : `TERM ${data.termNumber}`) : "";
 
   async function check() {
@@ -192,7 +229,8 @@ export default function LessonVetting() {
 
   async function onPdf() {
     if (!data) return;
-    await saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(data.classroom)}-${safeName(data.subject)}.pdf`);
+    const stamp = selectedCopy ? `-${copyStamp(selectedCopy.vettedAt)}` : "";
+    await saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(data.classroom)}-${safeName(data.subject)}${stamp}.pdf`);
   }
 
   const emptyText = serverMode
@@ -261,8 +299,8 @@ export default function LessonVetting() {
                       </td>
                       <td className="num">
                         <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                          <button className="btn btn-sm btn-primary" onClick={() => { setSelectedId(item.id); setMessage(""); setError(""); }}>
-                            {item.id === selected?.id ? "Showing" : "Open"}
+                          <button className="btn btn-sm btn-primary" onClick={() => { setSelectedId(item.id); setSelectedCopyId(""); setMessage(""); setError(""); }}>
+                            {item.id === selected?.id && !selectedCopy ? "Showing" : "Open"}
                           </button>
                           <button className="btn btn-sm" onClick={() => void copyLink(item.id)}>
                             {copiedId === item.id ? "Copied" : "Copy headteacher link"}
@@ -290,10 +328,80 @@ export default function LessonVetting() {
         </div>
       </Card>
 
-      {selected && data ? (
+      {serverMode ? (
         <Card>
           <CardHead
-            title={`${data.classroom} · ${data.subject}`}
+            title="Saved signed copies"
+            action={<span className="muted">{copies.length} {copies.length === 1 ? "copy" : "copies"}</span>}
+          />
+          {copies.length === 0 ? (
+            <div className="card-body">
+              <Empty text="No signed copy has been saved yet." />
+              <p className="muted" style={{ marginBottom: 0 }}>
+                Each time the headteacher vets and signs a plan, a copy is saved with the date and the time. Use it later as proof.
+              </p>
+            </div>
+          ) : (
+            <div className="table-wrap no-print">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Signed on</th>
+                    <th>Class and subject</th>
+                    <th>Teacher</th>
+                    <th>Headteacher</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {copies.map((copy) => {
+                    const d = copy.data;
+                    if (!d) return null;
+                    return (
+                      <tr key={copy.id} style={copy.id === selectedCopy?.id ? { background: "#f4f8ff" } : undefined}>
+                        <td>
+                          <b>{dateTime(copy.vettedAt)}</b>
+                        </td>
+                        <td>
+                          {d.classroom} · {d.subject}
+                          {d.week ? <span className="muted"> · Week {d.week}</span> : null}
+                        </td>
+                        <td>{d.teacherName || "Teacher"}</td>
+                        <td>
+                          {copy.headName || "Headteacher"}
+                          {copy.headNote ? <div className="muted">{copy.headNote}</div> : null}
+                        </td>
+                        <td className="num">
+                          <button
+                            className="btn btn-sm btn-primary"
+                            onClick={() => {
+                              setSelectedCopyId(copy.id);
+                              setMessage("");
+                              setError("");
+                            }}
+                          >
+                            {copy.id === selectedCopy?.id ? "Showing" : "Open"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="card-body" style={{ paddingTop: 8 }}>
+            <p className="muted no-print" style={{ margin: 0, fontSize: 12.5 }}>
+              Every signed copy keeps its own date and time as proof. Open a copy, then use Word, PDF or Print to download it.
+            </p>
+          </div>
+        </Card>
+      ) : null}
+
+      {data ? (
+        <Card>
+          <CardHead
+            title={`${data.classroom} · ${data.subject}${selectedCopy ? ` · signed copy ${dateTime(selectedCopy.vettedAt)}` : ""}`}
             action={
               <div className="actions no-print">
                 <button className="btn btn-sm btn-primary" onClick={() => void onWord()} disabled={busy}>
@@ -315,11 +423,11 @@ export default function LessonVetting() {
                 <Badge tone={vetted ? "green" : "amber"}>{vetted ? "Vetted" : "Waiting for headteacher"}</Badge>
               </div>
               <div className="lesson-share-row">
-                <input readOnly value={lessonVetUrl(selected.id)} onFocus={(e) => e.currentTarget.select()} aria-label="Headteacher link" />
-                <button className="btn btn-sm btn-primary" onClick={() => void copyLink(selected.id)}>
-                  {copiedId === selected.id ? "Copied" : "Copy link"}
+                <input readOnly value={lessonVetUrl(shareId)} onFocus={(e) => e.currentTarget.select()} aria-label="Headteacher link" />
+                <button className="btn btn-sm btn-primary" onClick={() => void copyLink(shareId)}>
+                  {copiedId === shareId ? "Copied" : "Copy link"}
                 </button>
-                <a className="btn btn-sm" href={lessonVetUrl(selected.id)} target="_blank" rel="noreferrer">
+                <a className="btn btn-sm" href={lessonVetUrl(shareId)} target="_blank" rel="noreferrer">
                   Open link
                 </a>
               </div>
