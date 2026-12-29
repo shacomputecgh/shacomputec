@@ -5,8 +5,8 @@ import { printPage, printLessonPlan, savePagePdf, saveLessonPlanPdf } from "../l
 import DeveloperFooter from "../components/DeveloperFooter";
 import { classNameById, newId, studentsInClass, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
-import { draftLessonPlan } from "../lib/workAI";
-import { searchImage } from "../lib/imageSearch";
+import { chooseLessonPicture, draftLessonPlan } from "../lib/workAI";
+import { collectPictures, fitsSubStrand, keyWords } from "../lib/imageSearch";
 import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
 import { downloadLessonWord } from "../lib/lessonWord";
 import { getLessonShare, lessonVetUrl, readSavedLessonShare, rememberLessonShare, saveLessonShare } from "../lib/lessonShare";
@@ -519,9 +519,33 @@ export function AITeacher() {
     const strandName = (sheet?.strand || strand).trim();
     const subStrandName = (sheet?.subStrand || subStrand).trim();
     const imagePrompt = result.value.imagePrompt || [subStrandName, strandName].filter(Boolean).join(" ") || title;
+    // The strand and the sub-strand drive the search. Only pictures that name them are used.
+    const strandQuery = Array.from(new Set([...keyWords(subStrandName), ...keyWords(strandName)])).join(" ");
     setWebImageLoading(true);
     setWebImages({});
-    const picture = await searchImage(imagePrompt, [subStrandName, strandName, title, subject].join(" "));
+    const candidates = await collectPictures(imagePrompt, subStrandName, strandName, [
+      strandQuery,
+      subStrandName,
+      strandName,
+    ]);
+    let picture = "";
+    if (candidates.length) {
+      const choice = await chooseLessonPicture(db, user ?? undefined, {
+        className: classroom,
+        subject,
+        topic: title,
+        strand: strandName,
+        subStrand: subStrandName,
+        options: candidates.map((item) => ({ title: item.title, tags: item.tags })),
+      });
+      if (choice.source === "live") {
+        // The AI checked the pictures. 0 means no picture fits the lesson.
+        picture = choice.value > 0 ? candidates[choice.value - 1].url : "";
+      } else {
+        // No live AI: use only a picture whose title names the sub-strand.
+        picture = candidates.find((item) => fitsSubStrand(item, subStrandName))?.url ?? "";
+      }
+    }
     if (picture) setWebImages({ top: picture });
     setWebImageLoading(false);
     const engine = result.source === "live" ? "live AI" : "built-in AI";

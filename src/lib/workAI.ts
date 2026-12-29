@@ -844,3 +844,46 @@ export async function draftInsightsSummary(
 
   return withLive(db, user, prompt, parseText, { text: input.fallback });
 }
+
+/* ---------------- Lesson picture choice ---------------- */
+
+export interface PictureOption {
+  title: string;
+  tags: string;
+}
+
+/**
+ * Let the live AI pick the picture that shows the lesson Strand and Sub Strand.
+ * Returns the number of the chosen picture (1 to options.length), or 0 for none.
+ * The value is 0 with source "offline" when live AI is not connected.
+ */
+export async function chooseLessonPicture(
+  db: DB,
+  user: User | undefined,
+  input: { className: string; subject: string; topic: string; strand: string; subStrand: string; options: PictureOption[] }
+): Promise<AIDraft<number>> {
+  if (!input.options.length) return { value: 0, source: "offline" };
+  const lines = input.options.map((item, index) => `${index + 1}. ${item.title}${item.tags ? ` [tags: ${item.tags}]` : ""}`);
+  const prompt = [
+    "Pick one picture for the Resources column of a GES lesson plan.",
+    `Class: ${input.className}. Subject: ${input.subject}. Topic: ${input.topic}.`,
+    `Strand: ${input.strand || "not given"}. Sub Strand: ${input.subStrand || "not given"}.`,
+    "Pictures found on the web:",
+    ...lines,
+    "Pick only a picture that clearly shows the Strand and Sub Strand of this lesson. A picture of a tool, a calculator, a building, a person or a general scene is not good unless it clearly shows the lesson. When no picture fits, pick 0.",
+    'Reply with one JSON object only: {"image": <number>}.',
+  ].join("\n");
+  return withLive(
+    db,
+    user,
+    prompt,
+    (reply) => {
+      const data = parseJson(reply);
+      if (!data) return null;
+      const n = typeof data.image === "number" && Number.isFinite(data.image) ? Math.floor(data.image) : -1;
+      if (n < 0 || n > input.options.length) return null;
+      return n;
+    },
+    0
+  );
+}
