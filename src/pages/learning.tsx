@@ -7,7 +7,8 @@ import { classNameById, newId, studentsInClass, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { draftLessonPlan } from "../lib/workAI";
 import { searchImage } from "../lib/imageSearch";
-import type { LessonPlanDraft } from "../lib/workAI";
+import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
+import { downloadLessonWord } from "../lib/lessonWord";
 import { extractPdfSource } from "../lib/pdfText";
 import { extractDocxSource } from "../lib/docxText";
 import { inkOn, lineOn, pickAccentColor, tintOn } from "../lib/lessonStyle";
@@ -166,21 +167,21 @@ function LessonNote(props: {
             <td className="ls-activity">
               <div className="ls-group">
                 <div className="ls-group-label">{sheet.starter.label}</div>
-                {sheet.starter.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+                {sheet.starter.paragraphs.filter((p) => p.trim()).map((p, i) => <p key={i}>{p}</p>)}
               </div>
               <div className="ls-group">
                 <div className="ls-group-label">{sheet.main.label}</div>
-                {sheet.main.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+                {sheet.main.paragraphs.filter((p) => p.trim()).map((p, i) => <p key={i}>{p}</p>)}
               </div>
               <div className="ls-group">
                 <div className="ls-assess-head">Assessment</div>
                 <ol className="ls-num">
-                  {sheet.assessment.map((q, i) => <li key={i}>{q}</li>)}
+                  {sheet.assessment.filter((q) => q.trim()).map((q, i) => <li key={i}>{q}</li>)}
                 </ol>
               </div>
               <div className="ls-group">
                 <div className="ls-group-label">{sheet.reflection.label}</div>
-                {sheet.reflection.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+                {sheet.reflection.paragraphs.filter((p) => p.trim()).map((p, i) => <p key={i}>{p}</p>)}
               </div>
             </td>
             <td>{sheet.resources}</td>
@@ -194,7 +195,7 @@ function LessonNote(props: {
           <tr>
             <td colSpan={2}>
               <ul className="ls-bullets">
-                {sheet.homework.map((h, i) => <li key={i}>{h}</li>)}
+                {sheet.homework.filter((h) => h.trim()).map((h, i) => <li key={i}>{h}</li>)}
               </ul>
             </td>
           </tr>
@@ -222,6 +223,7 @@ export function AITeacher() {
   const [classSize, setClassSize] = useState("");
   const [subStrand, setSubStrand] = useState("");
   const [plan, setPlan] = useState<null | LessonPlanDraft>(null);
+  const [editing, setEditing] = useState(false);
   const [planImages, setPlanImages] = useState<string[]>([]);
   const [webImages, setWebImages] = useState<Record<string, string>>({});
   const [webImageLoading, setWebImageLoading] = useState(false);
@@ -387,6 +389,7 @@ export function AITeacher() {
       sampleImages: sample?.images,
     });
     setPlan(result.value);
+    setEditing(false);
     setPlanImages(sample?.images ?? []);
     const slots: { key: string; prompt: string }[] = [];
     if (result.value.imagePrompt) slots.push({ key: "top", prompt: result.value.imagePrompt });
@@ -411,6 +414,41 @@ export function AITeacher() {
       : " ";
     setAiMsg(`Lesson plan written with ${engine}.${formatNote}Check every line before you teach it.${warning}`);
     setBusy(false);
+  }
+
+  function updateSheet(patch: Partial<LessonSheet>) {
+    setPlan((current) =>
+      current && current.sheet ? { ...current, sheet: { ...current.sheet, ...patch } } : current
+    );
+  }
+
+  // Keep empty lines while typing, so Enter makes a new paragraph.
+  function linesFrom(text: string): string[] {
+    return text.split("\n").map((line) => line.replace(/^\s*\d+\s*[.)]\s*/, "").replace(/^\s*[-•*]\s*/, "").trim());
+  }
+
+  async function onWord() {
+    if (!plan?.sheet) return;
+    const termLabel = TERM_ORDINAL[db.school.term] ? `${TERM_ORDINAL[db.school.term]} TERM` : `TERM ${db.school.term}`;
+    await downloadLessonWord(
+      {
+        issuer: [db.school.name, db.school.phone].filter(Boolean).join(" "),
+        term: termLabel,
+        title: `WEEKLY LESSON NOTES – ${classroom.toUpperCase()}`,
+        week: week.trim() ? `WEEK ${week.trim()}` : "",
+        weekEnding: weekEnding.trim(),
+        day: day.trim(),
+        subject,
+        duration: duration.trim(),
+        strand: strand.trim() || plan.sheet.strand,
+        classroom,
+        classSize: classSize.trim() || (enrolled ? String(enrolled) : ""),
+        subStrand: subStrand.trim() || plan.sheet.subStrand,
+        difficultyWord: isShs ? "Student" : "Learner",
+        sheet: plan.sheet,
+      },
+      `Lesson-notes-${safeName(classroom)}-${safeName(subject)}.docx`
+    );
   }
 
   return (
@@ -487,6 +525,12 @@ export function AITeacher() {
             action={
               plan ? (
                 <div className="actions no-print">
+                  <button className="btn btn-sm" onClick={() => setEditing((v) => !v)}>
+                    {editing ? "Done editing" : "Edit"}
+                  </button>
+                  <button className="btn btn-sm" onClick={() => void onWord()}>
+                    Word
+                  </button>
                   <button className="btn btn-sm" onClick={() => void saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(classroom)}-${safeName(subject)}.pdf`)}>
                     PDF
                   </button>
@@ -514,6 +558,81 @@ export function AITeacher() {
             {aiMsg ? <div className="alert alert-info no-print">{aiMsg}</div> : null}
             {plan?.sheet ? (
               <>
+                {editing ? (
+                  <div className="lesson-editor no-print">
+                    <div className="alert alert-info" style={{ marginBottom: 10 }}>
+                      Editing is on. Change any text below. The plan updates as you type. Then use Word, PDF or Print.
+                    </div>
+                    <div className="grid grid-2" style={{ gap: 10 }}>
+                      <Field label="Strand">
+                        <input value={strand.trim() || plan.sheet.strand} onChange={(e) => { setStrand(e.target.value); updateSheet({ strand: e.target.value }); }} />
+                      </Field>
+                      <Field label="Sub Strand">
+                        <input value={subStrand.trim() || plan.sheet.subStrand} onChange={(e) => { setSubStrand(e.target.value); updateSheet({ subStrand: e.target.value }); }} />
+                      </Field>
+                      <Field label="Content Standard">
+                        <textarea rows={2} value={plan.sheet.contentStandard} onChange={(e) => updateSheet({ contentStandard: e.target.value })} />
+                      </Field>
+                      <Field label="Indicator">
+                        <textarea rows={2} value={plan.sheet.indicator} onChange={(e) => updateSheet({ indicator: e.target.value })} />
+                      </Field>
+                      <Field label="Lesson">
+                        <input value={plan.sheet.lesson} onChange={(e) => updateSheet({ lesson: e.target.value })} />
+                      </Field>
+                      <Field label="Performance Indicator">
+                        <textarea rows={2} value={plan.sheet.performanceIndicator} onChange={(e) => updateSheet({ performanceIndicator: e.target.value })} />
+                      </Field>
+                      <Field label="Core Competencies">
+                        <input value={plan.sheet.coreCompetencies} onChange={(e) => updateSheet({ coreCompetencies: e.target.value })} />
+                      </Field>
+                      <Field label="New words">
+                        <input value={plan.sheet.newWords} onChange={(e) => updateSheet({ newWords: e.target.value })} />
+                      </Field>
+                      <Field label="Reference">
+                        <input value={plan.sheet.reference} onChange={(e) => updateSheet({ reference: e.target.value })} />
+                      </Field>
+                      <Field label="Starter label">
+                        <input value={plan.sheet.starter.label} onChange={(e) => updateSheet({ starter: { ...plan.sheet!.starter, label: e.target.value } })} />
+                      </Field>
+                      <Field label="Main label">
+                        <input value={plan.sheet.main.label} onChange={(e) => updateSheet({ main: { ...plan.sheet!.main, label: e.target.value } })} />
+                      </Field>
+                      <Field label="Reflection label">
+                        <input value={plan.sheet.reflection.label} onChange={(e) => updateSheet({ reflection: { ...plan.sheet!.reflection, label: e.target.value } })} />
+                      </Field>
+                    </div>
+                    <Field label="Starter paragraphs (one per line)">
+                      <textarea rows={3} value={plan.sheet.starter.paragraphs.join("\n")} onChange={(e) => updateSheet({ starter: { ...plan.sheet!.starter, paragraphs: linesFrom(e.target.value) } })} />
+                    </Field>
+                    <Field label="Main paragraphs (one per line)">
+                      <textarea rows={4} value={plan.sheet.main.paragraphs.join("\n")} onChange={(e) => updateSheet({ main: { ...plan.sheet!.main, paragraphs: linesFrom(e.target.value) } })} />
+                    </Field>
+                    <Field label="Resources">
+                      <textarea rows={2} value={plan.sheet.resources} onChange={(e) => updateSheet({ resources: e.target.value })} />
+                    </Field>
+                    <Field label="Progression">
+                      <textarea rows={2} value={plan.sheet.progression} onChange={(e) => updateSheet({ progression: e.target.value })} />
+                    </Field>
+                    <Field label="Assessment questions (one per line)">
+                      <textarea rows={4} value={plan.sheet.assessment.join("\n")} onChange={(e) => updateSheet({ assessment: linesFrom(e.target.value) })} />
+                    </Field>
+                    <Field label="Reflection paragraphs (one per line)">
+                      <textarea rows={3} value={plan.sheet.reflection.paragraphs.join("\n")} onChange={(e) => updateSheet({ reflection: { ...plan.sheet!.reflection, paragraphs: linesFrom(e.target.value) } })} />
+                    </Field>
+                    <Field label="Homework tasks (one per line)">
+                      <textarea rows={4} value={plan.sheet.homework.join("\n")} onChange={(e) => updateSheet({ homework: linesFrom(e.target.value) })} />
+                    </Field>
+                    <div className="grid grid-2" style={{ gap: 10 }}>
+                      <Field label="Cross-Curriculum Links">
+                        <input value={plan.sheet.crossCurriculum} onChange={(e) => updateSheet({ crossCurriculum: e.target.value })} />
+                      </Field>
+                      <Field label="Potential Misconceptions">
+                        <input value={plan.sheet.misconceptions} onChange={(e) => updateSheet({ misconceptions: e.target.value })} />
+                      </Field>
+                    </div>
+                    <button className="btn btn-primary" onClick={() => setEditing(false)}>Done editing</button>
+                  </div>
+                ) : null}
                 <LessonNote
                   sheet={plan.sheet}
                   school={db.school}
