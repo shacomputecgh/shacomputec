@@ -240,6 +240,23 @@ export function fitsSubStrand(candidate: PictureCandidate, subStrand: string): b
 }
 
 /**
+ * A stricter check for the lesson Resources picture: the title must name every
+ * sub-strand word, and those words must be a large part of the title. This
+ * rejects pictures whose title only shares words with the lesson (for example a
+ * picture about voting that happens to be called "proportional representation").
+ */
+export function fitsSubStrandStrict(candidate: PictureCandidate, subStrand: string): boolean {
+  const subWords = Array.from(new Set(keyWords(subStrand)));
+  if (!subWords.length) return candidate.subMatches + candidate.strandMatches > 0;
+  if (candidate.subMatches < subWords.length) return false;
+  const titleWords = keyWords(candidate.title);
+  if (!titleWords.length) return false;
+  // Focus words must make up at least 40% of the title words. This rejects
+  // pictures whose title only shares a few words with the lesson.
+  return candidate.subMatches / titleWords.length >= 0.4;
+}
+
+/**
  * Search the web for a picture that matches the lesson strand and sub-strand.
  * Returns the best fit by title words, or empty. Use collectPictures to let the AI choose.
  */

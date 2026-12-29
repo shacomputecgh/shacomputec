@@ -870,7 +870,7 @@ export async function chooseLessonPicture(
     `Strand: ${input.strand || "not given"}. Sub Strand: ${input.subStrand || "not given"}.`,
     "Pictures found on the web:",
     ...lines,
-    "Pick only a picture that clearly shows the Strand and Sub Strand of this lesson. A picture of a tool, a calculator, a building, a person or a general scene is not good unless it clearly shows the lesson. When no picture fits, pick 0.",
+    "Pick only a picture whose title clearly describes a diagram, photo or illustration of the Strand and Sub Strand. Word overlap alone is not enough. If the title is about voting, politics, elections, or any topic other than the lesson, pick 0. A picture of a tool, a calculator, a building, a person or a general scene is not good unless it clearly shows the lesson. When no picture fits, pick 0.",
     'Reply with one JSON object only: {"image": <number>}.',
   ].join("\n");
   return withLive(

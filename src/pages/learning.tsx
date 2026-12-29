@@ -6,7 +6,7 @@ import DeveloperFooter from "../components/DeveloperFooter";
 import { classNameById, newId, studentsInClass, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { chooseLessonPicture, draftLessonPlan } from "../lib/workAI";
-import { collectPictures, fitsSubStrand, keyWords } from "../lib/imageSearch";
+import { collectPictures, fitsSubStrandStrict, keyWords } from "../lib/imageSearch";
 import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
 import { downloadLessonWord } from "../lib/lessonWord";
 import { getLessonShare, lessonVetUrl, readSavedLessonShare, rememberLessonShare, saveLessonShare } from "../lib/lessonShare";
@@ -540,10 +540,12 @@ export function AITeacher() {
       });
       if (choice.source === "live") {
         // The AI checked the pictures. 0 means no picture fits the lesson.
-        picture = choice.value > 0 ? candidates[choice.value - 1].url : "";
+        const picked = choice.value > 0 ? candidates[choice.value - 1] : null;
+        // Trust the AI only when the picked picture also passes the strict match check.
+        picture = picked && fitsSubStrandStrict(picked, subStrandName) ? picked.url : "";
       } else {
-        // No live AI: use only a picture whose title names the sub-strand.
-        picture = candidates.find((item) => fitsSubStrand(item, subStrandName))?.url ?? "";
+        // No live AI: use only a picture whose title clearly names the sub-strand.
+        picture = candidates.find((item) => fitsSubStrandStrict(item, subStrandName))?.url ?? "";
       }
     }
     if (picture) setWebImages({ top: picture });
