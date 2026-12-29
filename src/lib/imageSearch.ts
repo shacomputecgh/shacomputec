@@ -138,7 +138,10 @@ export async function searchImage(prompt: string, focus = ""): Promise<string> {
   const queries = [clean];
   if (words.length > 2) queries.push(words.slice(0, 2).join(" "));
   if (words.length > 3) queries.push(words.slice(0, 3).join(" "));
-  for (const query of queries) {
+  // Shorter phrases from the strand, sub-strand and topic as a last try.
+  if (focusWords.length > 1) queries.push(focusWords.slice(0, 2).join(" "));
+  if (focusWords.length > 0) queries.push(focusWords[0]);
+  for (const query of Array.from(new Set(queries.map((q) => q.trim()).filter(Boolean)))) {
     const open = await fromOpenverse(query, focusWords);
     if (open) return open;
     const wiki = await fromWikimedia(query, focusWords);
