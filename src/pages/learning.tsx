@@ -360,8 +360,8 @@ export function AITeacher() {
   const band = curriculumBand(classroom);
   const strandOptions = strandsFor(band, subject);
   const strandNames = strandOptions.map((s) => s.name);
-  const selectedStrandObj = strandOptions.find((s) => s.name === strand);
-  const subStrandNames = selectedStrandObj ? selectedStrandObj.subStrands : [];
+  // List every sub-strand for the subject so all are available to pick.
+  const subStrandNames = Array.from(new Set(strandOptions.flatMap((s) => s.subStrands)));
 
   // Keep the "Other" flags in sync with the current strand values.
   useEffect(() => {
