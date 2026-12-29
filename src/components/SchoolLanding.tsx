@@ -52,7 +52,7 @@ const LEVEL_INFO: Record<SchoolLevel, LevelInfo> = {
     curriculumText:
       "We follow the Ghana Education Service curriculum from Kindergarten to Basic 9. Pupils build strong reading, numeracy and problem-solving skills. Teachers mark class work and examinations each term and send a report card home.",
     stagesTitle: "Stages",
-    stages: ["Kindergarten · KG 1 and KG 2", "Lower Primary · Primary 1 to 3", "Upper Primary · Primary 4 to 6", "Basic 7 to 9 · former Junior High School"],
+    stages: ["Kindergarten · KG 1 and KG 2", "Lower Primary · Primary 1 to 3", "Upper Primary · Primary 4 to 6", "Basic 7 to 9"],
     admissionsSteps: [
       "Visit the school office or call to book a visit.",
       "Complete the admission form for KG 1 to Basic 7, or ask about a transfer place.",
