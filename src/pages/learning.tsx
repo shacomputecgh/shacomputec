@@ -9,7 +9,7 @@ import { draftLessonPlan } from "../lib/workAI";
 import { searchImage } from "../lib/imageSearch";
 import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
 import { downloadLessonWord } from "../lib/lessonWord";
-import { getLessonShare, lessonVetUrl, saveLessonShare } from "../lib/lessonShare";
+import { getLessonShare, lessonVetUrl, readSavedLessonShare, rememberLessonShare, saveLessonShare } from "../lib/lessonShare";
 import type { LessonShareData } from "../lib/lessonShare";
 import { extractPdfSource } from "../lib/pdfText";
 import { extractDocxSource } from "../lib/docxText";
@@ -85,7 +85,7 @@ async function accentFromImage(src: string): Promise<string> {
   }
 }
 
-const TERM_ORDINAL = ["", "FIRST", "SECOND", "THIRD"];
+export const TERM_ORDINAL = ["", "FIRST", "SECOND", "THIRD"];
 
 /** A short date for a vetting record. */
 function shortDate(iso?: string): string {
@@ -93,25 +93,6 @@ function shortDate(iso?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
-/** The saved link for the last lesson plan on this browser. */
-const SHARE_KEY = "skulflow.lesson-share.v1";
-interface SavedLessonShare {
-  id: string;
-  data: LessonShareData;
-}
-
-function readSavedLessonShare(): SavedLessonShare | null {
-  try {
-    const raw = localStorage.getItem(SHARE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedLessonShare;
-    if (!parsed || typeof parsed.id !== "string" || !parsed.data || !parsed.data.sheet) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
 }
 
 /** Draws the teacher's GES weekly lesson note in the exact sample layout. */
@@ -524,11 +505,6 @@ export function AITeacher() {
     setSharePanel(false);
     setShareMsg("");
     setShareError("");
-    try {
-      localStorage.removeItem(SHARE_KEY);
-    } catch {
-      // The page still works without saving the link.
-    }
     // A picture for the Resources column. Use the AI phrase, or the topic when the AI gave none.
     const imagePrompt = result.value.imagePrompt || title;
     setWebImageLoading(true);
@@ -603,11 +579,7 @@ export function AITeacher() {
       return;
     }
     const id = result.id;
-    try {
-      localStorage.setItem(SHARE_KEY, JSON.stringify({ id, data }));
-    } catch {
-      // The link still shows on this page.
-    }
+    rememberLessonShare(id, data);
     setShare({ id, status: "pending", signature: "", headName: "", headNote: "", vettedAt: "" });
     setSharePanel(true);
     setShareMsg(hadShare ? "Link updated with the current plan. The headteacher must vet it again." : "Link made. Copy it and send it to the headteacher.");

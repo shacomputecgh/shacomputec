@@ -1,0 +1,275 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Badge, Card, CardHead, Empty, PageHead } from "../components/ui";
+import { LessonNote, TERM_ORDINAL } from "./learning";
+import { printLessonPlan, saveLessonPlanPdf } from "../lib/pdf";
+import { downloadLessonWord } from "../lib/lessonWord";
+import { forgetLessonShare, getLessonShare, lessonVetUrl, readSavedShares } from "../lib/lessonShare";
+import type { LessonShareRecord, SavedLessonShare } from "../lib/lessonShare";
+
+function safeName(text: string): string {
+  return text.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "file";
+}
+
+function shortDate(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** Teacher area: lesson plans sent for vetting, with the returned signature for Word, PDF and Print. */
+export default function LessonVetting() {
+  const [items, setItems] = useState<SavedLessonShare[]>(() => readSavedShares());
+  const [records, setRecords] = useState<Record<string, LessonShareRecord>>({});
+  const [selectedId, setSelectedId] = useState(() => readSavedShares()[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [copiedId, setCopiedId] = useState("");
+
+  async function refreshAll(list: SavedLessonShare[], quiet = false): Promise<void> {
+    if (!list.length) return;
+    if (!quiet) setBusy(true);
+    const next: Record<string, LessonShareRecord> = {};
+    let failed = "";
+    await Promise.all(
+      list.map(async (item) => {
+        const result = await getLessonShare(item.id);
+        if (result.ok && result.share) next[item.id] = result.share;
+        else if (result.error && !failed) failed = result.error;
+      })
+    );
+    setRecords(next);
+    if (failed) setError(failed);
+    else if (!quiet) setError("");
+    if (!quiet) {
+      setBusy(false);
+      setMessage("Checked for new signatures.");
+    }
+  }
+
+  useEffect(() => {
+    void refreshAll(items);
+    // Load the status of each saved plan once when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Look again for the headteacher signature while this page is open.
+  useEffect(() => {
+    if (!items.length) return;
+    const timer = window.setInterval(() => {
+      void refreshAll(items, true);
+    }, 20000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
+
+  const selected = items.find((item) => item.id === selectedId) ?? items[0];
+  const data = selected?.data;
+  const record = selected ? records[selected.id] : undefined;
+  const vetted = record?.status === "vetted" ? record : null;
+  const term = data ? (TERM_ORDINAL[data.termNumber] ? `${TERM_ORDINAL[data.termNumber]} TERM` : `TERM ${data.termNumber}`) : "";
+
+  async function copyLink(id: string) {
+    try {
+      await navigator.clipboard.writeText(lessonVetUrl(id));
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId(""), 2000);
+    } catch {
+      setError("Could not copy the link. Open the plan and copy the link from the box.");
+    }
+  }
+
+  function removeItem(id: string) {
+    forgetLessonShare(id);
+    const next = readSavedShares();
+    setItems(next);
+    if (selectedId === id) setSelectedId(next[0]?.id ?? "");
+  }
+
+  async function onWord() {
+    if (!data) return;
+    await downloadLessonWord(
+      {
+        signature: vetted?.signature,
+        headName: vetted?.headName,
+        headNote: vetted?.headNote,
+        vettedOn: vetted?.vettedAt,
+        issuer: data.issuer || data.schoolName,
+        term,
+        title: `WEEKLY LESSON NOTES – ${data.classroom.toUpperCase()}`,
+        week: data.week.trim() ? `WEEK ${data.week.trim()}` : "",
+        weekEnding: data.weekEnding,
+        day: data.day,
+        subject: data.subject,
+        duration: data.duration,
+        strand: data.strand,
+        classroom: data.classroom,
+        classSize: data.classSize,
+        subStrand: data.subStrand,
+        difficultyWord: data.difficultyWord || "Learner",
+        image: data.image,
+        sheet: data.sheet,
+      },
+      `Lesson-notes-${safeName(data.classroom)}-${safeName(data.subject)}.docx`
+    );
+  }
+
+  async function onPdf() {
+    if (!data) return;
+    await saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(data.classroom)}-${safeName(data.subject)}.pdf`);
+  }
+
+  return (
+    <>
+      <PageHead
+        title="Lesson Vetting & Signatures"
+        subtitle="Lesson plans you sent to the headteacher. The signed plan comes back here for Word, PDF and Print."
+        actions={
+          <button className="btn" onClick={() => void refreshAll(items)} disabled={busy || !items.length}>
+            {busy ? "Checking…" : "Check for signatures"}
+          </button>
+        }
+      />
+      {message ? <div className="alert alert-info no-print">{message}</div> : null}
+      {error ? <div className="alert alert-error no-print">{error}</div> : null}
+
+      <Card>
+        <CardHead title="Shared lesson plans" action={<span className="muted">{items.length} {items.length === 1 ? "plan" : "plans"}</span>} />
+        {items.length === 0 ? (
+          <div className="card-body">
+            <Empty text="No lesson plan has been sent for vetting yet." />
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Open <Link to="/ai-teacher">AI Teacher Assistant</Link>, make a lesson plan and press <b>Send for vetting</b>. Then copy the link and send it to the headteacher.
+            </p>
+          </div>
+        ) : (
+          <div className="table-wrap no-print">
+            <table>
+              <thead>
+                <tr>
+                  <th>Class and subject</th>
+                  <th>Teacher</th>
+                  <th>Sent</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => {
+                  const d = item.data;
+                  const rec = records[item.id];
+                  const done = rec?.status === "vetted";
+                  return (
+                    <tr key={item.id} style={item.id === selected?.id ? { background: "#f4f8ff" } : undefined}>
+                      <td>
+                        <b>{d.classroom}</b> · {d.subject}
+                        {d.week ? <span className="muted"> · Week {d.week}</span> : null}
+                      </td>
+                      <td>{d.teacherName || "Teacher"}</td>
+                      <td>{shortDate(d.createdAt)}</td>
+                      <td>
+                        <Badge tone={done ? "green" : "amber"}>{done ? `Vetted by ${rec?.headName || "headteacher"}` : "Waiting for headteacher"}</Badge>
+                      </td>
+                      <td className="num">
+                        <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                          <button className="btn btn-sm btn-primary" onClick={() => { setSelectedId(item.id); setMessage(""); setError(""); }}>
+                            {item.id === selected?.id ? "Showing" : "Open"}
+                          </button>
+                          <button className="btn btn-sm" onClick={() => void copyLink(item.id)}>
+                            {copiedId === item.id ? "Copied" : "Copy headteacher link"}
+                          </button>
+                          <button className="btn btn-sm" onClick={() => removeItem(item.id)} title="Remove this plan from the list on this browser">
+                            Remove
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="card-body" style={{ paddingTop: 8 }}>
+          <p className="muted no-print" style={{ margin: 0, fontSize: 12.5 }}>
+            Plans are kept in this browser. The headteacher opens the link, vets the plan and uploads a signature. Then come back here, press <b>Check for signatures</b>, and download the signed plan as Word or PDF.
+          </p>
+        </div>
+      </Card>
+
+      {selected && data ? (
+        <Card>
+          <CardHead
+            title={`${data.classroom} · ${data.subject}`}
+            action={
+              <div className="actions no-print">
+                <button className="btn btn-sm btn-primary" onClick={() => void onWord()} disabled={busy}>
+                  Word
+                </button>
+                <button className="btn btn-sm" onClick={() => void onPdf()} disabled={busy}>
+                  PDF
+                </button>
+                <button className="btn btn-sm" onClick={printLessonPlan}>
+                  Print
+                </button>
+              </div>
+            }
+          />
+          <div className="card-body lesson-doc" id="lesson-plan">
+            <div className="lesson-share no-print" style={{ marginBottom: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <b>Headteacher link</b>
+                <Badge tone={vetted ? "green" : "amber"}>{vetted ? "Vetted" : "Waiting for headteacher"}</Badge>
+              </div>
+              <div className="lesson-share-row">
+                <input readOnly value={lessonVetUrl(selected.id)} onFocus={(e) => e.currentTarget.select()} aria-label="Headteacher link" />
+                <button className="btn btn-sm btn-primary" onClick={() => void copyLink(selected.id)}>
+                  {copiedId === selected.id ? "Copied" : "Copy link"}
+                </button>
+                <a className="btn btn-sm" href={lessonVetUrl(selected.id)} target="_blank" rel="noreferrer">
+                  Open link
+                </a>
+              </div>
+              {vetted ? (
+                <div className="lesson-share-sig">
+                  {vetted.signature ? <img src={vetted.signature} alt="Headteacher signature" /> : null}
+                  <div style={{ fontSize: 12.5 }}>
+                    <b>{vetted.headName || "Headteacher"}</b>
+                    {vetted.vettedAt ? <span className="muted"> · {shortDate(vetted.vettedAt)}</span> : null}
+                    {vetted.headNote ? <div className="muted">{vetted.headNote}</div> : null}
+                    <div className="muted">The signature is now on the plan and in Word, PDF and Print.</div>
+                  </div>
+                </div>
+              ) : (
+                <p className="muted" style={{ margin: "6px 0 0", fontSize: 12.5 }}>
+                  Waiting for the headteacher. Press <b>Check for signatures</b> after the headteacher signs.
+                </p>
+              )}
+            </div>
+            <LessonNote
+              sheet={data.sheet}
+              school={{ name: data.schoolName, phone: "", term: data.termNumber, level: data.level }}
+              issuer={data.issuer}
+              classroom={data.classroom}
+              subject={data.subject}
+              week={data.week}
+              weekEnding={data.weekEnding}
+              day={data.day}
+              duration={data.duration}
+              strand={data.strand}
+              classSize={data.classSize}
+              subStrand={data.subStrand}
+              image={data.image}
+              signature={vetted?.signature || undefined}
+              signatureName={vetted?.headName}
+              signatureNote={vetted?.headNote}
+              signatureDate={vetted?.vettedAt}
+            />
+          </div>
+        </Card>
+      ) : null}
+    </>
+  );
+}

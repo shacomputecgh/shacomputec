@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { LessonNote } from "./learning";
-import { getLessonShare, readSignatureFile, vetLessonShare } from "../lib/lessonShare";
+import { getLessonShare, readSignatureFile, shareIdFromText, vetLessonShare } from "../lib/lessonShare";
 import type { LessonShareRecord } from "../lib/lessonShare";
 
 function shareIdFromUrl(): string {
@@ -9,7 +9,8 @@ function shareIdFromUrl(): string {
 
 /** Public page for the headteacher: read the plan, vet it and upload a signature. */
 export default function HeadteacherVet() {
-  const [id] = useState(shareIdFromUrl);
+  const [id, setId] = useState(shareIdFromUrl);
+  const [linkText, setLinkText] = useState("");
   const [record, setRecord] = useState<LessonShareRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,14 +38,35 @@ export default function HeadteacherVet() {
 
   useEffect(() => {
     if (!id) {
-      setError("This link is not complete. Ask the teacher for the full link.");
       setLoading(false);
       return;
     }
     void load(id);
-    // Load once when the page opens.
+    // Load when the page opens or a new link is entered.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  function openLink() {
+    const next = shareIdFromText(linkText);
+    if (!next && linkText.trim()) {
+      setError("This is not a lesson plan link. Ask the teacher for the full link.");
+      return;
+    }
+    if (!next) {
+      setError("Paste the lesson plan link from the teacher.");
+      return;
+    }
+    setError("");
+    setMessage("");
+    setRecord(null);
+    setLoading(true);
+    try {
+      window.history.replaceState(null, "", `/vet?id=${next}`);
+    } catch {
+      // The link box still works.
+    }
+    setId(next);
+  }
 
   async function onSignatureFile(file: File | null) {
     if (!file) return;
@@ -114,7 +136,28 @@ export default function HeadteacherVet() {
       </div>
 
       {loading ? <div className="vet-card">Loading the lesson plan…</div> : null}
-      {error && !data ? <div className="vet-card vet-error">{error}</div> : null}
+      {!loading && !data ? (
+        <div className="vet-card">
+          <h2 className="vet-form-title">Open a lesson plan link</h2>
+          {error ? <div className="alert alert-error">{error}</div> : null}
+          <div className="vet-field">
+            <label htmlFor="vet-link">Lesson plan link or code</label>
+            <input
+              id="vet-link"
+              value={linkText}
+              onChange={(e) => setLinkText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") openLink();
+              }}
+              placeholder="Paste the link the teacher sent, for example https://…/vet?id=…"
+            />
+            <span className="vet-hint">The teacher makes this link with the <b>Send for vetting</b> button in AI Teacher Assistant.</span>
+          </div>
+          <button className="btn btn-primary" onClick={openLink}>
+            Open lesson plan
+          </button>
+        </div>
+      ) : null}
 
       {data ? (
         <>

@@ -44,6 +44,83 @@ export interface LessonShareRecord {
 
 const LESSON_SHARE_URL = apiUrl("lesson-share");
 
+/** The last plan shared from this browser, used to open it again on the teacher page. */
+const SHARE_KEY = "skulflow.lesson-share.v1";
+/** Every plan shared from this browser, listed on the Lesson Vetting page. */
+const SHARE_LIST_KEY = "skulflow.lesson-shares.v1";
+
+export interface SavedLessonShare {
+  id: string;
+  data: LessonShareData;
+}
+
+function cleanSaved(value: unknown): SavedLessonShare | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as { id?: unknown; data?: unknown };
+  const data = item.data as LessonShareData | undefined;
+  if (typeof item.id !== "string" || !/^[a-f0-9]{24}$/i.test(item.id) || !data || typeof data !== "object" || !data.sheet) return null;
+  return { id: item.id.toLowerCase(), data };
+}
+
+/** The last shared plan on this browser, if any. */
+export function readSavedLessonShare(): SavedLessonShare | null {
+  try {
+    const raw = localStorage.getItem(SHARE_KEY);
+    return raw ? cleanSaved(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** All lesson plans shared from this browser, newest first. */
+export function readSavedShares(): SavedLessonShare[] {
+  try {
+    const raw = localStorage.getItem(SHARE_LIST_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    const list = Array.isArray(parsed) ? parsed.map(cleanSaved).filter((x): x is SavedLessonShare => x !== null) : [];
+    const single = readSavedLessonShare();
+    if (single && !list.some((x) => x.id === single.id)) list.unshift(single);
+    return list;
+  } catch {
+    const single = readSavedLessonShare();
+    return single ? [single] : [];
+  }
+}
+
+/** Save a shared plan, or replace the older copy with the same link. */
+export function rememberLessonShare(id: string, data: LessonShareData): void {
+  const entry: SavedLessonShare = { id, data };
+  try {
+    localStorage.setItem(SHARE_KEY, JSON.stringify(entry));
+    const rest = readSavedShares().filter((x) => x.id !== id);
+    localStorage.setItem(SHARE_LIST_KEY, JSON.stringify([entry, ...rest].slice(0, 40)));
+  } catch {
+    // The link still works on this page.
+  }
+}
+
+/** Remove one plan from this browser's list. The link on the server stays. */
+export function forgetLessonShare(id: string): void {
+  try {
+    const rest = readSavedShares().filter((x) => x.id !== id);
+    localStorage.setItem(SHARE_LIST_KEY, JSON.stringify(rest));
+    const single = readSavedLessonShare();
+    if (single?.id === id) localStorage.removeItem(SHARE_KEY);
+  } catch {
+    // Nothing else to do.
+  }
+}
+
+/** Find the 24-letter plan code inside a pasted link or code. */
+export function shareIdFromText(text: string): string {
+  const value = text.trim();
+  if (!value) return "";
+  const fromLink = /[?&]id=([a-f0-9]{24})/i.exec(value);
+  if (fromLink) return fromLink[1].toLowerCase();
+  const plain = /^([a-f0-9]{24})$/i.exec(value);
+  return plain ? plain[1].toLowerCase() : "";
+}
+
 /** The public link that opens the lesson plan for the headteacher. */
 export function lessonVetUrl(id: string): string {
   const desktop = Boolean((window as unknown as { shacomputecDesktop?: unknown }).shacomputecDesktop);

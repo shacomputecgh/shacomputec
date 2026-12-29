@@ -90,6 +90,7 @@ import { MockWASCE, WASSCEGrading, WASSCEReadiness, WASSCEResults } from "./page
 import Landing from "./pages/landing";
 import { PublicAdmissions } from "./pages/admissions";
 import HeadteacherVet from "./pages/headteacherVet";
+import LessonVetting from "./pages/lessonVetting";
 import { AdmissionAdmin } from "./pages/admissionAdmin";
 import { SmsCenter } from "./pages/integrations";
 import { useLicenseState } from "./lib/useLicense";
@@ -225,6 +226,7 @@ function Router() {
         <Route path="predictive" element={<Predictive />} />
 
         <Route path="ai-teacher" element={<AITeacher />} />
+        <Route path="lesson-vetting" element={<LessonVetting />} />
         <Route path="learning-hub" element={<GESHub />} />
         <Route path="cpd" element={<CPDPortal />} />
         <Route path="pre-training" element={<PreTraining />} />
