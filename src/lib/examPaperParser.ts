@@ -6,7 +6,7 @@ import type { QuestionType, Subject } from "./types";
 export interface ExamPaperSettings {
   exam: "BECE" | "WASSCE" | "Mock";
   subjectId: string;
-  level: "KG" | "Primary" | "JHS" | "SHS";
+  level: "KG" | "Primary" | "Basic" | "SHS";
   year?: string;
   /** Topic used when the paper has no "Topic 1: ..." headings. */
   topic?: string;

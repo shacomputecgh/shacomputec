@@ -169,7 +169,7 @@ export interface Teacher {
   signature?: string;
 }
 
-export type SubjectBand = "KG" | "Lower Primary" | "Upper Primary" | "JHS" | "SHS";
+export type SubjectBand = "KG" | "Lower Primary" | "Upper Primary" | "Basic" | "SHS";
 
 export interface Subject {
   id: string;
@@ -178,11 +178,11 @@ export interface Subject {
   bands?: SubjectBand[];
 }
 
-export type ClassLevel = "KG" | "Primary" | "JHS" | "SHS";
+export type ClassLevel = "KG" | "Primary" | "Basic" | "SHS";
 
 /** The label to show for a class level. The old JHS level now shows as Basic 7-9. */
 export function levelLabel(level: ClassLevel): string {
-  return level === "JHS" ? "Basic 7-9" : level;
+  return level === "Basic" ? "Basic 7-9" : level;
 }
 
 export interface SchoolClass {
@@ -939,7 +939,7 @@ export type QuestionType = "Objective" | "Short answer" | "Essay" | "Practical";
 export interface Question {
   id: string;
   subjectId: string;
-  level: "All" | "Primary" | "JHS" | "KG" | "SHS";
+  level: "All" | "Primary" | "Basic" | "KG" | "SHS";
   type: QuestionType;
   text: string;
   marks: number;

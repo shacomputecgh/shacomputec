@@ -24,14 +24,14 @@ export const UPLOAD_COLUMNS = [
 ];
 
 export const UPLOAD_TEMPLATE_ROWS: (string | number)[][] = [
-  ["BECE", "2024", "Mathematics", "JHS", "Fractions", "Objective", "Simplify: 1/2 + 1/4", "3/4", "2/6", "1/6", "2/4", "A", 1],
+  ["BECE", "2024", "Mathematics", "Basic", "Fractions", "Objective", "Simplify: 1/2 + 1/4", "3/4", "2/6", "1/6", "2/4", "A", 1],
   ["WASSCE", "2023", "English Language", "SHS", "Comprehension", "Objective", "Choose the word nearest in meaning to 'happy'.", "glad", "sad", "angry", "tired", "A", 1],
   ["WASSCE", "2022", "Economics", "SHS", "Inflation", "Short answer", "Explain two effects of inflation on a person with a fixed income.", "", "", "", "", "Inflation reduces the buying power of fixed income and makes savings lose value. Any two clear points, 2 marks each.", 4],
-  ["Mock", "2026", "Computing", "JHS", "Word Processing", "Practical", "Type the passage below in Microsoft Word, make the heading bold and centred, and save the file as MySchool.docx.", "", "", "", "", "A file saved with the correct name; the heading typed in bold and centred; the passage typed with correct spacing and spelling. Award marks for each correct step.", 10],
+  ["Mock", "2026", "Computing", "Basic", "Word Processing", "Practical", "Type the passage below in Microsoft Word, make the heading bold and centred, and save the file as MySchool.docx.", "", "", "", "", "A file saved with the correct name; the heading typed in bold and centred; the passage typed with correct spacing and spelling. Award marks for each correct step.", 10],
 ];
 
 const LETTERS = "ABCD";
-const LEVELS = ["KG", "Primary", "JHS", "SHS"] as const;
+const LEVELS = ["KG", "Primary", "Basic", "SHS"] as const;
 
 const COLUMN_ALIASES: Record<string, string[]> = {
   exam: ["exam", "examination", "exambody", "paper"],
@@ -121,11 +121,11 @@ function readRow(get: (key: string) => string, subjects: Subject[]): { question?
   }
   const exam: "BECE" | "WASSCE" | "Mock" = examRaw === "bece" ? "BECE" : examRaw === "wassce" ? "WASSCE" : "Mock";
 
-  let level: ParsedPastQuestion["level"] = exam === "WASSCE" ? "SHS" : "JHS";
+  let level: ParsedPastQuestion["level"] = exam === "WASSCE" ? "SHS" : "Basic";
   const levelRaw = get("level");
   if (levelRaw) {
     const found = LEVELS.find((x) => x.toLowerCase() === levelRaw.toLowerCase());
-    if (!found) return { error: "Level must be KG, Primary, JHS or SHS." };
+    if (!found) return { error: "Level must be KG, Primary, Basic or SHS." };
     level = found;
   }
 

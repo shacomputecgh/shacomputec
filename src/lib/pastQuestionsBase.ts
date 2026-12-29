@@ -25,7 +25,7 @@ const LETTERS = ["A", "B", "C", "D"];
 
 export function buildBank(
   exam: PastQuestionExam,
-  level: "JHS" | "SHS",
+  level: "Basic" | "SHS",
   prefix: string,
   groups: SubjectGroup[],
   fixedYear?: string

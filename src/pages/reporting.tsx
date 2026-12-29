@@ -180,7 +180,7 @@ export function Broadsheet() {
   const [busy, setBusy] = useState(false);
   const listed = classId ? subjectsForClass(db, classId) : [];
   // Basic 7 to 9 (JHS) also show the best six aggregate and the BECE aggregate.
-  const isJhs = db.classes.find((c) => c.id === classId)?.level === "JHS";
+  const isJhs = db.classes.find((c) => c.id === classId)?.level === "Basic";
 
   /** The grades of the subjects that have a mark, lowest first. */
   function rowGrades(studentId: string): { id: string; g: number }[] {

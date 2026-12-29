@@ -323,12 +323,12 @@ export function buildExtra(
     KG: [],
     "Lower Primary": ["eng", "mat", "sci", "owop", "rme", "art"],
     "Upper Primary": ["eng", "mat", "sci", "hist", "ict", "rme"],
-    JHS: ["eng", "mat", "sci", "soc", "ict", "rme"],
+    Basic: ["eng", "mat", "sci", "soc", "ict", "rme"],
     SHS: ["eng", "mat", "sci", "soc", "ict"],
   };
   const bandOf = (c: { name: string; level: string }): string => {
     if (c.level === "KG") return "KG";
-    if (c.level === "JHS") return "JHS";
+    if (c.level === "Basic") return "Basic";
     if (c.level === "SHS") return "SHS";
     return Number(c.name.match(/\d+/)?.[0] ?? "1") <= 3 ? "Lower Primary" : "Upper Primary";
   };
@@ -341,7 +341,7 @@ export function buildExtra(
       date: examDays[Math.floor(i / 2)] ?? examDays[0],
       start: i % 2 === 0 ? "08:30" : "11:00",
       duration: 90,
-      venue: c.level === "JHS" ? "Assembly hall" : "Classroom",
+      venue: c.level === "Basic" ? "Assembly hall" : "Classroom",
     }))
   );
 
@@ -561,22 +561,22 @@ export function buildExtra(
   const questionData: [string, Question["level"], Question["type"], string, number][] = [
     ["eng", "Primary", "Objective", "Choose the correct plural of 'child'. A. childs  B. children  C. childes", 1],
     ["eng", "Primary", "Short answer", "Write two sentences about your school.", 4],
-    ["eng", "JHS", "Essay", "Write a letter to your friend about your last holiday. Use about 150 words.", 10],
-    ["eng", "JHS", "Objective", "Which word is an adverb? A. quick  B. quickly  C. quickness", 1],
+    ["eng", "Basic", "Essay", "Write a letter to your friend about your last holiday. Use about 150 words.", 10],
+    ["eng", "Basic", "Objective", "Which word is an adverb? A. quick  B. quickly  C. quickness", 1],
     ["mat", "Primary", "Objective", "What is 7 x 8? A. 54  B. 56  C. 58", 1],
     ["mat", "Primary", "Short answer", "Add 2/5 and 1/5. Write the answer in its simplest form.", 3],
-    ["mat", "JHS", "Short answer", "Solve for x: 3x + 7 = 22.", 5],
-    ["mat", "JHS", "Essay", "A trader buys 40 bags of maize at GH₵120 each. Show the full working for the profit.", 10],
+    ["mat", "Basic", "Short answer", "Solve for x: 3x + 7 = 22.", 5],
+    ["mat", "Basic", "Essay", "A trader buys 40 bags of maize at GH₵120 each. Show the full working for the profit.", 10],
     ["sci", "Primary", "Objective", "Which part of the plant makes food? A. root  B. leaf  C. stem", 1],
     ["sci", "Primary", "Short answer", "Name three sources of water in your community.", 3],
-    ["sci", "JHS", "Short answer", "State two differences between living and non-living things.", 4],
-    ["sci", "JHS", "Essay", "Explain the water cycle with a labelled diagram.", 10],
+    ["sci", "Basic", "Short answer", "State two differences between living and non-living things.", 4],
+    ["sci", "Basic", "Essay", "Explain the water cycle with a labelled diagram.", 10],
     ["soc", "Primary", "Short answer", "Name the capital town of the Greater Accra Region.", 2],
-    ["soc", "JHS", "Objective", "The Volta River empties into the A. Atlantic Ocean  B. Lake Bosomtwe  C. Volta Lake", 1],
+    ["soc", "Basic", "Objective", "The Volta River empties into the A. Atlantic Ocean  B. Lake Bosomtwe  C. Volta Lake", 1],
     ["ict", "Primary", "Objective", "Which key moves the cursor to the next line? A. Shift  B. Enter  C. Tab", 1],
-    ["ict", "JHS", "Short answer", "Write the steps to save a document.", 4],
+    ["ict", "Basic", "Short answer", "Write the steps to save a document.", 4],
     ["rme", "Primary", "Short answer", "Name two ways to show respect to an elder.", 2],
-    ["rme", "JHS", "Essay", "Describe the importance of honesty in school life.", 8],
+    ["rme", "Basic", "Essay", "Describe the importance of honesty in school life.", 8],
     ["mat", "KG", "Objective", "Count the objects: how many apples? A. 3  B. 4  C. 5", 1],
     ["eng", "KG", "Short answer", "Say the sound of the letter 'b'. Give one word that starts with it.", 2],
   ];

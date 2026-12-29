@@ -10,7 +10,7 @@ import { Badge, Card, Empty, Field, Modal, PageHead, Stat } from "../components/
 /* ---------------- Question Bank ---------------- */
 
 const TYPES: QuestionType[] = ["Objective", "Short answer", "Essay", "Practical"];
-const LEVELS: Question["level"][] = ["All", "KG", "Primary", "JHS", "SHS"];
+const LEVELS: Question["level"][] = ["All", "KG", "Primary", "Basic", "SHS"];
 const EXAMS = ["All", "BECE", "WASSCE", "Mock"];
 const PAGE_SIZE = 25;
 
@@ -218,7 +218,7 @@ export function QuestionBank() {
               <label>Level</label>
               <select value={level} onChange={(e) => { setLevel(e.target.value); setTopic("All"); setPage(1); }}>
                 <option>All</option>
-                {LEVELS.filter((l) => l !== "All").map((l) => <option key={l} value={l}>{l === "JHS" ? "Basic 7-9" : l}</option>)}
+                {LEVELS.filter((l) => l !== "All").map((l) => <option key={l} value={l}>{l === "Basic" ? "Basic 7-9" : l}</option>)}
               </select>
             </div>
             <div className="field">
@@ -307,7 +307,7 @@ export function QuestionBank() {
             </Field>
             <Field label="Level">
               <select value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value as Question["level"] })}>
-                {LEVELS.map((l) => <option key={l} value={l}>{l === "JHS" ? "Basic 7-9" : l}</option>)}
+                {LEVELS.map((l) => <option key={l} value={l}>{l === "Basic" ? "Basic 7-9" : l}</option>)}
               </select>
             </Field>
           </div>

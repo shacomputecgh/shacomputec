@@ -96,14 +96,14 @@ export function publicSiteUrl(slug: string): string {
 const LEVEL_LABELS: Record<ClassLevel, string> = {
   KG: "Kindergarten",
   Primary: "Primary School",
-  JHS: "Basic 7-9",
+  Basic: "Basic 7-9",
   SHS: "Senior High School",
 };
 
 const LEVEL_BANDS: Record<ClassLevel, SubjectBand[]> = {
   KG: ["KG"],
   Primary: ["Lower Primary", "Upper Primary"],
-  JHS: ["JHS"],
+  Basic: ["Basic"],
   SHS: ["SHS"],
 };
 
@@ -137,7 +137,7 @@ function cleanLeaders(raw: unknown): WebsiteLeader[] {
 export function buildPublicSite(db: DB): PublicSiteData {
   const website: WebsiteSettings = { ...defaultWebsiteSettings(db.school), ...(db.website ?? {}) };
   const level: SchoolLevel = website.level === "shs" ? "shs" : "basic";
-  const order: ClassLevel[] = ["KG", "Primary", "JHS", "SHS"];
+  const order: ClassLevel[] = ["KG", "Primary", "Basic", "SHS"];
   const levels = order.map((band) => {
     const classes = db.classes.filter((c) => c.level === band);
     const names = Array.from(new Set(classes.map((c) => c.name))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -215,7 +215,7 @@ export function parsePublicSite(raw: unknown): PublicSiteData | null {
   const levels = levelsRaw
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
     .map((item) => ({
-      level: (item.level === "KG" || item.level === "Primary" || item.level === "JHS" || item.level === "SHS" ? item.level : "Primary") as ClassLevel,
+      level: (item.level === "KG" || item.level === "Primary" || item.level === "Basic" || item.level === "SHS" ? item.level : "Primary") as ClassLevel,
       label: text(item.label, "Classes"),
       classes: Array.isArray(item.classes) ? item.classes.filter((x): x is string => typeof x === "string") : [],
       subjects: Array.isArray(item.subjects) ? item.subjects.filter((x): x is string => typeof x === "string") : [],

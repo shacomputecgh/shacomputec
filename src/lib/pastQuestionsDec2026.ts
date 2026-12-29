@@ -115,7 +115,7 @@ const MOCK_SCIENCE: SubjectGroup[] = [
 ];
 
 export const SAMPLE_PAST_QUESTIONS = [
-  ...buildBank("BECE", "JHS", "pxb", BECE_COMPUTING, "2026"),
-  ...buildBank("Mock", "JHS", "pxm", MOCK_COMPUTING, "2026"),
-  ...buildBank("Mock", "JHS", "pxs", MOCK_SCIENCE, "2026"),
+  ...buildBank("BECE", "Basic", "pxb", BECE_COMPUTING, "2026"),
+  ...buildBank("Mock", "Basic", "pxm", MOCK_COMPUTING, "2026"),
+  ...buildBank("Mock", "Basic", "pxs", MOCK_SCIENCE, "2026"),
 ];

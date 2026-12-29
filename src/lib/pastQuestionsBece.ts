@@ -387,6 +387,6 @@ const EXTRA_GROUPS: SubjectGroup[] = [
 ];
 
 export const BECE_PAST_QUESTIONS = [
-  ...buildBank("BECE", "JHS", "pb", GROUPS),
-  ...buildBank("BECE", "JHS", "pbx", EXTRA_GROUPS),
+  ...buildBank("BECE", "Basic", "pb", GROUPS),
+  ...buildBank("BECE", "Basic", "pbx", EXTRA_GROUPS),
 ];

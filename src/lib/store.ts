@@ -116,6 +116,31 @@ export function loadDB(seed: DB): DB {
       localStorage.setItem(basicGradesKey, "1");
       if (renamed) filledLists = true;
     }
+    // Older school files use the level name JHS. The system now calls it Basic.
+    const jhsToBasicKey = "sunrise.jhs-to-basic.v1";
+    if (!localStorage.getItem(jhsToBasicKey)) {
+      let changed = false;
+      if (Array.isArray(parsed.classes)) {
+        for (const c of parsed.classes) {
+          if ((c.level as string) === "JHS") { c.level = "Basic"; changed = true; }
+        }
+      }
+      if (Array.isArray(parsed.subjects)) {
+        for (const s of parsed.subjects) {
+          if (Array.isArray(s.bands)) {
+            s.bands = s.bands.map((b: string) => (b === "JHS" ? "Basic" : b)) as SubjectBand[];
+            changed = true;
+          }
+        }
+      }
+      if (Array.isArray(parsed.questions)) {
+        for (const q of parsed.questions) {
+          if ((q.level as string) === "JHS") { q.level = "Basic"; changed = true; }
+        }
+      }
+      localStorage.setItem(jhsToBasicKey, "1");
+      if (changed) filledLists = true;
+    }
     // Add SHS subjects once, so older school data can run SHS classes too.
     const shsKey = "sunrise.shs-subjects.v1";
     if (!localStorage.getItem(shsKey) && Array.isArray(parsed.subjects)) {
@@ -644,7 +669,7 @@ export function classLevelFor(rawName: string, fallback: ClassLevel): ClassLevel
   const name = rawName.trim();
   if (/^kg\b/i.test(name)) return "KG";
   if (/^primary\b/i.test(name)) return "Primary";
-  if (/^(basic\s*[789]|jhs)\b/i.test(name)) return "JHS";
+  if (/^(basic\s*[789]|jhs)\b/i.test(name)) return "Basic";
   if (/^shs\b/i.test(name)) return "SHS";
   return fallback;
 }
@@ -667,7 +692,7 @@ export const GRADE_NAMES = [
   "SHS 3",
 ];
 
-const LEVEL_ORDER: Record<string, number> = { KG: 0, Primary: 1, JHS: 2, SHS: 3 };
+const LEVEL_ORDER: Record<string, number> = { KG: 0, Primary: 1, Basic: 2, SHS: 3 };
 
 /** True for the final basic class: Basic 9 (older files call it JHS 3). */
 export function isBasic9(name: string | undefined): boolean {
@@ -705,7 +730,7 @@ export function subjectBand(db: DB, classId: string): SubjectBand | null {
   const classroom = db.classes.find((c) => c.id === classId);
   if (!classroom) return null;
   if (classroom.level === "KG") return "KG";
-  if (classroom.level === "JHS") return "JHS";
+  if (classroom.level === "Basic") return "Basic";
   if (classroom.level === "SHS") return "SHS";
   const n = Number(classroom.name.match(/\d+/)?.[0] ?? "1");
   return n <= 3 ? "Lower Primary" : "Upper Primary";
@@ -828,10 +853,10 @@ export function shsAllSubjects(db: DB): Subject[] {
  * the examination.
  */
 export function jhsSubjects(db: DB): Subject[] {
-  const all = db.subjects.filter((s) => !s.bands || s.bands.includes("JHS"));
+  const all = db.subjects.filter((s) => !s.bands || s.bands.includes("Basic"));
   const candidates = db.classes.filter((c) => isBasic9(c.name));
   const marked = new Set<string>();
-  for (const c of candidates.length ? candidates : db.classes.filter((c) => c.level === "JHS")) {
+  for (const c of candidates.length ? candidates : db.classes.filter((c) => c.level === "Basic")) {
     for (const id of markedSubjectIds(db, c.id)) marked.add(id);
   }
   const languageChosen = all.some((s) => s.id.startsWith("gh-") && marked.has(s.id));
@@ -1152,9 +1177,9 @@ export function nextClassFor(db: DB, classId: string): SchoolClass | null {
   let nextBase = "";
   if (prefix === "KG") nextBase = num === 1 ? "KG 2" : "Primary 1";
   else if (prefix === "Primary") nextBase = num === 6 ? "Basic 7" : `Primary ${num + 1}`;
-  else if (prefix === "Basic" || prefix === "JHS") {
+  else if (prefix === "Basic" || prefix === "Basic") {
     // Older files name this level JHS 1 to JHS 3.
-    const grade = prefix === "JHS" ? num + 6 : num;
+    const grade = prefix === "Basic" ? num + 6 : num;
     if (grade >= 9) return null;
     nextBase = `Basic ${grade + 1}`;
   } else if (prefix === "SHS") {

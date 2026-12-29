@@ -15,7 +15,7 @@ import type {
 import { buildExtra } from "./extra";
 import { fixTimetableClashes } from "./schedule";
 
-const ALL_BANDS: SubjectBand[] = ["KG", "Lower Primary", "Upper Primary", "JHS", "SHS"];
+const ALL_BANDS: SubjectBand[] = ["KG", "Lower Primary", "Upper Primary", "Basic", "SHS"];
 
 export const GHANAIAN_LANGUAGES: Subject[] = [
   { id: "gh-asante", name: "Akan (Asante Twi)", bands: ALL_BANDS },
@@ -36,23 +36,24 @@ const subjects: Subject[] = [
   { id: "lit", name: "Language and Literacy", bands: ["KG"] },
   { id: "num", name: "Numeracy", bands: ["KG"] },
   // Lower and upper primary
-  { id: "eng", name: "English Language", bands: ["Lower Primary", "Upper Primary", "JHS", "SHS"] },
-  { id: "mat", name: "Mathematics", bands: ["Lower Primary", "Upper Primary", "JHS", "SHS"] },
-  { id: "sci", name: "Science", bands: ["Lower Primary", "Upper Primary", "JHS", "SHS"] },
+  { id: "eng", name: "English Language", bands: ["Lower Primary", "Upper Primary", "Basic", "SHS"] },
+  { id: "mat", name: "Mathematics", bands: ["Lower Primary", "Upper Primary", "Basic", "SHS"] },
+  { id: "sci", name: "Science", bands: ["Lower Primary", "Upper Primary", "Basic", "SHS"] },
   { id: "hist", name: "History", bands: ["Lower Primary", "Upper Primary", "SHS"] },
   { id: "art", name: "Creative Arts", bands: ["KG", "Lower Primary", "Upper Primary"] },
   { id: "owop", name: "Our World and Our People", bands: ["KG", "Lower Primary"] },
   { id: "pe", name: "Physical Education", bands: ["KG", "Lower Primary", "Upper Primary"] },
-  { id: "ict", name: "Computing", bands: ["Upper Primary", "JHS", "SHS"] },
-  { id: "rme", name: "Religious and Moral Education", bands: ["Lower Primary", "Upper Primary", "JHS"] },
-  { id: "fre", name: "French Language", bands: ["Upper Primary", "JHS", "SHS"] },
+  { id: "ict", name: "Computing", bands: ["Upper Primary", "Basic", "SHS"] },
+  { id: "rme", name: "Religious and Moral Education", bands: ["Lower Primary", "Upper Primary", "Basic"] },
+  { id: "fre", name: "French Language", bands: ["Upper Primary", "Basic", "SHS"] },
   // Junior High School (Common Core Programme)
-  { id: "soc", name: "Social Studies", bands: ["JHS", "SHS"] },
-  { id: "cad", name: "Creative Arts and Design", bands: ["JHS"] },
-  { id: "ct", name: "Career Technology", bands: ["JHS"] },
-  { id: "arabic", name: "Arabic", bands: ["JHS", "SHS"] },
-  { id: "phe", name: "Physical and Health Education", bands: ["JHS"] },
+  { id: "soc", name: "Social Studies", bands: ["Basic", "SHS"] },
+  { id: "cad", name: "Creative Arts and Design", bands: ["Basic"] },
+  { id: "ct", name: "Career Technology", bands: ["Basic"] },
+  { id: "arabic", name: "Arabic", bands: ["Basic", "SHS"] },
+  { id: "phe", name: "Physical and Health Education", bands: ["Basic"] },
   // Senior High School (core and elective subjects)
+  { id: "gsci", name: "General Science", bands: ["SHS"] },
   { id: "phy", name: "Physics", bands: ["SHS"] },
   { id: "chem", name: "Chemistry", bands: ["SHS"] },
   { id: "bio", name: "Biology", bands: ["SHS"] },
@@ -90,7 +91,7 @@ function buildClassList(): { name: string; level: SchoolClass["level"]; fee: num
     }
   }
   for (let n = 1; n <= 3; n++) {
-    for (const stream of streams) out.push({ name: `Basic ${n + 6}${stream}`, level: "JHS", fee: n === 3 ? 420 : 380 });
+    for (const stream of streams) out.push({ name: `Basic ${n + 6}${stream}`, level: "Basic", fee: n === 3 ? 420 : 380 });
   }
   return out;
 }
@@ -192,7 +193,7 @@ export function buildSeed(): DB {
 
   const bandOf = (c: SchoolClass): SubjectBand => {
     if (c.level === "KG") return "KG";
-    if (c.level === "JHS") return "JHS";
+    if (c.level === "Basic") return "Basic";
     const n = Number(c.name.match(/\d+/)?.[0] ?? "1");
     return n <= 3 ? "Lower Primary" : "Upper Primary";
   };
@@ -285,8 +286,8 @@ export function buildSeed(): DB {
     const band: SubjectBand =
       classroom.level === "KG"
         ? "KG"
-        : classroom.level === "JHS"
-          ? "JHS"
+        : classroom.level === "Basic"
+          ? "Basic"
           : Number(classroom.name.match(/\d+/)?.[0] ?? "1") <= 3
             ? "Lower Primary"
             : "Upper Primary";

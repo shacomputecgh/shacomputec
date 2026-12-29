@@ -24,7 +24,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
   const [pdfMsg, setPdfMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pdfExam, setPdfExam] = useState<"BECE" | "WASSCE" | "Mock">("Mock");
   const [pdfSubject, setPdfSubject] = useState(() => (rawDb.subjects.some((s) => s.id === "ict") ? "ict" : rawDb.subjects[0]?.id ?? ""));
-  const [pdfLevel, setPdfLevel] = useState<"KG" | "Primary" | "JHS" | "SHS">("JHS");
+  const [pdfLevel, setPdfLevel] = useState<"KG" | "Primary" | "Basic" | "SHS">("Basic");
   const [pdfYear, setPdfYear] = useState(() => new Date().getFullYear().toString());
   const [pdfTopic, setPdfTopic] = useState("");
   const [pdfWrittenType, setPdfWrittenType] = useState<"Short answer" | "Essay" | "Practical">("Short answer");
@@ -297,7 +297,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
             onChange={(e) => {
               const value = e.target.value as "BECE" | "WASSCE" | "Mock";
               setPdfExam(value);
-              setPdfLevel(value === "WASSCE" ? "SHS" : "JHS");
+              setPdfLevel(value === "WASSCE" ? "SHS" : "Basic");
             }}
           >
             <option value="BECE">BECE</option>
@@ -311,10 +311,10 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
           </select>
         </Field>
         <Field label="Level">
-          <select value={pdfLevel} onChange={(e) => setPdfLevel(e.target.value as "KG" | "Primary" | "JHS" | "SHS")}>
+          <select value={pdfLevel} onChange={(e) => setPdfLevel(e.target.value as "KG" | "Primary" | "Basic" | "SHS")}>
             <option>KG</option>
             <option>Primary</option>
-            <option value="JHS">Basic 7-9</option>
+            <option value="Basic">Basic 7-9</option>
             <option>SHS</option>
           </select>
         </Field>

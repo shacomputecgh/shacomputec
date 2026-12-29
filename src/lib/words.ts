@@ -46,7 +46,7 @@ const tw: Dict = {
   "qualification": "nteteeɛ", "institution": "sukuu", "password": "nsɛmfua", "welcome": "akwaaba",
   "loading": "retwɛn", "saved": "wasie",
   "girl": "ɔbaa", "boy": "ɔbarima", "pass": "twa mu", "fail": "fɛ", "after": "akyi", "before": "anim", "out": "mu", "above": "so", "below": "ase", "week": "nnawɔtwe", "early": "ntɛm", "records": "nkrataa", "guardians": "ahwɛfoɔ",
-  "monday": "Dwoada", "tuesday": "Benada", "wednesday": "Wukuada", "thursday": "Yawoada", "friday": "Fiada", "saturday": "Memeneda", "sunday": "Kwasiada", "january": "Ɔpɛpɔn", "february": "Ɔgyefuo", "march": "Ɔbenem", "april": "Oforisuo", "may": "Kɔtɔnimma", "june": "Ayɛwohomumu", "july": "Kutawonsa", "august": "Ɔsanaa", "september": "Ɛbɔ", "october": "Ahinime", "november": "Obubuo", "december": "Ɔpɛnimma", "standing": "tebea", "junior": "JHS", "high": "sukuu kɛseɛ",
+  "monday": "Dwoada", "tuesday": "Benada", "wednesday": "Wukuada", "thursday": "Yawoada", "friday": "Fiada", "saturday": "Memeneda", "sunday": "Kwasiada", "january": "Ɔpɛpɔn", "february": "Ɔgyefuo", "march": "Ɔbenem", "april": "Oforisuo", "may": "Kɔtɔnimma", "june": "Ayɛwohomumu", "july": "Kutawonsa", "august": "Ɔsanaa", "september": "Ɛbɔ", "october": "Ahinime", "november": "Obubuo", "december": "Ɔpɛnimma", "standing": "tebea", "junior": "Basic", "high": "sukuu kɛseɛ",
 };
 
 const fat: Dict = { ...tw, "class": "kalase", "school": "skuu", "teacher": "ɔkyerɛkyerɛnyi" };

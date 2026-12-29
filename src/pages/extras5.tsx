@@ -49,7 +49,7 @@ export function SituationalReport() {
   const levels = [
     { name: "KG", ids: db.classes.filter((c) => c.level === "KG").map((c) => c.id) },
     { name: "Primary", ids: db.classes.filter((c) => c.level === "Primary").map((c) => c.id) },
-    { name: "Basic 7-9", ids: db.classes.filter((c) => c.level === "JHS").map((c) => c.id) },
+    { name: "Basic 7-9", ids: db.classes.filter((c) => c.level === "Basic").map((c) => c.id) },
     { name: "SHS", ids: db.classes.filter((c) => c.level === "SHS").map((c) => c.id) },
   ].filter((g) => g.ids.length > 0).map((g) => ({ ...g, count: active.filter((s) => g.ids.includes(s.classId)).length }));
 

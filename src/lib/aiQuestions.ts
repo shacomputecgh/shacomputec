@@ -33,7 +33,7 @@ export interface FileQuestionSettings {
   exam: "BECE" | "WASSCE" | "Mock";
   subjectId: string;
   subjectName: string;
-  level: "KG" | "Primary" | "JHS" | "SHS";
+  level: "KG" | "Primary" | "Basic" | "SHS";
   year?: string;
   topic?: string;
   writtenMarks?: number;
@@ -42,7 +42,7 @@ export interface FileQuestionSettings {
 interface MapSettings {
   exam: "BECE" | "WASSCE" | "Mock";
   subjectId: string;
-  level: "KG" | "Primary" | "JHS" | "SHS";
+  level: "KG" | "Primary" | "Basic" | "SHS";
   year?: string;
   topic?: string;
   writtenMarks?: number;
@@ -155,8 +155,8 @@ function normaliseType(value: unknown): QuestionType {
   return "Short answer";
 }
 
-function readLevel(value: string): "KG" | "Primary" | "JHS" | "SHS" {
-  return value === "KG" || value === "Primary" || value === "SHS" ? value : "JHS";
+function readLevel(value: string): "KG" | "Primary" | "Basic" | "SHS" {
+  return value === "KG" || value === "Primary" || value === "SHS" ? value : "Basic";
 }
 
 function mapAIQuestions(

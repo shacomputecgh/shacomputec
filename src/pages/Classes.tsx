@@ -117,7 +117,7 @@ export default function Classes() {
   const classes = level === "All" ? all : all.filter((c) => c.level === level);
   /** Pupils in the classes on show, not in the whole school. */
   const pupilCount = classes.reduce((sum, c) => sum + studentsInClass(db, c.id).length, 0);
-  const levels = (["KG", "Primary", "JHS", "SHS"] as const)
+  const levels = (["KG", "Primary", "Basic", "SHS"] as const)
     .map((name) => ({ name, classes: classes.filter((c) => c.level === name) }))
     .filter((l) => l.classes.length > 0);
 
@@ -144,7 +144,7 @@ export default function Classes() {
             }}
           >
             <option>All</option>
-            {isShs ? <option>SHS</option> : <><option>KG</option><option>Primary</option><option value="JHS">Basic 7-9</option></>}
+            {isShs ? <option>SHS</option> : <><option>KG</option><option>Primary</option><option value="Basic">Basic 7-9</option></>}
           </select>
         </div>
         <div className="field" style={{ minWidth: 180 }}>

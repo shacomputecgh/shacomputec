@@ -65,7 +65,7 @@ export default function EditClass() {
   }
 
   const fullName = name.trim() + (stream || "");
-  const level = /^shs\b/i.test(name.trim()) ? "SHS" : /^kg\b/i.test(name.trim()) ? "KG" : /^primary\b/i.test(name.trim()) ? "Primary" : /^(basic\s*[789]|jhs)\b/i.test(name.trim()) ? "JHS" : classroom.level;
+  const level = /^shs\b/i.test(name.trim()) ? "SHS" : /^kg\b/i.test(name.trim()) ? "KG" : /^primary\b/i.test(name.trim()) ? "Primary" : /^(basic\s*[789]|jhs)\b/i.test(name.trim()) ? "Basic" : classroom.level;
   const shsElectiveOptions = db.subjects.filter(
     (s) => s.bands?.includes("SHS") && !SHS_CORE_SUBJECTS.includes(s.id) && !s.id.startsWith("gh-") && s.id !== "fre" && s.id !== "arabic"
   );

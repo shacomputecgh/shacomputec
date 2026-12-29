@@ -2,10 +2,16 @@
 export interface CurriculumStrand {
   name: string;
   subStrands: string[];
+  /** Content standards for this strand (NaCCA). */
+  contentStandards?: string[];
+  /** Learning indicators for this strand (NaCCA). */
+  learningIndicators?: string[];
+  /** Exemplars for this strand (NaCCA). */
+  exemplars?: string[];
 }
 
 /** Class band used for curriculum lookup. */
-export type CurriculumBand = "lower" | "upper" | "jhs";
+export type CurriculumBand = "lower" | "upper" | "basic" | "shs";
 
 /** Map a class name to its curriculum band. */
 export function curriculumBand(className: string): CurriculumBand | null {
@@ -17,11 +23,12 @@ export function curriculumBand(className: string): CurriculumBand | null {
     return n <= 3 ? "lower" : "upper";
   }
   if (lower.startsWith("basic") || lower.includes("basic")) {
-    if (Number.isNaN(n)) return "jhs";
+    if (Number.isNaN(n)) return "basic";
     if (n <= 3) return "lower";
     if (n <= 6) return "upper";
-    return "jhs";
+    return "basic";
   }
+  if (lower.startsWith("shs")) return "shs";
   return null;
 }
 
@@ -89,7 +96,7 @@ export const CURRICULUM: Record<CurriculumBand, Record<string, CurriculumStrand[
       { name: "Health and Safety in Using ICT Tools", subStrands: ["Health and Safety in the Use of ICT Tools"] },
     ],
   },
-  jhs: {
+  basic: {
     "English Language": [
       { name: "Oral Language (Listening and Speaking)", subStrands: ["Conversation / Everyday Discourse", "Listening Comprehension", "Speaking Skills"] },
       { name: "Reading", subStrands: ["Reading", "Comprehension"] },
@@ -163,6 +170,12 @@ export const CURRICULUM: Record<CurriculumBand, Record<string, CurriculumStrand[
       { name: "L'environnement", subStrands: ["L'environnement"] },
       { name: "Les activites", subStrands: ["Les activites"] },
       { name: "L'expression orale et ecrite", subStrands: ["L'expression orale et ecrite"] },
+    ],
+  },
+  shs: {
+    "General Science": [
+      { name: "Exploring Materials", subStrands: ["Science and Materials in Nature"] },
+      { name: "Processes for Living", subStrands: ["Essentials for Survival"] },
     ],
   },
 };

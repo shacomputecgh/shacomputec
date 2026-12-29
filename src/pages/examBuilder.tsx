@@ -101,11 +101,11 @@ export function ExamBuilder() {
     exam === "WASSCE"
       ? "SHS"
       : exam === "BECE"
-        ? "JHS"
+        ? "Basic"
         : exam === "Mock"
-          ? subject?.bands && !subject.bands.includes("JHS") && subject.bands.includes("SHS")
+          ? subject?.bands && !subject.bands.includes("Basic") && subject.bands.includes("SHS")
             ? "SHS"
-            : "JHS"
+            : "Basic"
           : "All";
 
   function changeExam(value: PaperExam) {
