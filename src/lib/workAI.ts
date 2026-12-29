@@ -714,7 +714,7 @@ export async function draftLessonPlan(
           ? "Senior High School (SHS 1 to 3). Use the GES Senior High School curriculum for this class."
           : "Basic school (KG to JHS). Use the GES curriculum for the class.";
   const sheetShape =
-    '{"strand":"...","subStrand":"...","contentStandard":"...","indicator":"...","lesson":"1 of 2","performanceIndicator":"...","coreCompetencies":"...","newWords":"...","reference":"...","starter":{"label":"Starter (5mins)","paragraphs":["..."]},"main":{"label":"Main (35mins)","paragraphs":["..."]},"resources":"...","progression":"...","assessment":["..."],"reflection":{"label":"Reflection (10mins)","paragraphs":["..."]},"homework":["..."],"crossCurriculum":"...","misconceptions":"..."}';
+    '{"strand":"...","subStrand":"...","contentStandard":"...","indicator":"...","lesson":"1 of 2","performanceIndicator":"...","coreCompetencies":"...","newWords":"...","reference":"...","starter":{"label":"Starter (5mins)","paragraphs":["..."]},"main":{"label":"Main (35mins)","paragraphs":["..."]},"resources":"...","progression":"...","assessment":["..."],"reflection":{"label":"Reflection (10mins)","paragraphs":["..."]},"homework":["..."],"crossCurriculum":"...","misconceptions":"...","imagePrompt":"..."}';
   const prompt = hasSample
     ? [
         "Copy the teacher's sample lesson plan format exactly. Use simple English. The plan is for a Ghana Education Service (GES) school.",
@@ -725,6 +725,7 @@ export async function draftLessonPlan(
         `Every field must fit the selected class ${input.className} and its subject ${input.subject}: Strand, Sub Strand, Content Standard, Indicator, Performance Indicator, Core Competencies, New words, Reference, activities, assessment, homework and misconceptions. Use the GES curriculum for this class and subject. Do not copy the class, subject content or standard codes of the sample when they are for another class. If you are not sure of an official GES code, write the standard in words without a code. Never invent a code.`,
         metaBlock,
         `Write new content for the new lesson in every field. Match the sample: starter and main are activity paragraphs under the given short bold labels, resources is a short note (for example "Pictures and videos"), progression is a short paragraph saying what the learner will be able to do, assessment is 4 numbered questions, reflection is 2 short paragraphs, homework is 4 practice tasks, crossCurriculum and misconceptions are short (use "None" when there is none).`,
+        "A good teacher uses a picture to show the lesson. Add an imagePrompt: a short search phrase of 3 to 6 words for one clear, real picture that fits the topic and class (for example 'children adding fractions with paper circles' or 'apple cut into two halves'). The app puts this picture in the Resources column. Leave imagePrompt empty only when no picture can help the lesson.",
         `Use "${learners}" throughout. Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Do not copy the sample topic, examples, numbers, page numbers or sentences. If a sub-topic is given, write the plan for that sub-topic.`,
         "Do not invent facts about the learners. Keep each paragraph short and keep the whole plan short enough to fit on two A4 pages.",
         "SAMPLE LESSON PLAN TEXT (in page order; [TABLE] marks a table):",
@@ -739,6 +740,7 @@ export async function draftLessonPlan(
         `Every field must fit the selected class ${input.className} and its subject ${input.subject}: Strand, Sub Strand, Content Standard, Indicator, Performance Indicator, Core Competencies, New words, Reference, activities, assessment and homework. Use the GES curriculum for this class and subject. If you are not sure of an official GES code, write the standard in words without a code. Never invent a code.`,
         metaBlock,
         `Use "${learners}" throughout. Starter and main are activity paragraphs under the given short bold labels. Resources is a short note (for example "Pictures and videos"). Progression is a short paragraph saying what the learner will be able to do. Assessment is 4 numbered questions. Reflection is 2 short paragraphs. Homework is 4 practice tasks. crossCurriculum and misconceptions are short (use "None" when there is none). Match the ${stageText} level.`,
+        "A good teacher uses a picture to show the lesson. Add an imagePrompt: a short search phrase of 3 to 6 words for one clear, real picture that fits the topic and class. The app puts this picture in the Resources column. Leave imagePrompt empty only when no picture can help the lesson.",
         "Use only the topic and class given. Do not invent facts about the learners.",
       ].join("\n");
 

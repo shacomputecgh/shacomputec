@@ -18,7 +18,45 @@ export interface LessonWordData {
   subStrand: string;
   /** "Learner" for basic schools, "Student" for SHS. */
   difficultyWord: string;
+  /** Picture URL for the Resources column, if any. */
+  image?: string;
   sheet: LessonSheet;
+}
+
+/** Load a picture and crop it to 4:3, so it fits the narrow Resources column neatly. */
+async function loadCrop(url: string, width: number): Promise<{ data: Uint8Array; width: number; height: number } | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const bitmap = await createImageBitmap(blob);
+    const ratio = 4 / 3;
+    const sw = bitmap.width;
+    const sh = bitmap.height;
+    if (!sw || !sh) return null;
+    let cw = sw;
+    let ch = Math.round(sw / ratio);
+    if (ch > sh) {
+      ch = sh;
+      cw = Math.round(sh * ratio);
+    }
+    const sx = Math.round((sw - cw) / 2);
+    const sy = Math.round((sh - ch) / 2);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = Math.round(width / ratio);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
+    if (typeof bitmap.close === "function") bitmap.close();
+    const out = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92));
+    if (!out) return null;
+    return { data: new Uint8Array(await out.arrayBuffer()), width: canvas.width, height: canvas.height };
+  } catch {
+    return null;
+  }
 }
 
 /** Build a Word .docx file of the GES weekly lesson note, in the same layout as the print. */
@@ -57,6 +95,9 @@ export async function downloadLessonWord(data: LessonWordData, filename: string)
     para([run(`${label}:`, { bold: true })]),
     para([run(value || " ")]),
   ];
+
+  const { ImageRun } = docx;
+  const picture = data.image ? await loadCrop(data.image, 108) : null;
 
   const children: unknown[] = [];
   const center = AlignmentType.CENTER;
@@ -150,7 +191,26 @@ export async function downloadLessonWord(data: LessonWordData, filename: string)
       new TableRow({
         children: [
           cell(activityChildren, { width: 70 }),
-          cell([para([run(s.resources || " ")])], { width: 15 }),
+          cell(
+            [
+              ...(picture
+                ? [
+                    new Paragraph({
+                      spacing: { after: 80 },
+                      children: [
+                        new ImageRun({
+                          type: "jpg",
+                          data: picture.data,
+                          transformation: { width: picture.width, height: picture.height },
+                        }),
+                      ],
+                    }),
+                  ]
+                : []),
+              para([run(s.resources || " ")]),
+            ],
+            { width: 15 }
+          ),
           cell([para([run(s.progression || " ")])], { width: 15 }),
         ],
       }),

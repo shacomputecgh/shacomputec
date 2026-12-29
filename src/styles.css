@@ -1842,6 +1842,8 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .lesson-sheet .ls-bullets { margin: 0; padding-left: 22px; }
 .lesson-sheet .ls-bullets li { margin-bottom: 2px; }
 .lesson-sheet .lesson-image { max-width: 100%; height: auto; margin: 6px 0; border: 1px solid #000; display: block; }
+/* The lesson picture sits in the Resources column, cropped to 4:3 so the table never changes size. */
+.lesson-sheet .ls-resource-img { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; margin: 0 0 5px; }
 /* Edit form for the lesson plan. It never prints or enters the saved PDF. */
 .lesson-editor { border: 1px solid #dbe2ee; border-radius: 8px; background: #f8fafc; padding: 12px; margin: 0 0 14px; }
 .lesson-editor textarea { min-height: 44px; resize: vertical; }

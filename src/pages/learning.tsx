@@ -148,7 +148,6 @@ function LessonNote(props: {
           <tr><td colSpan={20} className="ls-blank">&nbsp;</td></tr>
         </tbody>
       </table>
-      {image ? <img className="lesson-image" src={image} alt="" crossOrigin="anonymous" /> : null}
       <table className="ls-main">
         <colgroup>
           <col style={{ width: "70%" }} />
@@ -184,7 +183,10 @@ function LessonNote(props: {
                 {sheet.reflection.paragraphs.filter((p) => p.trim()).map((p, i) => <p key={i}>{p}</p>)}
               </div>
             </td>
-            <td>{sheet.resources}</td>
+            <td className="ls-resource">
+              {image ? <img className="ls-resource-img" src={image} alt="" crossOrigin="anonymous" /> : null}
+              {sheet.resources}
+            </td>
             <td>{sheet.progression}</td>
           </tr>
         </tbody>
@@ -391,20 +393,13 @@ export function AITeacher() {
     setPlan(result.value);
     setEditing(false);
     setPlanImages(sample?.images ?? []);
-    const slots: { key: string; prompt: string }[] = [];
-    if (result.value.imagePrompt) slots.push({ key: "top", prompt: result.value.imagePrompt });
-    result.value.sections?.forEach((section, i) => {
-      if (section.imagePrompt) slots.push({ key: `section-${i}`, prompt: section.imagePrompt });
-    });
-    setWebImageLoading(slots.length > 0);
+    // A picture for the Resources column. Use the AI phrase, or the topic when the AI gave none.
+    const imagePrompt = result.value.imagePrompt || title;
+    setWebImageLoading(true);
     setWebImages({});
-    if (slots.length) {
-      const entries = await Promise.all(slots.map(async (slot) => [slot.key, await searchImage(slot.prompt)] as const));
-      const map: Record<string, string> = {};
-      for (const [k, v] of entries) if (v) map[k] = v;
-      setWebImages(map);
-      setWebImageLoading(false);
-    }
+    const picture = await searchImage(imagePrompt);
+    if (picture) setWebImages({ top: picture });
+    setWebImageLoading(false);
     const engine = result.source === "live" ? "live AI" : "built-in AI";
     const warning = result.liveError ? ` Live AI failed: ${result.liveError}` : "";
     const formatNote = sample
@@ -445,6 +440,10 @@ export function AITeacher() {
         classSize: classSize.trim() || (enrolled ? String(enrolled) : ""),
         subStrand: subStrand.trim() || plan.sheet.subStrand,
         difficultyWord: isShs ? "Student" : "Learner",
+        image:
+          plan.image !== undefined && planImages[plan.image]
+            ? planImages[plan.image]
+            : webImages["top"],
         sheet: plan.sheet,
       },
       `Lesson-notes-${safeName(classroom)}-${safeName(subject)}.docx`
@@ -528,10 +527,10 @@ export function AITeacher() {
                   <button className="btn btn-sm" onClick={() => setEditing((v) => !v)}>
                     {editing ? "Done editing" : "Edit"}
                   </button>
-                  <button className="btn btn-sm" onClick={() => void onWord()}>
+                  <button className="btn btn-sm" onClick={() => void onWord()} disabled={webImageLoading}>
                     Word
                   </button>
-                  <button className="btn btn-sm" onClick={() => void saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(classroom)}-${safeName(subject)}.pdf`)}>
+                  <button className="btn btn-sm" onClick={() => void saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(classroom)}-${safeName(subject)}.pdf`)} disabled={webImageLoading}>
                     PDF
                   </button>
                   <button className="btn btn-sm" onClick={printLessonPlan}>
@@ -653,7 +652,7 @@ export function AITeacher() {
                         : undefined
                   }
                 />
-                {plan.imagePrompt && webImageLoading ? (
+                {webImageLoading ? (
                   <p className="muted no-print" style={{ fontSize: 12 }}>Loading picture…</p>
                 ) : null}
                 <p className="muted no-print" style={{ marginBottom: 0 }}>Teacher note: change the examples to fit your class and the scheme of work.</p>
