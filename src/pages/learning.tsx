@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { printPage, printLessonPlan, savePagePdf, saveLessonPlanPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
-import { classNameById, newId, todayISO } from "../lib/store";
+import { classNameById, newId, studentsInClass, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { draftLessonPlan } from "../lib/workAI";
 import { searchImage } from "../lib/imageSearch";
@@ -237,6 +237,7 @@ export function AITeacher() {
   const chosenClass = db.classes.find((c) => c.id === classId);
   const isShs = chosenClass ? chosenClass.level === "SHS" : db.school.level === "shs";
   const stage = isShs ? "shs" : "basic";
+  const enrolled = studentsInClass(db, classId).length;
   // SHS classes use "students". Basic classes use "pupils".
   const learners = isShs ? "students" : "pupils";
 
@@ -325,6 +326,8 @@ export function AITeacher() {
         `Homework: ${pick(PLAN_STEPS.homework, 5)}`,
       ],
       sheet: {
+        strand: strand.trim(),
+        subStrand: subStrand.trim(),
         contentStandard: `Demonstrate understanding of ${lower} at the ${classroom} level.`,
         indicator: `Explain the key ideas of ${lower} and use them in simple tasks.`,
         lesson: "1 of 2",
@@ -520,9 +523,9 @@ export function AITeacher() {
                   weekEnding={weekEnding}
                   day={day}
                   duration={duration}
-                  strand={strand}
-                  classSize={classSize}
-                  subStrand={subStrand}
+                  strand={strand.trim() || plan.sheet.strand}
+                  classSize={classSize.trim() || (enrolled ? String(enrolled) : "")}
+                  subStrand={subStrand.trim() || plan.sheet.subStrand}
                   image={
                     plan.image !== undefined && planImages[plan.image]
                       ? planImages[plan.image]

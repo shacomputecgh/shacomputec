@@ -547,6 +547,8 @@ export interface LessonPlanSection {
 
 /** Fixed GES weekly lesson note fields, copied from the school's sample layout. */
 export interface LessonSheet {
+  strand: string;
+  subStrand: string;
   contentStandard: string;
   indicator: string;
   lesson: string;
@@ -614,6 +616,8 @@ function parseLessonSheet(value: unknown, base: LessonSheet | undefined): Lesson
   if (!value || typeof value !== "object" || Array.isArray(value) || !base) return null;
   const o = value as Record<string, unknown>;
   const sheet: LessonSheet = {
+    strand: sheetText(o.strand, 160) || base.strand,
+    subStrand: sheetText(o.subStrand, 160) || base.subStrand,
     contentStandard: sheetText(o.contentStandard) || base.contentStandard,
     indicator: sheetText(o.indicator) || base.indicator,
     lesson: sheetText(o.lesson, 60) || base.lesson,
@@ -699,14 +703,26 @@ export async function draftLessonPlan(
   const isShs = input.stage === "shs";
   const learners = isShs ? "students" : "pupils";
   const stageText = isShs ? "Senior High School (SHS 1 to 3)" : "Basic school (KG to JHS)";
+  const classKey = input.className.toLowerCase();
+  const classBand = /(^|\W)kg/.test(classKey)
+    ? "Kindergarten (KG 1 to KG 2). Use the GES Kindergarten curriculum: play-based, very simple words and short hands-on activities."
+    : /jhs|basic\s*[789]/.test(classKey)
+      ? "Junior High School (JHS 1 to 3, Basic 7 to 9). Use the GES Common Core Programme for this class."
+      : /primary|basic\s*[1-6]/.test(classKey)
+        ? "Primary (Primary 1 to 6, Basic 1 to 6). Use the GES Standards-Based Curriculum for this class."
+        : isShs
+          ? "Senior High School (SHS 1 to 3). Use the GES Senior High School curriculum for this class."
+          : "Basic school (KG to JHS). Use the GES curriculum for the class.";
   const sheetShape =
-    '{"contentStandard":"...","indicator":"...","lesson":"1 of 2","performanceIndicator":"...","coreCompetencies":"...","newWords":"...","reference":"...","starter":{"label":"Starter (5mins)","paragraphs":["..."]},"main":{"label":"Main (35mins)","paragraphs":["..."]},"resources":"...","progression":"...","assessment":["..."],"reflection":{"label":"Reflection (10mins)","paragraphs":["..."]},"homework":["..."],"crossCurriculum":"...","misconceptions":"..."}';
+    '{"strand":"...","subStrand":"...","contentStandard":"...","indicator":"...","lesson":"1 of 2","performanceIndicator":"...","coreCompetencies":"...","newWords":"...","reference":"...","starter":{"label":"Starter (5mins)","paragraphs":["..."]},"main":{"label":"Main (35mins)","paragraphs":["..."]},"resources":"...","progression":"...","assessment":["..."],"reflection":{"label":"Reflection (10mins)","paragraphs":["..."]},"homework":["..."],"crossCurriculum":"...","misconceptions":"..."}';
   const prompt = hasSample
     ? [
         "Copy the teacher's sample lesson plan format exactly. Use simple English. The plan is for a Ghana Education Service (GES) school.",
         "The sample is a GES weekly lesson note: title header, an information table, then a three-column table (Activities For Learning & Assessment | Resources | Progression), then Assessment, Reflection, Homework, Cross-Curriculum Links and Potential Misconceptions. The app draws that exact layout. Fill each field with content for the new lesson.",
         `Reply with one JSON object only: ${sheetShape}.`,
         `School: ${db.school.name}. Term: ${db.school.term}. Academic year: ${db.school.academicYear}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
+        `Selected class: ${input.className}. Class band: ${classBand}`,
+        `Every field must fit the selected class ${input.className} and its subject ${input.subject}: Strand, Sub Strand, Content Standard, Indicator, Performance Indicator, Core Competencies, New words, Reference, activities, assessment, homework and misconceptions. Use the GES curriculum for this class and subject. Do not copy the class, subject content or standard codes of the sample when they are for another class. If you are not sure of an official GES code, write the standard in words without a code. Never invent a code.`,
         metaBlock,
         `Write new content for the new lesson in every field. Match the sample: starter and main are activity paragraphs under the given short bold labels, resources is a short note (for example "Pictures and videos"), progression is a short paragraph saying what the learner will be able to do, assessment is 4 numbered questions, reflection is 2 short paragraphs, homework is 4 practice tasks, crossCurriculum and misconceptions are short (use "None" when there is none).`,
         `Use "${learners}" throughout. Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Do not copy the sample topic, examples, numbers, page numbers or sentences. If a sub-topic is given, write the plan for that sub-topic.`,
@@ -719,6 +735,8 @@ export async function draftLessonPlan(
         "The app draws the GES weekly lesson note layout. Fill each field with content for the new lesson.",
         `Reply with one JSON object only: ${sheetShape}.`,
         `School: ${db.school.name}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
+        `Selected class: ${input.className}. Class band: ${classBand}`,
+        `Every field must fit the selected class ${input.className} and its subject ${input.subject}: Strand, Sub Strand, Content Standard, Indicator, Performance Indicator, Core Competencies, New words, Reference, activities, assessment and homework. Use the GES curriculum for this class and subject. If you are not sure of an official GES code, write the standard in words without a code. Never invent a code.`,
         metaBlock,
         `Use "${learners}" throughout. Starter and main are activity paragraphs under the given short bold labels. Resources is a short note (for example "Pictures and videos"). Progression is a short paragraph saying what the learner will be able to do. Assessment is 4 numbered questions. Reflection is 2 short paragraphs. Homework is 4 practice tasks. crossCurriculum and misconceptions are short (use "None" when there is none). Match the ${stageText} level.`,
         "Use only the topic and class given. Do not invent facts about the learners.",
