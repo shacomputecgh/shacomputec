@@ -1,13 +1,16 @@
+/** NaCCA details for one sub-strand. */
+export interface CurriculumSubStrandDetail {
+  contentStandards?: string[];
+  learningIndicators?: string[];
+  exemplars?: string[];
+}
+
 /** One strand and its sub-strands. */
 export interface CurriculumStrand {
   name: string;
   subStrands: string[];
-  /** Content standards for this strand (NaCCA). */
-  contentStandards?: string[];
-  /** Learning indicators for this strand (NaCCA). */
-  learningIndicators?: string[];
-  /** Exemplars for this strand (NaCCA). */
-  exemplars?: string[];
+  /** NaCCA details keyed by sub-strand name. */
+  details?: Record<string, CurriculumSubStrandDetail>;
 }
 
 /** Class band used for curriculum lookup. */
@@ -174,8 +177,28 @@ export const CURRICULUM: Record<CurriculumBand, Record<string, CurriculumStrand[
   },
   shs: {
     "General Science": [
-      { name: "Exploring Materials", subStrands: ["Science and Materials in Nature"] },
-      { name: "Processes for Living", subStrands: ["Essentials for Survival"] },
+      {
+        name: "Exploring Materials",
+        subStrands: ["Science and Materials in Nature"],
+        details: {
+          "Science and Materials in Nature": {
+            contentStandards: ["Explain how science helps us understand materials in nature"],
+            learningIndicators: ["Identify materials found in nature", "Describe the properties of natural materials"],
+            exemplars: ["Sort a set of natural materials by their properties"]
+          }
+        }
+      },
+      {
+        name: "Processes for Living",
+        subStrands: ["Essentials for Survival"],
+        details: {
+          "Essentials for Survival": {
+            contentStandards: ["Explain the basic needs for survival of living things"],
+            learningIndicators: ["List the essentials for survival", "Explain why each essential is needed"],
+            exemplars: ["Draw and label the essentials for survival of a plant and an animal"]
+          }
+        }
+      },
     ],
   },
 };
@@ -191,4 +214,22 @@ export function subStrandsFor(band: CurriculumBand | null, subject: string, stra
   const list = strandsFor(band, subject);
   const found = list.find((s) => s.name === strand);
   return found ? found.subStrands : [];
+}
+
+/** NaCCA details for one sub-strand. Empty when none are stored. */
+export function subStrandDetails(
+  band: CurriculumBand | null,
+  subject: string,
+  strand: string,
+  subStrand: string
+): CurriculumSubStrandDetail {
+  const list = strandsFor(band, subject);
+  const found = list.find((s) => s.name === strand);
+  return found?.details?.[subStrand] ?? {};
+}
+
+/** All sub-strand names for a band and subject, in strand order. */
+export function allSubStrandsFor(band: CurriculumBand | null, subject: string): string[] {
+  const list = strandsFor(band, subject);
+  return Array.from(new Set(list.flatMap((s) => s.subStrands)));
 }

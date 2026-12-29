@@ -7,7 +7,7 @@ import { classNameById, newId, studentsInClass, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { chooseLessonPicture, draftLessonPlan } from "../lib/workAI";
 import { collectPictures, fitsSubStrandStrict, keyWords } from "../lib/imageSearch";
-import { curriculumBand, strandsFor } from "../lib/curriculum";
+import { curriculumBand, strandsFor, subStrandDetails } from "../lib/curriculum";
 import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
 import { downloadLessonWord } from "../lib/lessonWord";
 import { getLessonShare, lessonVetUrl, readSavedLessonShare, rememberLessonShare, saveLessonShare } from "../lib/lessonShare";
@@ -922,9 +922,39 @@ export function AITeacher() {
                         <input value={subStrand.trim() || plan.sheet.subStrand} onChange={(e) => { setSubStrand(e.target.value); updateSheet({ subStrand: e.target.value }); }} />
                       </Field>
                       <Field label="Content Standard">
+                        {(() => {
+                          const detail = subStrandDetails(band, subject, strand.trim() || plan.sheet.strand, subStrand.trim() || plan.sheet.subStrand);
+                          const opts = detail.contentStandards ?? [];
+                          if (!opts.length) return null;
+                          return (
+                            <select
+                              value={opts.includes(plan.sheet.contentStandard) ? plan.sheet.contentStandard : ""}
+                              onChange={(e) => { if (e.target.value) updateSheet({ contentStandard: e.target.value }); }}
+                              style={{ marginBottom: 4 }}
+                            >
+                              <option value="">— choose content standard —</option>
+                              {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+                            </select>
+                          );
+                        })()}
                         <textarea rows={2} value={plan.sheet.contentStandard} onChange={(e) => updateSheet({ contentStandard: e.target.value })} />
                       </Field>
                       <Field label="Indicator">
+                        {(() => {
+                          const detail = subStrandDetails(band, subject, strand.trim() || plan.sheet.strand, subStrand.trim() || plan.sheet.subStrand);
+                          const opts = detail.learningIndicators ?? [];
+                          if (!opts.length) return null;
+                          return (
+                            <select
+                              value={opts.includes(plan.sheet.indicator) ? plan.sheet.indicator : ""}
+                              onChange={(e) => { if (e.target.value) updateSheet({ indicator: e.target.value }); }}
+                              style={{ marginBottom: 4 }}
+                            >
+                              <option value="">— choose indicator —</option>
+                              {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+                            </select>
+                          );
+                        })()}
                         <textarea rows={2} value={plan.sheet.indicator} onChange={(e) => updateSheet({ indicator: e.target.value })} />
                       </Field>
                       <Field label="Lesson">
