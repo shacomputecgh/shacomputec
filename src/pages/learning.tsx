@@ -1,7 +1,7 @@
-import { Fragment, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
-import { printPage, savePagePdf, saveLessonPlanPdf } from "../lib/pdf";
+import { printPage, printLessonPlan, savePagePdf, saveLessonPlanPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
 import { classNameById, newId, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
@@ -82,12 +82,139 @@ async function accentFromImage(src: string): Promise<string> {
   }
 }
 
+const TERM_ORDINAL = ["", "FIRST", "SECOND", "THIRD"];
+
+/** Draws the teacher's GES weekly lesson note in the exact sample layout. */
+function LessonNote(props: {
+  sheet: NonNullable<LessonPlanDraft["sheet"]>;
+  school: { name: string; phone: string; term: number; level?: string };
+  classroom: string;
+  subject: string;
+  week: string;
+  weekEnding: string;
+  day: string;
+  duration: string;
+  strand: string;
+  classSize: string;
+  subStrand: string;
+  image?: string;
+}) {
+  const { sheet, school, classroom, subject, week, weekEnding, day, duration, strand, classSize, subStrand, image } = props;
+  const term = TERM_ORDINAL[school.term] ? `${TERM_ORDINAL[school.term]} TERM` : `TERM ${school.term}`;
+  const issuer = [school.name, school.phone].filter(Boolean).join(" ");
+  const weekLabel = week.trim();
+  return (
+    <div className="lesson-sheet">
+      <div className="ls-issuer">{issuer}</div>
+      <div className="ls-term">{term}</div>
+      <div className="ls-title">WEEKLY LESSON NOTES – {classroom.toUpperCase()}</div>
+      <div className="ls-week">{weekLabel ? `WEEK ${weekLabel}` : "\u00a0"}</div>
+      <table className="ls-info">
+        <colgroup>
+          {Array.from({ length: 20 }, (_, i) => <col key={i} style={{ width: "5%" }} />)}
+        </colgroup>
+        <tbody>
+          <tr>
+            <td colSpan={7}><b>Week Ending:</b> {weekEnding}</td>
+            <td colSpan={5}><b>DAY:</b> {day}</td>
+            <td colSpan={8}><b>Subject:</b> {subject}</td>
+          </tr>
+          <tr>
+            <td colSpan={12}><b>Duration:</b> {duration}</td>
+            <td colSpan={8}><b>Strand:</b> {strand}</td>
+          </tr>
+          <tr>
+            <td colSpan={7}><b>Class:</b> {classroom}</td>
+            <td colSpan={5}><b>Class Size:</b> {classSize}</td>
+            <td colSpan={8}><b>Sub Strand:</b> {subStrand}</td>
+          </tr>
+          <tr>
+            <td colSpan={9} className="ls-block"><b>Content Standard:</b><div>{sheet.contentStandard}</div></td>
+            <td colSpan={9} className="ls-block"><b>Indicator:</b><div>{sheet.indicator}</div></td>
+            <td colSpan={2} className="ls-block"><b>Lesson:</b><div>{sheet.lesson}</div></td>
+          </tr>
+          <tr>
+            <td colSpan={13} className="ls-block"><b>Performance Indicator:</b><div>{sheet.performanceIndicator}</div></td>
+            <td colSpan={7} className="ls-block"><b>Core Competencies:</b><div>{sheet.coreCompetencies}</div></td>
+          </tr>
+          <tr>
+            <td colSpan={4}><b>New words</b></td>
+            <td colSpan={16}>{sheet.newWords}</td>
+          </tr>
+          <tr>
+            <td colSpan={20}><b>Reference:</b> {sheet.reference}</td>
+          </tr>
+          <tr><td colSpan={20} className="ls-blank">&nbsp;</td></tr>
+        </tbody>
+      </table>
+      {image ? <img className="lesson-image" src={image} alt="" crossOrigin="anonymous" /> : null}
+      <table className="ls-main">
+        <colgroup>
+          <col style={{ width: "70%" }} />
+          <col style={{ width: "15%" }} />
+          <col style={{ width: "15%" }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Activities For Learning &amp; Assessment</th>
+            <th>Resources</th>
+            <th>Progression</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="ls-activity">
+              <div className="ls-group">
+                <div className="ls-group-label">{sheet.starter.label}</div>
+                {sheet.starter.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+              </div>
+              <div className="ls-group">
+                <div className="ls-group-label">{sheet.main.label}</div>
+                {sheet.main.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+              </div>
+              <div className="ls-group">
+                <div className="ls-assess-head">Assessment</div>
+                <ol className="ls-num">
+                  {sheet.assessment.map((q, i) => <li key={i}>{q}</li>)}
+                </ol>
+              </div>
+              <div className="ls-group">
+                <div className="ls-group-label">{sheet.reflection.label}</div>
+                {sheet.reflection.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+              </div>
+            </td>
+            <td>{sheet.resources}</td>
+            <td>{sheet.progression}</td>
+          </tr>
+        </tbody>
+      </table>
+      <table className="ls-end">
+        <tbody>
+          <tr><th colSpan={2}>Homework/Project Work/Community Engagement Suggestions</th></tr>
+          <tr>
+            <td colSpan={2}>
+              <ul className="ls-bullets">
+                {sheet.homework.map((h, i) => <li key={i}>{h}</li>)}
+              </ul>
+            </td>
+          </tr>
+          <tr><th colSpan={2}>Cross-Curriculum Links/Cross-Cutting Issues</th></tr>
+          <tr><td colSpan={2}>{sheet.crossCurriculum || "None"}</td></tr>
+          <tr><th colSpan={2}>Potential Misconceptions/{school.level === "shs" ? "Student" : "Learner"} Learning Difficulties</th></tr>
+          <tr><td colSpan={2}>{sheet.misconceptions || "None"}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function AITeacher() {
   const { db, user } = useStore();
   const [classId, setClassId] = useState(db.classes[0]?.id ?? "");
   const [subjectId, setSubjectId] = useState(db.subjects[0]?.id ?? "");
   const [topic, setTopic] = useState("");
   const [subTopic, setSubTopic] = useState("");
+  const [week, setWeek] = useState("");
   const [weekEnding, setWeekEnding] = useState("");
   const [day, setDay] = useState("");
   const [duration, setDuration] = useState("");
@@ -183,11 +310,12 @@ export function AITeacher() {
     const title = topic.trim() || subTopic.trim() || `${subject} revision`;
     const seed = title.length + title.charCodeAt(0) + subject.length;
     const pick = (list: string[], offset: number) => list[(seed + offset) % list.length];
+    const lower = title.toLowerCase();
     const fallback: LessonPlanDraft = {
       objectives: [
-        `By the end of the lesson, ${learners} can explain ${title.toLowerCase()} in their own words.`,
-        `${isShs ? "Students" : "Pupils"} can give one example of ${title.toLowerCase()} and use it in a task.`,
-        `${isShs ? "Students" : "Pupils"} can answer three questions on ${title.toLowerCase()} without help.`,
+        `By the end of the lesson, ${learners} can explain ${lower} in their own words.`,
+        `${isShs ? "Students" : "Pupils"} can give one example of ${lower} and use it in a task.`,
+        `${isShs ? "Students" : "Pupils"} can answer three questions on ${lower} without help.`,
       ],
       steps: [
         `Starter (5 min): ${pick(PLAN_STEPS.starter, 1)}`,
@@ -196,6 +324,46 @@ export function AITeacher() {
         `Assessment (5 min): ${pick(PLAN_STEPS.assessment, 4)}`,
         `Homework: ${pick(PLAN_STEPS.homework, 5)}`,
       ],
+      sheet: {
+        contentStandard: `Demonstrate understanding of ${lower} at the ${classroom} level.`,
+        indicator: `Explain the key ideas of ${lower} and use them in simple tasks.`,
+        lesson: "1 of 2",
+        performanceIndicator: `${learners[0].toUpperCase()}${learners.slice(1)} can explain ${lower} and give one example from everyday life.`,
+        coreCompetencies: "CC8.2: CP6.1",
+        newWords: `${title}, examples, practice, revision`,
+        reference: `${subject} Curriculum for ${classroom}.`,
+        starter: {
+          label: "Starter (5mins)",
+          paragraphs: [pick(PLAN_STEPS.starter, 1), "Share the performance indicator and introduce the lesson."],
+        },
+        main: {
+          label: "Main (35mins)",
+          paragraphs: [pick(PLAN_STEPS.main, 2), pick(PLAN_STEPS.activity, 3)],
+        },
+        resources: "Pictures and videos",
+        progression: `Understand the meaning of ${lower} and use it correctly in class and at home.`,
+        assessment: [
+          `What is ${lower}?`,
+          `Give one example of ${lower}.`,
+          `Why is ${lower} useful in everyday life?`,
+          `Name one way to practise ${lower} at home.`,
+        ],
+        reflection: {
+          label: "Reflection (10mins)",
+          paragraphs: [
+            `Use peer discussion and effective questioning to find out from the ${learners} what they have learnt during the lesson.`,
+            `Take feedback from the ${learners} and summarise the lesson.`,
+          ],
+        },
+        homework: [
+          pick(PLAN_STEPS.homework, 5),
+          `Write two examples of ${lower}.`,
+          `Ask a guardian to sign your exercise book.`,
+          `Read the next section of the textbook.`,
+        ],
+        crossCurriculum: "None",
+        misconceptions: "None",
+      },
     };
     setBusy(true);
     setAiMsg("");
@@ -257,6 +425,7 @@ export function AITeacher() {
             </Field>
             <Field label="Topic"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Adding fractions" /></Field>
             <Field label="Sub topic"><input value={subTopic} onChange={(e) => setSubTopic(e.target.value)} placeholder="Fractions with the same denominator" /></Field>
+            <Field label="Week"><input value={week} onChange={(e) => setWeek(e.target.value)} placeholder="3" /></Field>
             <Field label="Week Ending"><input value={weekEnding} onChange={(e) => setWeekEnding(e.target.value)} placeholder="24-07-2026" /></Field>
             <Field label="DAY"><input value={day} onChange={(e) => setDay(e.target.value)} placeholder="Wednesday" /></Field>
             <Field label="Duration"><input value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="60mins" /></Field>
@@ -318,7 +487,7 @@ export function AITeacher() {
                   <button className="btn btn-sm" onClick={() => void saveLessonPlanPdf("lesson-plan", `Lesson-plan-${safeName(classroom)}-${safeName(subject)}.pdf`)}>
                     PDF
                   </button>
-                  <button className="btn btn-sm" onClick={printPage}>
+                  <button className="btn btn-sm" onClick={printLessonPlan}>
                     Print
                   </button>
                 </div>
@@ -340,115 +509,43 @@ export function AITeacher() {
             }
           >
             {aiMsg ? <div className="alert alert-info no-print">{aiMsg}</div> : null}
-            {plan ? (
+            {plan?.sheet ? (
               <>
-                <div className="lesson-head">
-                  <h2 className="lesson-title">{plan.title || topic || `${subject} revision`}</h2>
-                  {plan.subtitle ? <p className="lesson-subtitle">{plan.subtitle}</p> : null}
-                </div>
-                {plan.image !== undefined && planImages[plan.image] ? (
-                  <img className="lesson-image" src={planImages[plan.image]} alt="" />
+                <LessonNote
+                  sheet={plan.sheet}
+                  school={db.school}
+                  classroom={classroom}
+                  subject={subject}
+                  week={week}
+                  weekEnding={weekEnding}
+                  day={day}
+                  duration={duration}
+                  strand={strand}
+                  classSize={classSize}
+                  subStrand={subStrand}
+                  image={
+                    plan.image !== undefined && planImages[plan.image]
+                      ? planImages[plan.image]
+                      : plan.imagePrompt && webImages["top"]
+                        ? webImages["top"]
+                        : undefined
+                  }
+                />
+                {plan.imagePrompt && webImageLoading ? (
+                  <p className="muted no-print" style={{ fontSize: 12 }}>Loading picture…</p>
                 ) : null}
-                {plan.imagePrompt ? (
-                  webImages["top"] ? (
-                    <img className="lesson-image" src={webImages["top"]} alt="" crossOrigin="anonymous" />
-                  ) : webImageLoading ? (
-                    <p className="muted" style={{ fontSize: 12 }}>Loading picture…</p>
-                  ) : null
-                ) : null}
-                {plan.meta?.length ? (
-                  <table className="lesson-meta">
-                    <tbody>
-                      {plan.meta
-                        .reduce<{ label: string; value: string }[][]>((rows, item, index) => {
-                          if (index % 2 === 0) rows.push([item]);
-                          else rows[rows.length - 1].push(item);
-                          return rows;
-                        }, [])
-                        .map((row, rowIndex) => (
-                          <tr key={rowIndex}>
-                            {row.map((item, itemIndex) => (
-                              <Fragment key={itemIndex}>
-                                <th>{item.label || "\u00a0"}</th>
-                                <td>{item.value}</td>
-                              </Fragment>
-                            ))}
-                            {row.length === 1 ? (
-                              <>
-                                <th aria-hidden="true" />
-                                <td aria-hidden="true" />
-                              </>
-                            ) : null}
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p className="muted">Class {classroom}. Length: 40 minutes.</p>
-                )}
-                {plan.sections?.length ? (
-                  plan.sections.map((section, sectionIndex) => (
-                    <section
-                      className={`lesson-section${section.heading ? "" : " no-heading"}`}
-                      key={`${section.heading}-${sectionIndex}`}
-                    >
-                      {section.heading ? <h4 className="lesson-heading">{section.heading}</h4> : null}
-                      {section.image !== undefined && planImages[section.image] ? (
-                        <img className="lesson-image" src={planImages[section.image]} alt="" />
-                      ) : null}
-                      {section.imagePrompt ? (
-                        webImages[`section-${sectionIndex}`] ? (
-                          <img className="lesson-image" src={webImages[`section-${sectionIndex}`]} alt="" crossOrigin="anonymous" />
-                        ) : webImageLoading ? (
-                          <p className="muted" style={{ fontSize: 12 }}>Loading picture…</p>
-                        ) : null
-                      ) : null}
-                      {section.lines.map((line, lineIndex) => (
-                        <p key={lineIndex} className="lesson-line">{line}</p>
-                      ))}
-                      {section.tables.map((table, tableIndex) => (
-                        <div className="lesson-table-wrap" key={tableIndex}>
-                          {table.title && table.title.trim().toLowerCase() !== section.heading.trim().toLowerCase() ? (
-                            <div className="lesson-table-title">{table.title}</div>
-                          ) : null}
-                          <table className="lesson-table">
-                            {table.headers.length ? (
-                              <thead>
-                                <tr>
-                                  {table.headers.map((header, headerIndex) => (
-                                    <th key={headerIndex}>{header}</th>
-                                  ))}
-                                </tr>
-                              </thead>
-                            ) : null}
-                            <tbody>
-                              {table.rows.map((row, rowIndex) => (
-                                <tr key={rowIndex}>
-                                  {row.map((cell, cellIndex) => (
-                                    <td key={cellIndex}>{cell}</td>
-                                  ))}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      ))}
-                    </section>
-                  ))
-                ) : (
-                  <>
-                    <h4 className="lesson-heading">Learning objectives</h4>
-                    <ul>{plan.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
-                    <h4 className="lesson-heading">Steps</h4>
-                    <ol>{plan.steps.map((s) => <li key={s} style={{ marginBottom: 6 }}>{s}</li>)}</ol>
-                  </>
-                )}
                 <p className="muted no-print" style={{ marginBottom: 0 }}>Teacher note: change the examples to fit your class and the scheme of work.</p>
+              </>
+            ) : plan ? (
+              <>
+                <h4 className="lesson-heading">Learning objectives</h4>
+                <ul>{plan.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
+                <h4 className="lesson-heading">Steps</h4>
+                <ol>{plan.steps.map((s) => <li key={s} style={{ marginBottom: 6 }}>{s}</li>)}</ol>
               </>
             ) : (
               <p className="muted">Fill the form and choose "Make lesson plan". Upload a sample first to copy its format.</p>
             )}
-            {plan ? <DeveloperFooter embedded /> : null}
           </div>
         </Card>
       </div>

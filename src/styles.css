@@ -1814,35 +1814,47 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 }
 
 /* ---------------- AI Teacher Assistant lesson plan ---------------- */
-.lesson-doc { color: #16233a; line-height: 1.5; }
-.lesson-doc .lesson-head { margin: 0 0 12px; }
-.lesson-doc .lesson-title { text-align: center; font-family: var(--font-display); font-size: 21px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--lesson-accent, #16233a); text-transform: uppercase; letter-spacing: 0.03em; }
-.lesson-doc .lesson-subtitle { text-align: center; font-size: 12.5px; margin: -8px 0 12px; letter-spacing: 0.03em; color: #4a5a73; }
-/* A coloured sample gets the same colour in the title band, section headings and table headings. */
-.lesson-doc.has-accent .lesson-head { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-radius: 6px; padding: 10px 12px 8px; }
-.lesson-doc.has-accent .lesson-title { color: var(--lesson-accent-ink); border-bottom: 0; margin: 0; padding-bottom: 2px; }
-.lesson-doc.has-accent .lesson-subtitle { color: var(--lesson-accent-ink); margin: 0; opacity: 0.92; }
-.lesson-doc .lesson-meta { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 13px; }
-.lesson-doc .lesson-meta th { width: 16%; text-align: left; font-size: 12px; text-transform: none; letter-spacing: 0; color: #16233a; background: var(--lesson-tint, #eef3fa); border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 10px; white-space: normal; }
-.lesson-doc .lesson-meta td { border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 10px; font-weight: 600; }
-.lesson-doc .lesson-section { margin-bottom: 14px; }
-.lesson-doc .lesson-section.no-heading { margin-top: 10px; }
-.lesson-doc .lesson-heading { margin: 0; padding: 6px 10px; background: var(--lesson-tint, #e8eef8); border: 1px solid var(--lesson-line, #9fb0c8); border-bottom: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #16233a; }
-.lesson-doc.has-accent .lesson-heading { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-color: var(--lesson-accent); }
-.lesson-doc .lesson-line { margin: 5px 0; font-size: 13.5px; }
-.lesson-doc .lesson-image { max-width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--lesson-line, #9fb0c8); border-radius: 6px; display: block; }
-.lesson-doc .lesson-table-wrap { margin-top: 8px; }
-.lesson-doc .lesson-section.no-heading .lesson-table-wrap:first-child { margin-top: 0; }
-.lesson-doc .lesson-table-title { font-weight: 700; margin: 0 0 4px; font-size: 13px; }
-.lesson-doc .lesson-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.lesson-doc .lesson-table th, .lesson-doc .lesson-table td { border: 1px solid var(--lesson-line, #9fb0c8); padding: 6px 9px; vertical-align: top; text-align: left; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
-.lesson-doc .lesson-table th { background: var(--lesson-tint, #e8eef8); color: #16233a; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
-.lesson-doc.has-accent .lesson-table th { background: var(--lesson-accent); color: var(--lesson-accent-ink); border-color: var(--lesson-accent); }
-.lesson-doc .lesson-table tbody tr:nth-child(even) td { background: #fbfcff; }
-.lesson-doc .lesson-table tr { break-inside: avoid; page-break-inside: avoid; }
+/* GES weekly lesson note, copied from the school's sample (Gill Sans MT, 11pt, black grid). */
+.lesson-doc { color: #000; line-height: 1.3; }
+.lesson-doc .lesson-heading { margin: 0; padding: 6px 10px; background: #e8eef8; border: 1px solid #9fb0c8; border-bottom: 0; font-size: 13px; }
+.lesson-doc .lesson-image { max-width: 100%; height: auto; margin: 6px 0; border: 1px solid #000; display: block; }
+.lesson-sheet { font-family: "Gill Sans MT", "Gill Sans", Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.3; color: #000; background: #fff; }
+.lesson-sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.lesson-sheet td, .lesson-sheet th { border: 1px solid #000; padding: 3px 6px; vertical-align: top; text-align: left; font-size: 11pt; font-weight: 400; color: #000; background: #fff; text-transform: none; letter-spacing: 0; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+.lesson-sheet .ls-issuer { text-align: right; font-size: 10pt; line-height: 1.2; margin: 0 0 2px; }
+.lesson-sheet .ls-term { text-align: center; font-size: 20pt; line-height: 1.05; }
+.lesson-sheet .ls-title { text-align: center; font-size: 18pt; line-height: 1.1; }
+.lesson-sheet .ls-week { text-align: center; font-size: 16pt; line-height: 1.15; margin-bottom: 2px; }
+.lesson-sheet .ls-info td { background: #eef3f9; line-height: 1.25; }
+.lesson-sheet .ls-info td b { font-weight: 700; }
+.lesson-sheet .ls-info .ls-block div { margin-top: 2px; }
+.lesson-sheet .ls-info .ls-blank { height: 14px; background: #fff; }
+.lesson-sheet .ls-main { margin-top: 8px; }
+.lesson-sheet .ls-main th, .lesson-sheet .ls-end th { font-weight: 700; background: #fff; }
+.lesson-sheet .ls-main .ls-activity > p { margin: 0 0 9px; }
+.lesson-sheet .ls-group { margin-bottom: 8px; }
+.lesson-sheet .ls-group > p { margin: 0 0 9px; }
+.lesson-sheet .ls-group-label { font-weight: 700; font-style: italic; margin-bottom: 6px; }
+.lesson-sheet .ls-assess-head { text-decoration: underline; margin-bottom: 4px; }
+.lesson-sheet .ls-num { margin: 0; padding-left: 22px; }
+.lesson-sheet .ls-num li { margin-bottom: 2px; }
+.lesson-sheet .ls-end { margin-top: -1px; }
+.lesson-sheet .ls-bullets { margin: 0; padding-left: 22px; }
+.lesson-sheet .ls-bullets li { margin-bottom: 2px; }
+.lesson-sheet .lesson-image { max-width: 100%; height: auto; margin: 6px 0; border: 1px solid #000; display: block; }
+/* The saved PDF shows only the sheet, on the same A4 width as the print. */
+.pdf-mode #lesson-plan { padding: 0 !important; }
+.pdf-mode #lesson-plan .no-print { display: none !important; }
 @media print {
-  .lesson-doc .lesson-head, .lesson-doc.has-accent .lesson-title, .lesson-doc.has-accent .lesson-subtitle { background: var(--lesson-accent, transparent) !important; color: var(--lesson-accent-ink, #16233a) !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .lesson-doc .lesson-meta th, .lesson-doc .lesson-heading, .lesson-doc .lesson-table th { background: var(--lesson-tint, #eef3fa) !important; color: #16233a !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .lesson-doc.has-accent .lesson-heading, .lesson-doc.has-accent .lesson-table th { background: var(--lesson-accent) !important; color: var(--lesson-accent-ink) !important; }
-  .lesson-doc .lesson-meta th, .lesson-doc .lesson-meta td, .lesson-doc .lesson-heading, .lesson-doc .lesson-table th, .lesson-doc .lesson-table td { border-color: var(--lesson-line, #9fb0c8) !important; }
+  .lesson-sheet tr, .lesson-sheet td, .lesson-sheet th { break-inside: auto !important; page-break-inside: auto !important; }
+  .lesson-sheet .ls-info td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body.lesson-printing { background: #fff !important; }
+  body.lesson-printing .sidebar, body.lesson-printing .topbar, body.lesson-printing .banner,
+  body.lesson-printing .page-head, body.lesson-printing .no-print, body.lesson-printing .print-footer,
+  body.lesson-printing .page-print-watermark { display: none !important; }
+  body.lesson-printing .content { padding: 6mm !important; max-width: none !important; }
+  body.lesson-printing .grid { display: block !important; }
+  body.lesson-printing .card { border: 0 !important; box-shadow: none !important; background: #fff !important; break-inside: auto !important; page-break-inside: auto !important; }
+  body.lesson-printing .card-head { display: none !important; }
+  body.lesson-printing .card-body { padding: 0 !important; }
 }

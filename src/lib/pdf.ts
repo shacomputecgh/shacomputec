@@ -78,9 +78,27 @@ export async function savePagePdf(elementId: string, filename: string): Promise<
   await saveFitPdf(elementId, filename, orientation);
 }
 
-/** Save the lesson plan as a PDF of at most two A4 pages. */
+/** A4 width less the 6 mm margin on each side, in CSS pixels. */
+const LESSON_WIDTH_PX = Math.round((210 - 12) * MM);
+
+/** Print only the lesson plan sheet, on A4 portrait, with no app header or buttons. */
+export function printLessonPlan(): void {
+  document.body.classList.add("lesson-printing");
+  const rule = document.createElement("style");
+  rule.textContent = "@page { size: A4 portrait; margin: 0; }";
+  document.head.appendChild(rule);
+  const clean = () => {
+    document.body.classList.remove("lesson-printing");
+    rule.remove();
+  };
+  window.addEventListener("afterprint", clean, { once: true });
+  window.setTimeout(clean, 60000);
+  window.print();
+}
+
+/** Save the lesson plan as a PDF of at most two A4 pages, laid out at A4 width so the font size is exact. */
 export async function saveLessonPlanPdf(elementId: string, filename: string): Promise<void> {
-  await saveFitPdf(elementId, filename, "portrait", 2);
+  await saveFitPdf(elementId, filename, "portrait", 2, LESSON_WIDTH_PX, false);
 }
 
 /**
@@ -264,7 +282,9 @@ export async function saveFitPdf(
   elementId: string,
   filename: string,
   orientation: "portrait" | "landscape" = "portrait",
-  maxPages: number = Infinity
+  maxPages: number = Infinity,
+  layoutWidth?: number,
+  watermark: boolean = true
 ): Promise<void> {
   const el = document.getElementById(elementId);
   if (!el) return;
@@ -274,7 +294,7 @@ export async function saveFitPdf(
     const before = Math.max(el.scrollWidth, el.clientWidth);
     // A wide table that still runs past the page gets extra room, so every column fits.
     const overflow = before > el.clientWidth + 4;
-    const fullWidth = overflow ? before + 120 : el.clientWidth;
+    const fullWidth = layoutWidth ?? (overflow ? before + 120 : el.clientWidth);
     // Lay the page out at the same width as the picture. Then the rows and the
     // table headings are measured on the layout that is drawn.
     const keptWidth = el.style.width;
@@ -288,7 +308,7 @@ export async function saveFitPdf(
       windowWidth: Math.max(fullWidth, window.innerWidth),
     });
     // A sheet that carries its own watermark (report card, staff record) is not stamped twice.
-    const stamp = el.querySelector(".print-watermark") ? null : await makeWatermarkStamp(canvas.width);
+    const stamp = !watermark || el.querySelector(".print-watermark") ? null : await makeWatermarkStamp(canvas.width);
 
     const wide = orientation === "landscape";
     const pageWidth = wide ? 297 : 210;

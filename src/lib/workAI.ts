@@ -545,9 +545,31 @@ export interface LessonPlanSection {
   imagePrompt?: string;
 }
 
+/** Fixed GES weekly lesson note fields, copied from the school's sample layout. */
+export interface LessonSheet {
+  contentStandard: string;
+  indicator: string;
+  lesson: string;
+  performanceIndicator: string;
+  coreCompetencies: string;
+  newWords: string;
+  reference: string;
+  starter: { label: string; paragraphs: string[] };
+  main: { label: string; paragraphs: string[] };
+  resources: string;
+  progression: string;
+  assessment: string[];
+  reflection: { label: string; paragraphs: string[] };
+  homework: string[];
+  crossCurriculum: string;
+  misconceptions: string;
+}
+
 export interface LessonPlanDraft {
   objectives: string[];
   steps: string[];
+  /** Content for the fixed GES weekly lesson note template. */
+  sheet?: LessonSheet;
   /** Title copied from the sample plan. */
   title?: string;
   /** The small line under the title in the sample (for example school name and term). */
@@ -568,60 +590,57 @@ function cleanCell(value: unknown): string {
   return value.replace(/\s+/g, " ").trim().slice(0, 260);
 }
 
-function parseLessonTables(value: unknown): LessonPlanTable[] {
-  if (!Array.isArray(value)) return [];
-  const out: LessonPlanTable[] = [];
-  for (const raw of value.slice(0, 4)) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const item = raw as Record<string, unknown>;
-    const rawHeaders = Array.isArray(item.headers)
-      ? item.headers
-      : Array.isArray(item.columns)
-        ? item.columns
-        : [];
-    let headers = rawHeaders.map(cleanCell).slice(0, 8);
-    let rows = Array.isArray(item.rows)
-      ? item.rows
-          .filter((row): row is unknown[] => Array.isArray(row))
-          .map((row) => row.map(cleanCell).slice(0, 8))
-          .filter((row) => row.some(Boolean))
-          .slice(0, 24)
-      : [];
-    if (!headers.some(Boolean) && rows.length) headers = rows.shift() ?? [];
-    if (!headers.some(Boolean) && !rows.length) continue;
-    const width = headers.length;
-    if (width > 0) {
-      rows = rows.map((row) => (row.length >= width ? row.slice(0, width) : [...row, ...Array(width - row.length).fill("")]));
-    }
-    const title = typeof item.title === "string" ? item.title.trim().slice(0, 160) : "";
-    out.push({ ...(title ? { title } : {}), headers, rows });
-  }
-  return out;
+function sheetText(value: unknown, max = 420): string {
+  return typeof value === "string" ? cleanCell(value).slice(0, max) : "";
 }
 
-function parseLessonSections(value: unknown): LessonPlanSection[] {
-  if (!Array.isArray(value)) return [];
-  const out: LessonPlanSection[] = [];
-  for (const raw of value.slice(0, 14)) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const item = raw as Record<string, unknown>;
-    const heading = cleanCell(item.heading ?? item.title ?? item.section).slice(0, 140);
-    const linesSource = item.lines ?? item.content ?? item.body;
-    const lineItems = typeof linesSource === "string" ? linesSource.split(/\n+/).map((s) => s.trim()) : linesSource;
-    const lines = cleanList(lineItems, 20, 500);
-    const tables = parseLessonTables(item.tables ?? (item.table ? [item.table] : []));
-    const image = typeof item.image === "number" && Number.isFinite(item.image) ? Math.max(0, Math.floor(item.image)) : undefined;
-    const imagePrompt = typeof item.imagePrompt === "string" ? item.imagePrompt.trim().slice(0, 120) : undefined;
-    if (!heading && !lines.length && !tables.length && image === undefined) continue;
-    // A section may have no heading, when the sample has a table straight after another section.
-    out.push({ heading, lines, tables, ...(image !== undefined ? { image } : {}), ...(imagePrompt ? { imagePrompt } : {}) });
-  }
-  return out;
+function sheetList(value: unknown, maxItems = 10, maxLen = 500): string[] {
+  const raw = typeof value === "string" ? value.split(/\n+/) : Array.isArray(value) ? value : [];
+  return cleanList(raw, maxItems, maxLen);
 }
 
-/** Lower-case letters and numbers only, so headings compare across spacing and punctuation. */
-function plainKey(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function sheetGroup(
+  value: unknown,
+  fallback: { label: string; paragraphs: string[] }
+): { label: string; paragraphs: string[] } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return fallback;
+  const item = value as Record<string, unknown>;
+  const label = sheetText(item.label ?? item.heading, 60) || fallback.label;
+  const paragraphs = sheetList(item.paragraphs ?? item.lines ?? item.content ?? item.body, 14);
+  return { label, paragraphs: paragraphs.length ? paragraphs : fallback.paragraphs };
+}
+
+function parseLessonSheet(value: unknown, base: LessonSheet | undefined): LessonSheet | null {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !base) return null;
+  const o = value as Record<string, unknown>;
+  const sheet: LessonSheet = {
+    contentStandard: sheetText(o.contentStandard) || base.contentStandard,
+    indicator: sheetText(o.indicator) || base.indicator,
+    lesson: sheetText(o.lesson, 60) || base.lesson,
+    performanceIndicator: sheetText(o.performanceIndicator) || base.performanceIndicator,
+    coreCompetencies: sheetText(o.coreCompetencies) || base.coreCompetencies,
+    newWords: sheetText(o.newWords) || base.newWords,
+    reference: sheetText(o.reference) || base.reference,
+    starter: sheetGroup(o.starter, base.starter),
+    main: sheetGroup(o.main, base.main),
+    resources: sheetText(o.resources, 160) || base.resources,
+    progression: sheetText(o.progression) || base.progression,
+    assessment: sheetList(o.assessment, 8) ,
+    reflection: sheetGroup(o.reflection, base.reflection),
+    homework: sheetList(o.homework, 8),
+    crossCurriculum: sheetText(o.crossCurriculum, 160) || base.crossCurriculum,
+    misconceptions: sheetText(o.misconceptions, 160) || base.misconceptions,
+  };
+  // The template numbers the assessment and adds bullets to the homework.
+  const stripNumber = (text: string) => text.replace(/^\s*\d+\s*[.)]\s*/, "").replace(/^\s*[-•*]\s*/, "").trim();
+  sheet.assessment = sheet.assessment.map(stripNumber).filter(Boolean);
+  sheet.homework = sheet.homework.map(stripNumber).filter(Boolean);
+  // The live reply must give real lesson content, not only echo the fallback.
+  const changed = sheet.starter.paragraphs !== base.starter.paragraphs || sheet.main.paragraphs !== base.main.paragraphs;
+  if (!changed) return null;
+  if (!sheet.assessment.length) sheet.assessment = base.assessment;
+  if (!sheet.homework.length) sheet.homework = base.homework;
+  return sheet;
 }
 
 export async function draftLessonPlan(
@@ -680,31 +699,29 @@ export async function draftLessonPlan(
   const isShs = input.stage === "shs";
   const learners = isShs ? "students" : "pupils";
   const stageText = isShs ? "Senior High School (SHS 1 to 3)" : "Basic school (KG to JHS)";
+  const sheetShape =
+    '{"contentStandard":"...","indicator":"...","lesson":"1 of 2","performanceIndicator":"...","coreCompetencies":"...","newWords":"...","reference":"...","starter":{"label":"Starter (5mins)","paragraphs":["..."]},"main":{"label":"Main (35mins)","paragraphs":["..."]},"resources":"...","progression":"...","assessment":["..."],"reflection":{"label":"Reflection (10mins)","paragraphs":["..."]},"homework":["..."],"crossCurriculum":"...","misconceptions":"..."}';
   const prompt = hasSample
     ? [
         "Copy the teacher's sample lesson plan format exactly. Use simple English. The plan is for a Ghana Education Service (GES) school.",
-        "The attached pictures are pages or pictures of the sample. Copy its visual design: heading style and order, section names, boxes, tables, columns, column headings, row labels and overall layout.",
-        'Reply with one JSON object only: {"title":"...","subtitle":"...","meta":[{"label":"...","value":"..."}],"objectives":["..."],"steps":["..."],"sections":[{"heading":"...","lines":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}]}]}.',
+        "The sample is a GES weekly lesson note: title header, an information table, then a three-column table (Activities For Learning & Assessment | Resources | Progression), then Assessment, Reflection, Homework, Cross-Curriculum Links and Potential Misconceptions. The app draws that exact layout. Fill each field with content for the new lesson.",
+        `Reply with one JSON object only: ${sheetShape}.`,
         `School: ${db.school.name}. Term: ${db.school.term}. Academic year: ${db.school.academicYear}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
         metaBlock,
-        'Write the new lesson plan for this class, subject and topic. Match every section heading, heading order, section label and table in the sample. Keep the same number of columns, the same column headings and the same row labels. Fill every cell with content for the new lesson.',
-        'If the sample is one large table, put that same table in one section. Use the same columns, the same column headings and the same row labels, and fill every row with content for the new lesson. Put the top label/value rows (class, subject, week, date, period and so on) in "meta".',
-        'Set "title" to the sample title only (for example "WEEKLY LESSON PLAN"), without the school name or the term. Put the small line under the title (for example the school name and term) in "subtitle". Use the school name, current term and academic year given here in the subtitle.',
-        'If the sample contains pictures, keep each picture in the same place and record it with an "image" field holding its zero-based picture index (0 for the first sample picture): put it at the top of the plan or inside the matching section.',
-        'If the new lesson needs a picture to teach or illustrate a point and the sample does not provide one, add an "imagePrompt" field with a short search phrase (3 to 6 words) for that picture, at the top of the plan or inside the matching section. Add at most 3 pictures in total. Only add a picture when it is truly needed.',
-        'Write new content for the new lesson in every section, line, cell and row. Never copy the sample topic, examples, numbers, page numbers or sentences. Write a new evaluation task that fits the new topic. If a sub-topic is given, write the plan for that sub-topic. Put the sub-topic in the sample sub-topic line or meta when the sample has one. When a user-filled meta value is given, use it exactly for the matching meta label and do not change it. Do not write a page number unless the topic gives one.',
-        `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Put all other content in sections in the same order as the sample. Do not copy the sample topic, do not leave placeholder text and do not add a section heading or table title that is not in the sample. Do not shorten or skip any row of a sample table.`,
-        "Use only the topic and class given. Do not invent facts about the pupils. Keep each line short and keep the whole plan short enough to fit on two A4 pages.",
+        `Write new content for the new lesson in every field. Match the sample: starter and main are activity paragraphs under the given short bold labels, resources is a short note (for example "Pictures and videos"), progression is a short paragraph saying what the learner will be able to do, assessment is 4 numbered questions, reflection is 2 short paragraphs, homework is 4 practice tasks, crossCurriculum and misconceptions are short (use "None" when there is none).`,
+        `Use "${learners}" throughout. Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. Do not copy the sample topic, examples, numbers, page numbers or sentences. If a sub-topic is given, write the plan for that sub-topic.`,
+        "Do not invent facts about the learners. Keep each paragraph short and keep the whole plan short enough to fit on two A4 pages.",
         "SAMPLE LESSON PLAN TEXT (in page order; [TABLE] marks a table):",
         sampleText ? sampleText.slice(0, 12000) : "(No selectable text. Read the attached sample pictures.)",
       ].join("\n")
     : [
-        "Write a 40-minute lesson plan for a GES school class in Ghana. Use simple English.",
-        'Reply with one JSON object only: {"objectives": ["...", "...", "..."], "steps": ["Starter (5 min): ...", "Main teaching (15 min): ...", "Group activity (10 min): ...", "Assessment (5 min): ...", "Homework: ..."], "imagePrompt": "..."}.',
+        "Write a GES weekly lesson note for a Ghana school class. Use simple English.",
+        "The app draws the GES weekly lesson note layout. Fill each field with content for the new lesson.",
+        `Reply with one JSON object only: ${sheetShape}.`,
         `School: ${db.school.name}. Class: ${input.className}. Stage: ${stageText}. Subject: ${input.subject}. Topic: ${topic}. Sub-topic: ${subTopic || "not given"}.`,
         metaBlock,
-        `Write 3 learning objectives that start with "By the end of the lesson, ${learners} can". Match the ${stageText} level: use the language, examples and depth that GES teachers use for this stage. If a sub-topic is given, focus the objectives on it. Write 5 steps with times and one clear example for the class. Keep each step under 35 words. Add an "imagePrompt" only if a picture is truly needed to teach the lesson, with a short search phrase of 3 to 6 words.`,
-        `Use only the topic and class given. Do not invent facts about the ${learners}.`,
+        `Use "${learners}" throughout. Starter and main are activity paragraphs under the given short bold labels. Resources is a short note (for example "Pictures and videos"). Progression is a short paragraph saying what the learner will be able to do. Assessment is 4 numbered questions. Reflection is 2 short paragraphs. Homework is 4 practice tasks. crossCurriculum and misconceptions are short (use "None" when there is none). Match the ${stageText} level.`,
+        "Use only the topic and class given. Do not invent facts about the learners.",
       ].join("\n");
 
   return withLive(
@@ -714,51 +731,17 @@ export async function draftLessonPlan(
     (reply) => {
       const data = parseJson(reply);
       if (!data) return null;
+      // The live reply fills the fixed GES weekly lesson note template.
+      const sheet = parseLessonSheet(data, input.fallback.sheet);
+      if (!sheet) return null;
       const objectives = cleanList(data.objectives, 6, 240);
       const steps = cleanList(data.steps, 10, 400);
-      let sections = parseLessonSections(data.sections);
-      if ((objectives.length < 2 || steps.length < 3) && !sections.length) return null;
-      const title = typeof data.title === "string" ? data.title.trim().slice(0, 160) : "";
-      const subtitle = typeof data.subtitle === "string" ? data.subtitle.trim().slice(0, 160) : "";
       const image = typeof data.image === "number" && Number.isFinite(data.image) ? Math.max(0, Math.floor(data.image)) : undefined;
       const imagePrompt = typeof data.imagePrompt === "string" ? data.imagePrompt.trim().slice(0, 120) : undefined;
-      // With a typed sample, keep only the headings and table titles that are really in the sample.
-      // Then the new plan has the same sections as the sample, with no added heading.
-      if (hasSample && sampleText) {
-        const sampleKey = plainKey(sampleText);
-        const titleKey = plainKey(title);
-        sections = sections
-          .map((section) => {
-            const headingKey = plainKey(section.heading);
-            const keepHeading = Boolean(headingKey) && headingKey !== titleKey && sampleKey.includes(headingKey);
-            const tables = section.tables.map((table) => {
-              if (!table.title) return table;
-              const tableKey = plainKey(table.title);
-              const keepTitle = Boolean(tableKey) && tableKey !== headingKey && sampleKey.includes(tableKey);
-              if (keepTitle) return table;
-              const { title: _drop, ...rest } = table;
-              return rest;
-            });
-            return { ...section, heading: keepHeading ? section.heading : "", tables };
-          })
-          .filter((section) => section.heading || section.lines.length || section.tables.length);
-      }
-      const rawMeta = Array.isArray(data.meta) ? data.meta : [];
-      const meta: { label: string; value: string }[] = [];
-      for (const entry of rawMeta.slice(0, 8)) {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-        const item = entry as Record<string, unknown>;
-        const label = cleanCell(item.label ?? item.name).slice(0, 80);
-        const value = cleanCell(item.value).slice(0, 180);
-        if (label || value) meta.push({ label, value });
-      }
       return {
         objectives,
         steps,
-        ...(title ? { title } : {}),
-        ...(subtitle ? { subtitle } : {}),
-        ...(meta.length ? { meta } : {}),
-        ...(sections.length ? { sections } : {}),
+        sheet,
         ...(image !== undefined ? { image } : {}),
         ...(imagePrompt ? { imagePrompt } : {}),
       };
