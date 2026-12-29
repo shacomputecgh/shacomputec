@@ -1745,6 +1745,141 @@ async function handleAdmissionDeveloper(request, env) {
   }
 }
 
+/* ---------- Lesson plan vetting links (headteacher vet and signature) ---------- */
+
+const LESSON_SHARE_ID_RE = /^[a-f0-9]{24}$/;
+const MAX_LESSON_DATA = 400000;
+const MAX_SIGNATURE = 700000;
+
+async function ensureLessonSharesTable(env) {
+  if (!env.DB) return false;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS lesson_shares (id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL, signature TEXT NOT NULL, head_name TEXT NOT NULL, head_note TEXT NOT NULL, vetted_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+  ).run();
+  return true;
+}
+
+function lessonShareRow(row) {
+  let data = null;
+  try {
+    data = JSON.parse(String(row.data || ""));
+  } catch {
+    data = null;
+  }
+  return {
+    id: String(row.id),
+    status: row.status === "vetted" ? "vetted" : "pending",
+    data,
+    signature: String(row.signature || ""),
+    headName: String(row.head_name || ""),
+    headNote: String(row.head_note || ""),
+    vettedAt: String(row.vetted_at || ""),
+    createdAt: String(row.created_at || ""),
+    updatedAt: String(row.updated_at || ""),
+  };
+}
+
+function readSignatureData(value, max) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return "";
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(text)) return "";
+  if (text.length > max) return "";
+  return text;
+}
+
+async function handleLessonShare(request, env) {
+  if (request.method === "OPTIONS") return preflight();
+  try {
+    if (!(await ensureLessonSharesTable(env))) {
+      return json({ ok: false, error: "The server database is not ready. Try later." }, 503);
+    }
+  } catch (error) {
+    return json({ ok: false, error: `Could not open the lesson link store: ${error instanceof Error ? error.message : "server error"}` }, 500);
+  }
+  if (request.method === "GET") {
+    const id = String(new URL(request.url).searchParams.get("id") || "").toLowerCase();
+    if (!LESSON_SHARE_ID_RE.test(id)) return json({ ok: false, error: "This lesson plan link is not correct." }, 400);
+    try {
+      const row = ((await env.DB.prepare("SELECT * FROM lesson_shares WHERE id = ?").bind(id).all()).results || [])[0];
+      if (!row) return json({ ok: false, error: "This lesson plan link was not found. Ask the teacher for a new link." }, 404);
+      return json({ ok: true, share: lessonShareRow(row) });
+    } catch (error) {
+      return json({ ok: false, error: `Could not load the lesson plan: ${error instanceof Error ? error.message : "server error"}` }, 500);
+    }
+  }
+  if (request.method !== "POST") return json({ ok: false, error: "Use GET or POST." }, 405);
+  let body = {};
+  try {
+    body = (await request.json()) || {};
+  } catch {
+    return json({ ok: false, error: "Send JSON." }, 400);
+  }
+  const action = String(body.action || "");
+  const now = new Date().toISOString();
+  if (action === "save") {
+    let dataText = "";
+    try {
+      dataText = JSON.stringify(body.data ?? null);
+    } catch {
+      dataText = "";
+    }
+    if (!dataText || dataText === "null" || dataText.length > MAX_LESSON_DATA) {
+      return json({ ok: false, error: "The lesson plan is missing or too large to share." }, 400);
+    }
+    const id = String(body.id || "").toLowerCase();
+    try {
+      if (id) {
+        if (!LESSON_SHARE_ID_RE.test(id)) return json({ ok: false, error: "This lesson plan link is not correct." }, 400);
+        const row = ((await env.DB.prepare("SELECT id, data FROM lesson_shares WHERE id = ?").bind(id).all()).results || [])[0];
+        if (!row) return json({ ok: false, error: "This lesson plan link was not found. Make a new link." }, 404);
+        if (String(row.data) === dataText) {
+          await env.DB.prepare("UPDATE lesson_shares SET updated_at = ? WHERE id = ?").bind(now, id).run();
+        } else {
+          // The plan changed. The headteacher must vet the new plan again.
+          await env.DB.prepare(
+            "UPDATE lesson_shares SET data = ?, status = 'pending', signature = '', head_name = '', head_note = '', vetted_at = '', updated_at = ? WHERE id = ?"
+          )
+            .bind(dataText, now, id)
+            .run();
+        }
+        return json({ ok: true, id });
+      }
+      const bytes = crypto.getRandomValues(new Uint8Array(12));
+      const newId = Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+      await env.DB.prepare(
+        "INSERT INTO lesson_shares (id, data, status, signature, head_name, head_note, vetted_at, created_at, updated_at) VALUES (?, ?, 'pending', '', '', '', '', ?, ?)"
+      )
+        .bind(newId, dataText, now, now)
+        .run();
+      return json({ ok: true, id: newId });
+    } catch (error) {
+      return json({ ok: false, error: `Could not save the lesson plan: ${error instanceof Error ? error.message : "server error"}` }, 500);
+    }
+  }
+  if (action === "vet") {
+    const id = String(body.id || "").toLowerCase();
+    if (!LESSON_SHARE_ID_RE.test(id)) return json({ ok: false, error: "This lesson plan link is not correct." }, 400);
+    const headName = String(body.headName || "").trim().slice(0, 80);
+    const headNote = String(body.headNote || "").trim().slice(0, 600);
+    const signature = readSignatureData(body.signature, MAX_SIGNATURE);
+    if (!headName) return json({ ok: false, error: "Enter the name of the headteacher." }, 400);
+    if (!signature) return json({ ok: false, error: "Upload a signature picture (PNG or JPG, under 500 KB)." }, 400);
+    try {
+      const row = ((await env.DB.prepare("SELECT id FROM lesson_shares WHERE id = ?").bind(id).all()).results || [])[0];
+      if (!row) return json({ ok: false, error: "This lesson plan link was not found. Ask the teacher for a new link." }, 404);
+      await env.DB.prepare(
+        "UPDATE lesson_shares SET status = 'vetted', signature = ?, head_name = ?, head_note = ?, vetted_at = ?, updated_at = ? WHERE id = ?"
+      )
+        .bind(signature, headName, headNote, now, now, id)
+        .run();
+      return json({ ok: true, id, vettedAt: now });
+    } catch (error) {
+      return json({ ok: false, error: `Could not save the signature: ${error instanceof Error ? error.message : "server error"}` }, 500);
+    }
+  }
+  return json({ ok: false, error: "Unknown action." }, 400);
+}
+
 async function handleAppVersion(request, env) {
   if (request.method === "OPTIONS") return preflight();
   if (request.method !== "GET") return json({ ok: false, error: "Use GET." }, 405);
@@ -1776,6 +1911,7 @@ export default {
     if (path === "/api/developer-keys") return handleDeveloperKeys(request, env);
     if (path === "/api/site-publish") return handleSitePublish(request, env);
     if (path === "/api/site-get") return handleSiteGet(request, env);
+    if (path === "/api/lesson-share") return handleLessonShare(request, env);
     if (path === "/api/admission-settings") return handleAdmissionSettings(request, env);
     if (path === "/api/admission-template") return handleAdmissionTemplate(request, env);
     if (path === "/api/admission-online") return handleAdmissionOnline(request, env);

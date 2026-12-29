@@ -292,10 +292,10 @@ export function UserManagement() {
                   ? /subject/i.test(roleText)
                     ? "Primary Subject Teacher"
                     : "Primary Class Teacher"
-                  : /jhs/i.test(roleText)
+                  : /jhs|basic/i.test(roleText)
                     ? /subject/i.test(roleText)
-                      ? "JHS Subject Teacher"
-                      : "JHS Class Master"
+                      ? "Basic Subject Teacher"
+                      : "Basic Class Master"
                     : /class|master|mistress/i.test(roleText)
                       ? "Class Teacher"
                       : "Subject Teacher");
@@ -586,12 +586,12 @@ export function UserManagement() {
         >
           <p style={{ marginTop: 0 }}>Put one member of staff on each line: email, full name, role.</p>
           <p className="muted" style={{ marginTop: 0 }}>Press Download Template for a CSV file with the columns Email, Full name and Role. It has a header line and one example line. Change the example or remove it before upload. The header line is skipped.</p>
-          <Field label="Staff list" hint="Role is one of the staff titles, for example JHS Class Master, Head Teacher or School Administrator. A line without a role becomes a Subject Teacher.">
+          <Field label="Staff list" hint="Role is one of the staff titles, for example Basic Class Master, Head Teacher or School Administrator. A line without a role becomes a Subject Teacher.">
             <textarea
               rows={8}
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
-              placeholder={"celestina@school.edu, Celestina Annan-nunoo, JHS Class Master\nhead@school.edu, Kofi Boateng, Head Teacher"}
+              placeholder={"celestina@school.edu, Celestina Annan-nunoo, Basic Class Master\nhead@school.edu, Kofi Boateng, Head Teacher"}
             />
           </Field>
         </Modal>

@@ -7,8 +7,8 @@ export type SchoolLevel = "basic" | "shs";
 export const STAFF_TITLES = [
   "School Administrator",
   "Head Teacher",
-  "JHS Class Master",
-  "JHS Subject Teacher",
+  "Basic Class Master",
+  "Basic Subject Teacher",
   "SHS Form Master",
   "SHS Subject Teacher",
   "Primary Class Teacher",
@@ -25,8 +25,8 @@ export type StaffTitle = (typeof STAFF_TITLES)[number];
 export const TITLE_ROLE: Record<StaffTitle, Role> = {
   "School Administrator": "admin",
   "Head Teacher": "head",
-  "JHS Class Master": "teacher",
-  "JHS Subject Teacher": "teacher",
+  "Basic Class Master": "teacher",
+  "Basic Subject Teacher": "teacher",
   "SHS Form Master": "teacher",
   "SHS Subject Teacher": "teacher",
   "Primary Class Teacher": "teacher",
@@ -50,7 +50,7 @@ export interface User {
   email: string;
   password: string;
   role: Role;
-  /** The job title, for example "JHS Class Master". */
+  /** The job title, for example "Basic Class Master". */
   title?: StaffTitle;
   teacherId?: string;
   /** Area and supervisor for the super admin chain: regional > district > circuit > School IT > head teacher. */
@@ -179,6 +179,11 @@ export interface Subject {
 }
 
 export type ClassLevel = "KG" | "Primary" | "JHS" | "SHS";
+
+/** The label to show for a class level. The old JHS level now shows as Basic 7-9. */
+export function levelLabel(level: ClassLevel): string {
+  return level === "JHS" ? "Basic 7-9" : level;
+}
 
 export interface SchoolClass {
   id: string;

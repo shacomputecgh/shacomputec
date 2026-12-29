@@ -1,7 +1,7 @@
 import type { ClassLevel, DB, School, SchoolLevel, SubjectBand, WebsiteLeader, WebsitePhoto, WebsiteSettings } from "./types";
 import { apiUrl } from "./purchase";
 
-/** School level: basic (KG to JHS) or shs (SHS 1 to 3). */
+/** School level: basic (KG to Basic 9) or shs (SHS 1 to 3). */
 export type { SchoolLevel };
 
 /** Public website data. It holds only public school facts, never school records. */
@@ -96,7 +96,7 @@ export function publicSiteUrl(slug: string): string {
 const LEVEL_LABELS: Record<ClassLevel, string> = {
   KG: "Kindergarten",
   Primary: "Primary School",
-  JHS: "Junior High School",
+  JHS: "Basic 7-9",
   SHS: "Senior High School",
 };
 

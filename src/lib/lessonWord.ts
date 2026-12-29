@@ -20,7 +20,37 @@ export interface LessonWordData {
   difficultyWord: string;
   /** Picture URL for the Resources column, if any. */
   image?: string;
+  /** Headteacher signature picture (data URL), when the plan is vetted. */
+  signature?: string;
+  headName?: string;
+  headNote?: string;
+  /** ISO time when the headteacher vetted the plan. */
+  vettedOn?: string;
   sheet: LessonSheet;
+}
+
+/** Load the headteacher signature at a small size for the Word file. */
+async function loadSignature(src: string): Promise<{ data: Uint8Array; width: number; height: number } | null> {
+  try {
+    const res = await fetch(src);
+    const blob = await res.blob();
+    const bitmap = await createImageBitmap(blob);
+    if (!bitmap.width || !bitmap.height) return null;
+    const height = 42;
+    const width = Math.max(24, Math.min(180, Math.round((bitmap.width / bitmap.height) * height)));
+    const canvas = document.createElement("canvas");
+    canvas.width = width * 2;
+    canvas.height = height * 2;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (typeof bitmap.close === "function") bitmap.close();
+    const out = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
+    if (!out) return null;
+    return { data: new Uint8Array(await out.arrayBuffer()), width, height };
+  } catch {
+    return null;
+  }
 }
 
 /** Load a picture and crop it to 4:3, so it fits the narrow Resources column neatly. */
@@ -98,6 +128,7 @@ export async function downloadLessonWord(data: LessonWordData, filename: string)
 
   const { ImageRun } = docx;
   const picture = data.image ? await loadCrop(data.image, 108) : null;
+  const signature = data.signature ? await loadSignature(data.signature) : null;
 
   const children: unknown[] = [];
   const center = AlignmentType.CENTER;
@@ -242,6 +273,43 @@ export async function downloadLessonWord(data: LessonWordData, filename: string)
   });
   children.push(end);
 
+  if (data.signature || data.headName) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        spacing: { before: 160, after: 20 },
+        children: [run("Headteacher's Signature", { bold: true, italic: true })],
+      })
+    );
+    if (signature) {
+      children.push(
+        new Paragraph({
+          alignment: AlignmentType.RIGHT,
+          spacing: { after: 20 },
+          children: [
+            new ImageRun({
+              type: "png",
+              data: signature.data,
+              transformation: { width: signature.width, height: signature.height },
+            }),
+          ],
+        })
+      );
+    }
+    if (data.headName) {
+      children.push(new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 20 }, children: [run(data.headName)] }));
+    }
+    const when = data.vettedOn
+      ? new Date(data.vettedOn).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+      : "";
+    const vetLine = [data.headNote, when ? `Vetted on ${when}` : ""].filter(Boolean).join(" · ");
+    if (vetLine) {
+      children.push(
+        new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 20 }, children: [run(vetLine, { size: 18, italic: true })] })
+      );
+    }
+  }
+
   const doc = new Document({
     styles: { default: { document: { run: { font: FONT, size: 22 } } } },
     sections: [
@@ -249,7 +317,7 @@ export async function downloadLessonWord(data: LessonWordData, filename: string)
         properties: {
           page: {
             size: { width: 11906, height: 16838 },
-            margin: { top: 340, bottom: 340, left: 340, right: 340 },
+            margin: { top: 300, bottom: 300, left: 340, right: 340 },
           },
         },
         children: children as never,

@@ -211,7 +211,7 @@ export default function Scores() {
       </Card>
 
       <div className="alert alert-info">
-        <b>Subject teachers:</b> for JHS classes, you see only the subjects assigned to you. Contact your
+        <b>Subject teachers:</b> for Basic 7-9 classes, you see only the subjects assigned to you. Contact your
         School Administrator to change your subject assignments.
       </div>
 

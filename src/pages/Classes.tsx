@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { GRADE_NAMES, addShsClasses, baseClassName, classAverage, classError, classLevelFor, money, newId, sortClasses, studentsInClass, teacherClasses } from "../lib/store";
+import { levelLabel } from "../lib/types";
 import type { ClassLevel, SchoolClass } from "../lib/types";
 import { Badge, Card, CardHead, Empty, Field, Modal, PageHead } from "../components/ui";
 
@@ -143,7 +144,7 @@ export default function Classes() {
             }}
           >
             <option>All</option>
-            {isShs ? <option>SHS</option> : <><option>KG</option><option>Primary</option><option>JHS</option></>}
+            {isShs ? <option>SHS</option> : <><option>KG</option><option>Primary</option><option value="JHS">Basic 7-9</option></>}
           </select>
         </div>
         <div className="field" style={{ minWidth: 180 }}>
@@ -200,7 +201,7 @@ export default function Classes() {
       ) : (
         levels.map((levelSection) => (
           <div key={levelSection.name} style={{ marginBottom: 10 }}>
-            <h2 className="level-band">{levelSection.name}</h2>
+            <h2 className="level-band">{levelLabel(levelSection.name)}</h2>
             {groupClasses(levelSection.classes).map((group) => {
               const pupils = group.classes.reduce((sum, c) => sum + studentsInClass(db, c.id).length, 0);
               const streams = streamCount(all, group.name);
@@ -220,7 +221,7 @@ export default function Classes() {
                   const girls = pupilsIn.filter((p) => p.gender === "F").length;
                   return (
                     <Card key={c.id}>
-                      <CardHead title={streams === 1 ? group.name : c.name} action={<Badge tone="gold">{c.level}</Badge>} />
+                      <CardHead title={streams === 1 ? group.name : c.name} action={<Badge tone="gold">{levelLabel(c.level)}</Badge>} />
                       <div className="card-body">
                         <div style={{ display: "flex", gap: 26, marginBottom: 14 }}>
                           <div>

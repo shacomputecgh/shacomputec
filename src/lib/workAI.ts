@@ -668,7 +668,7 @@ export async function draftLessonPlan(
     classSize?: string;
     /** User-filled meta value: sub strand. */
     subStrand?: string;
-    /** School stage: basic (KG to JHS) or shs (SHS 1 to 3). */
+    /** School stage: basic (KG to Basic 9) or shs (SHS 1 to 3). */
     stage?: "basic" | "shs";
     fallback: LessonPlanDraft;
     /** Text of the teacher's sample lesson plan. */
@@ -702,17 +702,17 @@ export async function draftLessonPlan(
   // GES classes: SHS uses "students". Basic school uses "pupils".
   const isShs = input.stage === "shs";
   const learners = isShs ? "students" : "pupils";
-  const stageText = isShs ? "Senior High School (SHS 1 to 3)" : "Basic school (KG to JHS)";
+  const stageText = isShs ? "Senior High School (SHS 1 to 3)" : "Basic school (KG to Basic 9)";
   const classKey = input.className.toLowerCase();
   const classBand = /(^|\W)kg/.test(classKey)
     ? "Kindergarten (KG 1 to KG 2). Use the GES Kindergarten curriculum: play-based, very simple words and short hands-on activities."
     : /jhs|basic\s*[789]/.test(classKey)
-      ? "Junior High School (JHS 1 to 3, Basic 7 to 9). Use the GES Common Core Programme for this class."
+      ? "Basic 7 to Basic 9 (the last three classes of basic school). Use the GES Common Core Programme for this class."
       : /primary|basic\s*[1-6]/.test(classKey)
         ? "Primary (Primary 1 to 6, Basic 1 to 6). Use the GES Standards-Based Curriculum for this class."
         : isShs
           ? "Senior High School (SHS 1 to 3). Use the GES Senior High School curriculum for this class."
-          : "Basic school (KG to JHS). Use the GES curriculum for the class.";
+          : "Basic school (KG to Basic 9). Use the GES curriculum for the class.";
   const sheetShape =
     '{"strand":"...","subStrand":"...","contentStandard":"...","indicator":"...","lesson":"1 of 2","performanceIndicator":"...","coreCompetencies":"...","newWords":"...","reference":"...","starter":{"label":"Starter (5mins)","paragraphs":["..."]},"main":{"label":"Main (35mins)","paragraphs":["..."]},"resources":"...","progression":"...","assessment":["..."],"reflection":{"label":"Reflection (10mins)","paragraphs":["..."]},"homework":["..."],"crossCurriculum":"...","misconceptions":"...","imagePrompt":"..."}';
   const prompt = hasSample

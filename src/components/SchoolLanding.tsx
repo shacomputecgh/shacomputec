@@ -46,16 +46,16 @@ interface LevelInfo {
 const LEVEL_INFO: Record<SchoolLevel, LevelInfo> = {
   basic: {
     name: "Basic School",
-    short: "KG to JHS",
+    short: "KG to Basic 9",
     theme: "basic",
     curriculum: "GES Basic Curriculum",
     curriculumText:
-      "We follow the Ghana Education Service curriculum from Kindergarten to Junior High School. Pupils build strong reading, numeracy and problem-solving skills. Teachers mark class work and examinations each term and send a report card home.",
+      "We follow the Ghana Education Service curriculum from Kindergarten to Basic 9. Pupils build strong reading, numeracy and problem-solving skills. Teachers mark class work and examinations each term and send a report card home.",
     stagesTitle: "Stages",
-    stages: ["Kindergarten · KG 1 and KG 2", "Lower Primary · Primary 1 to 3", "Upper Primary · Primary 4 to 6", "Junior High School · JHS 1 to 3"],
+    stages: ["Kindergarten · KG 1 and KG 2", "Lower Primary · Primary 1 to 3", "Upper Primary · Primary 4 to 6", "Basic 7 to 9 · former Junior High School"],
     admissionsSteps: [
       "Visit the school office or call to book a visit.",
-      "Complete the admission form for KG 1 to JHS 1, or ask about a transfer place.",
+      "Complete the admission form for KG 1 to Basic 7, or ask about a transfer place.",
       "Bring the child's birth certificate, a passport picture and the last report card.",
       "Meet the class teacher and start school.",
     ],

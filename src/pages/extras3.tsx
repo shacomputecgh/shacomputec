@@ -185,7 +185,7 @@ export function QuestionBank() {
       />
       <div className="grid-stats grid" style={{ marginBottom: 16, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
         <Stat label="Questions" value={db.questions.length} />
-        <Stat label="BECE" value={beceCount} foot="JHS questions" />
+        <Stat label="BECE" value={beceCount} foot="Basic 7-9 questions" />
         <Stat label="WASSCE" value={wassceCount} foot="SHS questions" />
         <Stat label="Mock" value={mockCount} foot="Mock examination questions" />
         <Stat label="Showing" value={rows.length} foot={`${groupCounts.size} topics`} />
@@ -218,7 +218,7 @@ export function QuestionBank() {
               <label>Level</label>
               <select value={level} onChange={(e) => { setLevel(e.target.value); setTopic("All"); setPage(1); }}>
                 <option>All</option>
-                {LEVELS.filter((l) => l !== "All").map((l) => <option key={l}>{l}</option>)}
+                {LEVELS.filter((l) => l !== "All").map((l) => <option key={l} value={l}>{l === "JHS" ? "Basic 7-9" : l}</option>)}
               </select>
             </div>
             <div className="field">
@@ -307,7 +307,7 @@ export function QuestionBank() {
             </Field>
             <Field label="Level">
               <select value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value as Question["level"] })}>
-                {LEVELS.map((l) => <option key={l}>{l}</option>)}
+                {LEVELS.map((l) => <option key={l} value={l}>{l === "JHS" ? "Basic 7-9" : l}</option>)}
               </select>
             </Field>
           </div>

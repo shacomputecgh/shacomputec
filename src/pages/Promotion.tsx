@@ -13,7 +13,7 @@ export default function Promotion() {
   const classroom = db.classes.find((c) => c.id === classId);
   const pupils = classId ? studentsInClass(db, classId) : [];
   const next = classroom ? nextClassFor(db, classroom.id) : null;
-  const finalClass = classroom?.name.startsWith("JHS 3") || classroom?.name.startsWith("SHS 3");
+  const finalClass = classroom?.name.startsWith("Basic 9") || classroom?.name.startsWith("SHS 3");
   const graduating = finalClass;
 
   function promote() {
@@ -38,7 +38,7 @@ export default function Promotion() {
     setMessage(
       next
         ? `${plural(pupils.length, "pupil")} ${pupils.length === 1 ? "has" : "have"} moved to ${next.name}.`
-        : `${plural(pupils.length, "pupil")} ${pupils.length === 1 ? "has" : "have"} completed ${classroom?.name.startsWith("SHS 3") ? "SHS 3" : "JHS 3"} and left the active roll.`
+        : `${plural(pupils.length, "pupil")} ${pupils.length === 1 ? "has" : "have"} completed ${classroom?.name.startsWith("SHS 3") ? "SHS 3" : "Basic 9"} and left the active roll.`
     );
     setConfirm(false);
   }

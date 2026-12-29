@@ -93,6 +93,29 @@ export function loadDB(seed: DB): DB {
     } else {
       parsed.website = { ...seeded.website, ...parsed.website };
     }
+    // Older files call the last basic classes JHS 1 to JHS 3. They are Basic 7 to Basic 9 now.
+    const basicGradesKey = "sunrise.basic-grades.v1";
+    if (!localStorage.getItem(basicGradesKey) && Array.isArray(parsed.classes) && Array.isArray(parsed.users)) {
+      let renamed = false;
+      for (const classroom of parsed.classes) {
+        const match = /^JHS\s*([123])(.*)$/i.exec(classroom.name);
+        if (match) {
+          classroom.name = `Basic ${Number(match[1]) + 6}${match[2]}`;
+          renamed = true;
+        }
+      }
+      for (const account of parsed.users) {
+        if (String(account.title) === "JHS Class Master") {
+          account.title = "Basic Class Master";
+          renamed = true;
+        } else if (String(account.title) === "JHS Subject Teacher") {
+          account.title = "Basic Subject Teacher";
+          renamed = true;
+        }
+      }
+      localStorage.setItem(basicGradesKey, "1");
+      if (renamed) filledLists = true;
+    }
     // Add SHS subjects once, so older school data can run SHS classes too.
     const shsKey = "sunrise.shs-subjects.v1";
     if (!localStorage.getItem(shsKey) && Array.isArray(parsed.subjects)) {
@@ -413,7 +436,7 @@ export const roleLabel: Record<Role, string> = {
   it: "School IT Super Admin",
 };
 
-/** The job title of a user, for example "JHS Class Master". */
+/** The job title of a user, for example "Basic Class Master". */
 export function staffTitle(user: User | undefined | null): string {
   if (!user) return "";
   if (user.role === "developer") return "System Developer";
@@ -621,7 +644,7 @@ export function classLevelFor(rawName: string, fallback: ClassLevel): ClassLevel
   const name = rawName.trim();
   if (/^kg\b/i.test(name)) return "KG";
   if (/^primary\b/i.test(name)) return "Primary";
-  if (/^jhs\b/i.test(name)) return "JHS";
+  if (/^(basic\s*[789]|jhs)\b/i.test(name)) return "JHS";
   if (/^shs\b/i.test(name)) return "SHS";
   return fallback;
 }
@@ -636,9 +659,9 @@ export const GRADE_NAMES = [
   "Primary 4",
   "Primary 5",
   "Primary 6",
-  "JHS 1",
-  "JHS 2",
-  "JHS 3",
+  "Basic 7",
+  "Basic 8",
+  "Basic 9",
   "SHS 1",
   "SHS 2",
   "SHS 3",
@@ -646,7 +669,12 @@ export const GRADE_NAMES = [
 
 const LEVEL_ORDER: Record<string, number> = { KG: 0, Primary: 1, JHS: 2, SHS: 3 };
 
-/** Classes in school order: KG 1, KG 2, Primary 1 to 6, JHS 1 to 3, then streams. */
+/** True for the final basic class: Basic 9 (older files call it JHS 3). */
+export function isBasic9(name: string | undefined): boolean {
+  return /^(basic\s*9|jhs\s*3)\b/i.test((name ?? "").trim());
+}
+
+/** Classes in school order: KG 1, KG 2, Primary 1 to 6, Basic 7 to 9, then streams. */
 export function sortClasses(classes: SchoolClass[]): SchoolClass[] {
   return [...classes].sort((a, b) => {
     const levelA = LEVEL_ORDER[a.level] ?? 9;
@@ -795,13 +823,13 @@ export function shsAllSubjects(db: DB): Subject[] {
 }
 
 /**
- * The subjects for BECE and Mock BECE. Only JHS subjects appear, in the same
- * order as the SBA page. Languages come from the JHS 3 classes that sit the
- * examination.
+ * The subjects for BECE and Mock BECE. Only basic 7 to 9 subjects appear, in the
+ * same order as the SBA page. Languages come from the Basic 9 classes that sit
+ * the examination.
  */
 export function jhsSubjects(db: DB): Subject[] {
   const all = db.subjects.filter((s) => !s.bands || s.bands.includes("JHS"));
-  const candidates = db.classes.filter((c) => c.name.startsWith("JHS 3"));
+  const candidates = db.classes.filter((c) => isBasic9(c.name));
   const marked = new Set<string>();
   for (const c of candidates.length ? candidates : db.classes.filter((c) => c.level === "JHS")) {
     for (const id of markedSubjectIds(db, c.id)) marked.add(id);
@@ -1003,13 +1031,13 @@ export function sbaParts(db: DB, studentId: string, subjectId: string, term: num
 }
 
 /**
- * The mock BECE grades for the JHS 3 pupils. WAEC ranks the candidates for
+ * The mock BECE grades for the Basic 9 pupils. WAEC ranks the candidates for
  * each paper on its own, so the mock scores are ranked the same way. The
  * aggregate is the four core grades plus the two best elective grades.
  * Zero means there are not enough grades yet.
  */
 export function mockBECERows(db: DB, year: number): { studentId: string; grades: { subjectId: string; grade: number | null }[]; aggregate: number }[] {
-  const jhs3 = db.students.filter((s) => db.classes.find((c) => c.id === s.classId)?.name.startsWith("JHS 3"));
+  const jhs3 = db.students.filter((s) => isBasic9(db.classes.find((c) => c.id === s.classId)?.name));
   const subjects = jhsSubjects(db);
   const term = db.school.term;
   const rankOf = new Map<string, Map<string, number>>();
@@ -1123,10 +1151,12 @@ export function nextClassFor(db: DB, classId: string): SchoolClass | null {
   const num = Number(numText);
   let nextBase = "";
   if (prefix === "KG") nextBase = num === 1 ? "KG 2" : "Primary 1";
-  else if (prefix === "Primary") nextBase = num === 6 ? "JHS 1" : `Primary ${num + 1}`;
-  else if (prefix === "JHS") {
-    if (num === 3) return null;
-    nextBase = `JHS ${num + 1}`;
+  else if (prefix === "Primary") nextBase = num === 6 ? "Basic 7" : `Primary ${num + 1}`;
+  else if (prefix === "Basic" || prefix === "JHS") {
+    // Older files name this level JHS 1 to JHS 3.
+    const grade = prefix === "JHS" ? num + 6 : num;
+    if (grade >= 9) return null;
+    nextBase = `Basic ${grade + 1}`;
   } else if (prefix === "SHS") {
     if (num === 3) return null;
     nextBase = `SHS ${num + 1}`;

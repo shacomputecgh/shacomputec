@@ -375,7 +375,7 @@ export async function askLiveAI(
     "SBA command format: fill sba for <Class> <Subject> term <n>: Name: test1 15, test2 10, group 30, project 15, exam 80; Name2: ...",
     "Report score command format: fill report sheet for <Class> <Subject> term <n>: Name: 75; Name2: 70",
     "To give the same mark to every pupil in the class, write: all pupils <mark> (use classwork and exam for KG classes).",
-    "Use real class names like KG 1A, Primary 4A or JHS 2B. Use subject names like English Language, Mathematics or Science.",
+    "Use real class names like KG 1A, Primary 4A or Basic 8B. Use subject names like English Language, Mathematics or Science.",
   ].join("\n");
   const response = await aiRequest(
     config,
@@ -615,7 +615,7 @@ function runSbaCommand(db: DB, user: User, text: string): CommandOutcome {
   const scope = user.role === "teacher" ? teacherClasses(db, user) : undefined;
   const classroom = resolveClass(db, text, scope);
   if (!classroom) {
-    return { handled: true, reply: "I could not find that class. Write the class name like Primary 4A, KG 1A or JHS 2B." };
+    return { handled: true, reply: "I could not find that class. Write the class name like Primary 4A, KG 1A or Basic 8B." };
   }
   const subject = resolveSubject(db, classroom.id, text);
   if (!subject) {
@@ -726,7 +726,7 @@ function runReportCommand(db: DB, user: User, text: string): CommandOutcome {
   const scope = user.role === "teacher" ? teacherClasses(db, user) : undefined;
   const classroom = resolveClass(db, text, scope);
   if (!classroom) {
-    return { handled: true, reply: "I could not find that class. Write the class name like Primary 4A, KG 1A or JHS 2B." };
+    return { handled: true, reply: "I could not find that class. Write the class name like Primary 4A, KG 1A or Basic 8B." };
   }
   const subject = resolveSubject(db, classroom.id, text);
   if (!subject) {
@@ -911,7 +911,7 @@ function evalMathExpression(raw: string): number | null {
 /* ---------------- Mini encyclopedia and dictionary ---------------- */
 
 const KNOWLEDGE: { keys: string[]; text: string }[] = [
-  { keys: ["bece", "basic education certificate examination"], text: "BECE means Basic Education Certificate Examination. JHS 3 pupils in Ghana write it. Each paper is graded 1 (best) to 9 (fail). The aggregate is the four core subjects (English, Mathematics, Science, Social Studies) plus the two best elective grades. A lower aggregate is better. A pupil with an aggregate from 6 to 24 passes for placement." },
+  { keys: ["bece", "basic education certificate examination"], text: "BECE means Basic Education Certificate Examination. Basic 9 (JHS 3) pupils in Ghana write it. Each paper is graded 1 (best) to 9 (fail). The aggregate is the four core subjects (English, Mathematics, Science, Social Studies) plus the two best elective grades. A lower aggregate is better. A pupil with an aggregate from 6 to 24 passes for placement." },
   { keys: ["waec", "west african examinations council"], text: "WAEC means West African Examinations Council. It sets and marks the BECE and the WASSCE in Ghana and other West African countries." },
   { keys: ["ges", "ghana education service"], text: "GES means Ghana Education Service. It runs public basic and second-cycle schools in Ghana, sets the curriculum and gives posting and promotion rules for teachers." },
   { keys: ["sba", "school based assessment", "school-based assessment"], text: "SBA means School-Based Assessment. It is the class mark a teacher records during the term. In this app the SBA is out of 100: Test 1 (20), Test 2 (20), Group Work (40) and Project (20). The SBA is scaled to 50% and the exam to 50% to give the total mark." },
@@ -937,7 +937,7 @@ const KNOWLEDGE: { keys: string[]; text: string }[] = [
   { keys: ["lesson plan"], text: "A lesson plan is a short guide a teacher writes before a lesson. It states the topic, objectives, materials, steps (starter, main teaching, activity and assessment) and homework." },
   { keys: ["scheme of work"], text: "A scheme of work is the plan of topics for a term or year. It lists the weeks, topics, objectives and teaching materials in order." },
   { keys: ["kindergarten", "kg"], text: "Kindergarten (KG) is the first stage of basic school for young children. In this app KG has classwork and exam marks, each out of 50, and no written SBA paper." },
-  { keys: ["jhs", "junior high school"], text: "JHS means Junior High School. In Ghana it covers JHS 1 to JHS 3 and ends with the BECE." },
+  { keys: ["jhs", "junior high school", "basic 7", "basic 8", "basic 9"], text: "JHS means Junior High School. The classes are now called Basic 7, Basic 8 and Basic 9. Basic 9 pupils write the BECE." },
   { keys: ["ict", "computing"], text: "ICT means Information and Communication Technology. In the curriculum it is now called Computing. It covers basic computer use, typing, files, safe internet use and simple problem solving with digital tools." },
   { keys: ["capital of ghana", "accra"], text: "Accra is the capital city of Ghana. It is on the coast of the Gulf of Guinea in the Greater Accra Region." },
   { keys: ["pi", "π"], text: "Pi (π) is the ratio of a circle's circumference to its diameter. It is about 3.14159. Circumference = 2πr, and area of a circle = πr²." },

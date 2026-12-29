@@ -232,17 +232,17 @@ function classRows(db: ReturnType<typeof useStore>["db"], term: number): ClassRo
 function levelOf(c: SchoolClass): string {
   const num = Number(c.name.match(/(\d)/)?.[1] ?? 0);
   if (c.level === "KG") return "KG";
-  if (c.level === "JHS") return "JHS (Basic 7-9)";
+  if (c.level === "JHS") return "Basic 7-9";
   if (c.level === "SHS") return "SHS (SHS 1-3)";
   return num <= 3 ? "Lower Primary (Basic 1-3)" : "Upper Primary (Basic 4-6)";
 }
 
-const LEVEL_ORDER = ["KG", "Lower Primary (Basic 1-3)", "Upper Primary (Basic 4-6)", "JHS (Basic 7-9)", "SHS (SHS 1-3)"];
+const LEVEL_ORDER = ["KG", "Lower Primary (Basic 1-3)", "Upper Primary (Basic 4-6)", "Basic 7-9", "SHS (SHS 1-3)"];
 
 export function PassRate() {
   const { db } = useStore();
   const term = db.school.term;
-  const [open, setOpen] = useState<string | null>("JHS (Basic 7-9)");
+  const [open, setOpen] = useState<string | null>("Basic 7-9");
   const all = classRows(db, term);
 
   const enrolled = all.reduce((sum, r) => sum + r.enrolled, 0);

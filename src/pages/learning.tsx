@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { printPage, printLessonPlan, savePagePdf, saveLessonPlanPdf } from "../lib/pdf";
@@ -9,6 +9,8 @@ import { draftLessonPlan } from "../lib/workAI";
 import { searchImage } from "../lib/imageSearch";
 import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
 import { downloadLessonWord } from "../lib/lessonWord";
+import { getLessonShare, lessonVetUrl, saveLessonShare } from "../lib/lessonShare";
+import type { LessonShareData } from "../lib/lessonShare";
 import { extractPdfSource } from "../lib/pdfText";
 import { extractDocxSource } from "../lib/docxText";
 import { inkOn, lineOn, pickAccentColor, tintOn } from "../lib/lessonStyle";
@@ -85,8 +87,35 @@ async function accentFromImage(src: string): Promise<string> {
 
 const TERM_ORDINAL = ["", "FIRST", "SECOND", "THIRD"];
 
+/** A short date for a vetting record. */
+function shortDate(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The saved link for the last lesson plan on this browser. */
+const SHARE_KEY = "skulflow.lesson-share.v1";
+interface SavedLessonShare {
+  id: string;
+  data: LessonShareData;
+}
+
+function readSavedLessonShare(): SavedLessonShare | null {
+  try {
+    const raw = localStorage.getItem(SHARE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedLessonShare;
+    if (!parsed || typeof parsed.id !== "string" || !parsed.data || !parsed.data.sheet) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 /** Draws the teacher's GES weekly lesson note in the exact sample layout. */
-function LessonNote(props: {
+export function LessonNote(props: {
   sheet: NonNullable<LessonPlanDraft["sheet"]>;
   school: { name: string; phone: string; term: number; level?: string };
   classroom: string;
@@ -99,10 +128,17 @@ function LessonNote(props: {
   classSize: string;
   subStrand: string;
   image?: string;
+  /** Top line of the sheet when it is opened from a shared link. */
+  issuer?: string;
+  /** Headteacher signature picture (data URL), when the plan is vetted. */
+  signature?: string;
+  signatureName?: string;
+  signatureNote?: string;
+  signatureDate?: string;
 }) {
   const { sheet, school, classroom, subject, week, weekEnding, day, duration, strand, classSize, subStrand, image } = props;
   const term = TERM_ORDINAL[school.term] ? `${TERM_ORDINAL[school.term]} TERM` : `TERM ${school.term}`;
-  const issuer = [school.name, school.phone].filter(Boolean).join(" ");
+  const issuer = props.issuer ?? [school.name, school.phone].filter(Boolean).join(" ");
   const weekLabel = week.trim();
   return (
     <div className="lesson-sheet">
@@ -207,6 +243,17 @@ function LessonNote(props: {
           <tr><td colSpan={2}>{sheet.misconceptions || "None"}</td></tr>
         </tbody>
       </table>
+      {props.signature ? (
+        <div className="ls-signoff">
+          <div className="ls-signoff-title">Headteacher's Signature</div>
+          <img className="ls-signoff-img" src={props.signature} alt="" />
+          <div className="ls-signoff-name">
+            {props.signatureName}
+            {props.signatureNote ? ` — ${props.signatureNote}` : ""}
+          </div>
+          {props.signatureDate ? <div className="ls-signoff-date">Vetted on {shortDate(props.signatureDate)}</div> : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -235,6 +282,85 @@ export function AITeacher() {
   const [sampleBusy, setSampleBusy] = useState(false);
   const [sampleError, setSampleError] = useState("");
   const sampleInputRef = useRef<HTMLInputElement>(null);
+  const [share, setShare] = useState<{
+    id: string;
+    status: "pending" | "vetted";
+    signature: string;
+    headName: string;
+    headNote: string;
+    vettedAt: string;
+  } | null>(null);
+  const [sharePanel, setSharePanel] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareMsg, setShareMsg] = useState("");
+  const [shareError, setShareError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  async function refreshShare(shareId: string): Promise<void> {
+    const result = await getLessonShare(shareId);
+    if (!result.ok || !result.share) {
+      if (result.error) setShareError(result.error);
+      return;
+    }
+    const next = result.share;
+    setShareError("");
+    setShare((current) => {
+      if (
+        current &&
+        current.id === shareId &&
+        current.status === next.status &&
+        current.signature === next.signature &&
+        current.headName === next.headName &&
+        current.headNote === next.headNote &&
+        current.vettedAt === next.vettedAt
+      ) {
+        return current;
+      }
+      return {
+        id: shareId,
+        status: next.status,
+        signature: next.signature,
+        headName: next.headName,
+        headNote: next.headNote,
+        vettedAt: next.vettedAt,
+      };
+    });
+  }
+
+  // Bring back the last shared plan on this browser, so the signed plan can be saved again.
+  useEffect(() => {
+    const saved = readSavedLessonShare();
+    if (!saved) return;
+    const d = saved.data;
+    if (db.classes.some((c) => c.id === d.classId)) setClassId(d.classId);
+    if (db.subjects.some((s) => s.id === d.subjectId)) setSubjectId(d.subjectId);
+    setTopic(d.topic ?? "");
+    setWeek(d.week);
+    setWeekEnding(d.weekEnding);
+    setDay(d.day);
+    setDuration(d.duration);
+    setStrand(d.strand);
+    setClassSize(d.classSize);
+    setSubStrand(d.subStrand);
+    setPlan({ objectives: [], steps: [], sheet: d.sheet, imagePrompt: d.imagePrompt || (d.image ? "saved picture" : undefined) });
+    if (d.image) setWebImages({ top: d.image });
+    setShare({ id: saved.id, status: "pending", signature: "", headName: "", headNote: "", vettedAt: "" });
+    setSharePanel(true);
+    void refreshShare(saved.id);
+    // Restore only once when the teacher page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Look for the headteacher signature while the plan waits for vetting.
+  useEffect(() => {
+    if (!share || share.status === "vetted") return;
+    const shareId = share.id;
+    const timer = window.setInterval(() => {
+      void refreshShare(shareId);
+    }, 15000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [share?.id, share?.status]);
 
   const subject = db.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
   const classroom = classNameById(db, classId, "Class");
@@ -393,6 +519,16 @@ export function AITeacher() {
     setPlan(result.value);
     setEditing(false);
     setPlanImages(sample?.images ?? []);
+    // A new plan gets a new vetting link.
+    setShare(null);
+    setSharePanel(false);
+    setShareMsg("");
+    setShareError("");
+    try {
+      localStorage.removeItem(SHARE_KEY);
+    } catch {
+      // The page still works without saving the link.
+    }
     // A picture for the Resources column. Use the AI phrase, or the topic when the AI gave none.
     const imagePrompt = result.value.imagePrompt || title;
     setWebImageLoading(true);
@@ -422,11 +558,83 @@ export function AITeacher() {
     return text.split("\n").map((line) => line.replace(/^\s*\d+\s*[.)]\s*/, "").replace(/^\s*[-•*]\s*/, "").trim());
   }
 
+  /** The plan as it is now, for the headteacher link. */
+  function currentShareData(): LessonShareData | null {
+    if (!plan?.sheet) return null;
+    return {
+      schoolName: db.school.name,
+      issuer: [db.school.name, db.school.phone].filter(Boolean).join(" "),
+      termNumber: db.school.term,
+      level: db.school.level,
+      classId,
+      subjectId,
+      topic: topic.trim(),
+      classroom,
+      subject,
+      week: week.trim(),
+      weekEnding: weekEnding.trim(),
+      day: day.trim(),
+      duration: duration.trim(),
+      strand: strand.trim() || plan.sheet.strand,
+      classSize: classSize.trim() || (enrolled ? String(enrolled) : ""),
+      subStrand: subStrand.trim() || plan.sheet.subStrand,
+      difficultyWord: isShs ? "Student" : "Learner",
+      image: plan.image !== undefined && planImages[plan.image] ? planImages[plan.image] : webImages["top"],
+      imagePrompt: plan.imagePrompt,
+      sheet: plan.sheet,
+      teacherName: user?.name ?? "",
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  /** Make the headteacher link, or update the plan behind the link. */
+  async function onSendForVet() {
+    if (!plan?.sheet || shareBusy) return;
+    const data = currentShareData();
+    if (!data) return;
+    setShareBusy(true);
+    setShareError("");
+    setShareMsg("");
+    const hadShare = Boolean(share);
+    const result = await saveLessonShare(share?.id ?? null, data);
+    if (!result.ok || !result.id) {
+      setShareError(result.error ?? "Could not make the link.");
+      setShareBusy(false);
+      return;
+    }
+    const id = result.id;
+    try {
+      localStorage.setItem(SHARE_KEY, JSON.stringify({ id, data }));
+    } catch {
+      // The link still shows on this page.
+    }
+    setShare({ id, status: "pending", signature: "", headName: "", headNote: "", vettedAt: "" });
+    setSharePanel(true);
+    setShareMsg(hadShare ? "Link updated with the current plan. The headteacher must vet it again." : "Link made. Copy it and send it to the headteacher.");
+    await refreshShare(id);
+    setShareBusy(false);
+  }
+
+  async function copyShareLink(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setShareError("Could not copy the link. Select the link and copy it.");
+    }
+  }
+
   async function onWord() {
     if (!plan?.sheet) return;
     const termLabel = TERM_ORDINAL[db.school.term] ? `${TERM_ORDINAL[db.school.term]} TERM` : `TERM ${db.school.term}`;
+    const vetted = share?.status === "vetted" ? share : null;
     await downloadLessonWord(
       {
+        signature: vetted?.signature,
+        headName: vetted?.headName,
+        headNote: vetted?.headNote,
+        vettedOn: vetted?.vettedAt,
         issuer: [db.school.name, db.school.phone].filter(Boolean).join(" "),
         term: termLabel,
         title: `WEEKLY LESSON NOTES – ${classroom.toUpperCase()}`,
@@ -536,6 +744,14 @@ export function AITeacher() {
                   <button className="btn btn-sm" onClick={printLessonPlan}>
                     Print
                   </button>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={() => void onSendForVet()}
+                    disabled={webImageLoading || shareBusy || busy}
+                    title="Make a link for the headteacher to vet the plan and upload a signature"
+                  >
+                    {shareBusy ? "Sending…" : share ? "Vet & signature" : "Send for vetting"}
+                  </button>
                 </div>
               ) : undefined
             }
@@ -554,6 +770,60 @@ export function AITeacher() {
                 : undefined
             }
           >
+            {sharePanel && (share || shareError) ? (
+              <div className="lesson-share no-print">
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <b>Headteacher vetting</b>
+                  <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                    <Badge tone={share?.status === "vetted" ? "green" : "amber"}>
+                      {share?.status === "vetted" ? "Vetted" : "Waiting for headteacher"}
+                    </Badge>
+                    <button className="btn btn-sm" onClick={() => setSharePanel(false)}>Close</button>
+                  </span>
+                </div>
+                {shareMsg ? <div className="alert alert-info" style={{ margin: "8px 0 0" }}>{shareMsg}</div> : null}
+                {shareError ? <div className="alert alert-error" style={{ margin: "8px 0 0" }}>{shareError}</div> : null}
+                {share ? (
+                  <>
+                    <p className="muted" style={{ margin: "8px 0 0", fontSize: 12.5 }}>
+                      Send this link to the headteacher. The headteacher can vet the plan and upload a signature. The signature comes back here for Word, PDF and Print.
+                    </p>
+                    <div className="lesson-share-row">
+                      <input
+                        readOnly
+                        value={lessonVetUrl(share.id)}
+                        onFocus={(e) => e.currentTarget.select()}
+                        aria-label="Headteacher link"
+                      />
+                      <button className="btn btn-sm btn-primary" onClick={() => void copyShareLink(lessonVetUrl(share.id))}>
+                        {copied ? "Copied" : "Copy link"}
+                      </button>
+                      <a className="btn btn-sm" href={lessonVetUrl(share.id)} target="_blank" rel="noreferrer">
+                        Open link
+                      </a>
+                    </div>
+                    <div className="lesson-share-row" style={{ margin: 0 }}>
+                      <button className="btn btn-sm" onClick={() => void refreshShare(share.id)}>Check now</button>
+                      <button className="btn btn-sm" onClick={() => void onSendForVet()} disabled={shareBusy}>
+                        {shareBusy ? "Updating…" : "Update link with current plan"}
+                      </button>
+                      {webImageLoading ? <span className="muted" style={{ fontSize: 12 }}>Loading picture…</span> : null}
+                    </div>
+                    {share.status === "vetted" ? (
+                      <div className="lesson-share-sig">
+                        {share.signature ? <img src={share.signature} alt="Headteacher signature" /> : null}
+                        <div style={{ fontSize: 12.5 }}>
+                          <b>{share.headName || "Headteacher"}</b>
+                          {share.vettedAt ? <span className="muted"> · {shortDate(share.vettedAt)}</span> : null}
+                          {share.headNote ? <div className="muted">{share.headNote}</div> : null}
+                          <div className="muted">The signature is now on the plan and in Word, PDF and Print.</div>
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ) : null}
             {aiMsg ? <div className="alert alert-info no-print">{aiMsg}</div> : null}
             {plan?.sheet ? (
               <>
@@ -651,6 +921,10 @@ export function AITeacher() {
                         ? webImages["top"]
                         : undefined
                   }
+                  signature={share?.status === "vetted" ? share.signature : undefined}
+                  signatureName={share?.status === "vetted" ? share.headName : undefined}
+                  signatureNote={share?.status === "vetted" ? share.headNote : undefined}
+                  signatureDate={share?.status === "vetted" ? share.vettedAt : undefined}
                 />
                 {webImageLoading ? (
                   <p className="muted no-print" style={{ fontSize: 12 }}>Loading picture…</p>
@@ -679,7 +953,7 @@ export function AITeacher() {
 export function GESHub() {
   const topics = [
     { title: "Literacy: paired reading", body: "Pairs read the same short text. One reads, the other follows with a finger and corrects. Swap after a page. Use it for ten minutes, three times a week.", tag: "Primary" },
-    { title: "Numeracy: bar model", body: "Draw a bar for the whole and cut it into parts. Pupils see the sum before they write it. Good for word problems in Primary 4 to JHS 2.", tag: "Maths" },
+    { title: "Numeracy: bar model", body: "Draw a bar for the whole and cut it into parts. Pupils see the sum before they write it. Good for word problems in Primary 4 to Basic 8.", tag: "Maths" },
     { title: "Science: predict and test", body: "Ask pupils to write a guess first, then do the simple test with water, air or light. Compare the guess with what happened.", tag: "Science" },
     { title: "ICT: offline practice", body: "Draw a keyboard on card and practise typing patterns. Pupils learn the layout before they touch a computer.", tag: "ICT" },
     { title: "Assessment: two stars and a wish", body: "Mark with two good points and one next step. Pupils act on the next step in the same book.", tag: "All" },

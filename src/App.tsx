@@ -89,6 +89,7 @@ import { PublicSchoolWebsite, SchoolWebsiteAdmin } from "./pages/website";
 import { MockWASCE, WASSCEGrading, WASSCEReadiness, WASSCEResults } from "./pages/shs";
 import Landing from "./pages/landing";
 import { PublicAdmissions } from "./pages/admissions";
+import HeadteacherVet from "./pages/headteacherVet";
 import { AdmissionAdmin } from "./pages/admissionAdmin";
 import { SmsCenter } from "./pages/integrations";
 import { useLicenseState } from "./lib/useLicense";
@@ -103,6 +104,8 @@ function Router() {
   if (path === "/site" || path.startsWith("/site/")) return <PublicSchoolWebsite />;
   // The admission portal opens for parents and applicants without sign in.
   if (path === "/admissions" || path.startsWith("/admissions/")) return <PublicAdmissions />;
+  // The headteacher opens a lesson plan vetting link without sign in.
+  if (path === "/vet") return <HeadteacherVet />;
   if (!user) {
     if (path === "/login") return <Login />;
     if (path === "/") return <Landing />;

@@ -99,7 +99,7 @@ export default function Login() {
                 onClick={() => setPortalLevel("basic")}
               >
                 <strong>{tr("Basic School")}</strong>
-                <span>KG to JHS</span>
+                <span>KG to Basic 9</span>
               </button>
               <button
                 type="button"
@@ -114,7 +114,7 @@ export default function Login() {
             <p className="muted" style={{ margin: "6px 0 0", fontSize: 12.5 }}>
               {portalLevel === "shs"
                 ? tr("You will enter the SHS management system only (SHS 1 to SHS 3).")
-                : tr("You will enter the Basic School management system only (KG to JHS).")}
+                : tr("You will enter the Basic School management system only (KG to Basic 9).")}
             </p>
           </div>
           {error ? <div className="alert alert-error">{error}</div> : null}

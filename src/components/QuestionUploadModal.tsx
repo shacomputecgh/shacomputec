@@ -314,7 +314,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
           <select value={pdfLevel} onChange={(e) => setPdfLevel(e.target.value as "KG" | "Primary" | "JHS" | "SHS")}>
             <option>KG</option>
             <option>Primary</option>
-            <option>JHS</option>
+            <option value="JHS">Basic 7-9</option>
             <option>SHS</option>
           </select>
         </Field>

@@ -78,7 +78,7 @@ const subjects: Subject[] = [
 const ALL_SUBJECTS: Subject[] = [...subjects, ...GHANAIAN_LANGUAGES];
 
 function buildClassList(): { name: string; level: SchoolClass["level"]; fee: number }[] {
-  // Order: KG 1A, KG 1B, KG 1C, KG 2A ... then Primary 1A ... then JHS 1A ...
+  // Order: KG 1A, KG 1B, KG 1C, KG 2A ... then Primary 1A ... then Basic 7A ...
   const out: { name: string; level: SchoolClass["level"]; fee: number }[] = [];
   const streams = ["A", "B", "C"];
   for (let n = 1; n <= 2; n++) {
@@ -90,7 +90,7 @@ function buildClassList(): { name: string; level: SchoolClass["level"]; fee: num
     }
   }
   for (let n = 1; n <= 3; n++) {
-    for (const stream of streams) out.push({ name: `JHS ${n}${stream}`, level: "JHS", fee: n === 3 ? 420 : 380 });
+    for (const stream of streams) out.push({ name: `Basic ${n + 6}${stream}`, level: "JHS", fee: n === 3 ? 420 : 380 });
   }
   return out;
 }
@@ -311,14 +311,14 @@ export function buildSeed(): DB {
       tagline: "Knowledge, Discipline, Service",
       headline: "A strong start for every child.",
       welcome:
-        "We teach children from Kindergarten to Junior High School with care, good discipline and clear results. Our teachers know every pupil by name and work with parents at every step.",
+        "We teach children from Kindergarten to Basic 9 with care, good discipline and clear results. Our teachers know every pupil by name and work with parents at every step.",
       about:
-        "SHACOMPUTEC BASIC SCHOOL is a basic school in East Legon, Accra. We follow the Ghana Education Service curriculum from KG to JHS and help every pupil grow in knowledge, character and service.",
+        "SHACOMPUTEC BASIC SCHOOL is a basic school in East Legon, Accra. We follow the Ghana Education Service curriculum from KG to Basic 9 and help every pupil grow in knowledge, character and service.",
       headName: "Grace Ampofo",
       headMessage:
         "Every child who walks through our gate can learn and do well. We keep our classes small, we mark the work, and we speak with parents often. You are welcome to visit us.",
       admissions:
-        "Admission is open for KG 1 to JHS 1. Visit the school office with the child's birth certificate, a passport picture and the last report card from the previous school. Call the office to book a visit.",
+        "Admission is open for KG 1 to Basic 7. Visit the school office with the child's birth certificate, a passport picture and the last report card from the previous school. Call the office to book a visit.",
       history:
         "SHACOMPUTEC BASIC SCHOOL opened its doors in East Legon, Accra, to give families in the community a school where every child is known, guided and given a strong start in life.",
       mission:

@@ -1583,7 +1583,7 @@ export function BECEResults() {
   const [busy, setBusy] = useState(false);
   const [year, setYear] = useState(results[0]?.year ?? new Date().getFullYear());
   const canEdit = user!.role !== "teacher";
-  // BECE covers JHS subjects only. Show the papers that have a grade.
+  // BECE covers Basic 7-9 subjects only. Show the papers that have a grade.
   const graded = new Set(results.flatMap((r) => r.grades.map((g) => g.subjectId)));
   const jhs = jhsSubjects(db);
   const subjects = graded.size ? jhs.filter((s) => graded.has(s.id)) : jhs;
@@ -1593,12 +1593,12 @@ export function BECEResults() {
   // A result needs both electives and all four core grades before it has an aggregate.
   const aggregates = yearResults.map((r) => r.aggregate).filter((n) => n > 0);
   const [paperId, setPaperId] = useState(subjects[0]?.id ?? "");
-  // The JHS 3 pupils who sit the examination, plus any pupil who already has a
+  // The Basic 9 pupils who sit the examination, plus any pupil who already has a
   // result for the chosen year (so an old year can still be corrected).
   const candidateIds = new Set<string>();
   for (const r of results) if (r.year === year) candidateIds.add(r.studentId);
       for (const s of db.students) {
-    if (s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("JHS 3")) candidateIds.add(s.id);
+    if (s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("Basic 9")) candidateIds.add(s.id);
   }
   const candidates = db.students.filter((s) => candidateIds.has(s.id));
   const mockRows = mockBECERows(db, year);
@@ -1625,7 +1625,7 @@ export function BECEResults() {
     <>
       <PageHead
         title="BECE Results"
-        subtitle="The real WAEC result for JHS 3. Enter the grades from the WAEC slip here. It is not a term mark, and SBA Scores Entry does not change it."
+        subtitle="The real WAEC result for Basic 9. Enter the grades from the WAEC slip here. It is not a term mark, and SBA Scores Entry does not change it."
         actions={
           <div className="actions no-print">
             <button
@@ -1835,9 +1835,9 @@ export function BECEResults() {
 
 export function MockBECE() {
   const { db, user, update } = useStore();
-  const jhs3 = db.students.filter((s) => s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("JHS 3"));
+  const jhs3 = db.students.filter((s) => s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("Basic 9"));
   const term = db.school.term;
-  // Mock BECE uses the JHS subjects only.
+  // Mock BECE uses the Basic 7-9 subjects only.
   const subjects = jhsSubjects(db);
   const canEdit = user!.role !== "teacher";
   const [year, setYear] = useState(db.bece[0]?.year ?? new Date().getFullYear());
@@ -1919,7 +1919,7 @@ export function MockBECE() {
     <>
       <PageHead
         title="Mock BECE"
-        subtitle="A practice BECE for JHS 3. Enter the mock scores here. The page grades them on the WAEC scale. It is not a term report."
+        subtitle="A practice BECE for Basic 9. Enter the mock scores here. The page grades them on the WAEC scale. It is not a term report."
         actions={
           <div className="actions no-print">
             <button
@@ -2122,9 +2122,9 @@ export function MockBECE() {
 export function RealWAECGrading() {
   const { db } = useStore();
   const term = db.school.term;
-  const jhs3 = db.students.filter((s) => s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("JHS 3"));
-  const jhs3Class = db.classes.find((c) => c.name.startsWith("JHS 3"));
-  // Only the papers the JHS 3 class studies, in curriculum order.
+  const jhs3 = db.students.filter((s) => s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("Basic 9"));
+  const jhs3Class = db.classes.find((c) => c.name.startsWith("Basic 9"));
+  // Only the papers the Basic 9 class studies, in curriculum order.
   const papers = jhs3Class ? subjectsForClass(db, jhs3Class.id) : db.subjects;
   const [size, setSize] = useState("1000");
   // Start on the paper with the most marks, so the sheet has rows at once.
@@ -2159,7 +2159,7 @@ export function RealWAECGrading() {
       />
 
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
-        <Stat label="JHS 3 candidates" value={jhs3.length} foot={<span>On the school roll</span>} />
+        <Stat label="Basic 9 candidates" value={jhs3.length} foot={<span>On the school roll</span>} />
         <Stat label="Marked in this paper" value={marked.length} foot={<span>{paper?.name ?? "No paper"}</span>} />
         <Stat label="Grade 1" value={graded.filter((row) => row.band.grade === 1).length} foot={<span>Top 4% of the marked pupils</span>} />
         <Stat label="Grade 9" value={graded.filter((row) => row.band.grade === 9).length} foot={<span>Last 4% of the marked pupils</span>} />
@@ -2226,7 +2226,7 @@ export function RealWAECGrading() {
           </table>
         </div>
         {graded.length === 0 ? (
-          <div className="card-body"><p className="muted" style={{ margin: 0 }}>No JHS 3 pupil has a mock score for this paper yet.</p></div>
+          <div className="card-body"><p className="muted" style={{ margin: 0 }}>No Basic 9 pupil has a mock score for this paper yet.</p></div>
         ) : null}
       </Card>
 
@@ -2267,7 +2267,7 @@ export function BECEReadiness() {
   const [advice, setAdvice] = useState("");
   const [adviceBusy, setAdviceBusy] = useState(false);
   const [adviceMsg, setAdviceMsg] = useState("");
-  const jhs3 = db.students.filter((s) => s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("JHS 3"));
+  const jhs3 = db.students.filter((s) => s.active && db.classes.find((c) => c.id === s.classId)?.name.startsWith("Basic 9"));
   const term = db.school.term;
   const rows = [...jhs3]
     .map((p) => {
@@ -2343,14 +2343,14 @@ export function BECEReadiness() {
         </div>
       </Card>
       <Card style={{ marginTop: 16 }}>
-        <CardHead title="Grade spread, JHS 3" />
+        <CardHead title="Grade spread, Basic 9" />
         <div className="card-body">
           {gradeSpread(
             db,
-            db.classes.filter((c) => c.name.startsWith("JHS 3")).map((c) => c.id),
+            db.classes.filter((c) => c.name.startsWith("Basic 9")).map((c) => c.id),
             term
           ).map((g) => (
-            <Bar key={g.grade} label={`Grade ${g.grade}`} value={g.count} max={Math.max(...gradeSpread(db, db.classes.filter((c) => c.name.startsWith("JHS 3")).map((c) => c.id), term).map((x) => x.count), 1)} />
+            <Bar key={g.grade} label={`Grade ${g.grade}`} value={g.count} max={Math.max(...gradeSpread(db, db.classes.filter((c) => c.name.startsWith("Basic 9")).map((c) => c.id), term).map((x) => x.count), 1)} />
           ))}
         </div>
       </Card>

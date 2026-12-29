@@ -129,7 +129,7 @@ export function buildExtra(
       });
     });
 
-  const jhs3Ids = classes.filter((c) => c.name.startsWith("JHS 3")).map((c) => c.id);
+  const jhs3Ids = classes.filter((c) => c.name.startsWith("Basic 9")).map((c) => c.id);
   const bece: BECEResult[] = students
     .filter((s) => jhs3Ids.includes(s.classId))
     .map((s, i) => {
@@ -183,7 +183,7 @@ export function buildExtra(
   const trainings: TrainingEvent[] = [
     { id: "tr1", title: "Assessment for learning", date: days[2] ?? days[0], venue: "Assembly hall", facilitator: "GES Circuit Office", audience: "All teachers" },
     { id: "tr2", title: "Reading recovery methods", date: days[5] ?? days[0], venue: "Library", facilitator: "Efua Danso", audience: "Primary teachers" },
-    { id: "tr3", title: "Digital skills for the classroom", date: days[8] ?? days[0], venue: "ICT lab", facilitator: "Kofi Ansah", audience: "JHS teachers" },
+    { id: "tr3", title: "Digital skills for the classroom", date: days[8] ?? days[0], venue: "ICT lab", facilitator: "Kofi Ansah", audience: "Basic teachers" },
   ];
 
   const trainingAttendance: TrainingAttendance[] = trainings.flatMap((event, i) =>
@@ -197,7 +197,7 @@ export function buildExtra(
   ];
 
   const tickets: Ticket[] = [
-    { id: "tk1", subject: "Mock BECE scores not showing", message: "The JHS 3 mock scores show zero on my page. Please check the upload.", status: "open", createdAt: days[1] ?? days[0], author: "Kofi Ansah" },
+    { id: "tk1", subject: "Mock BECE scores not showing", message: "The Basic 9 mock scores show zero on my page. Please check the upload.", status: "open", createdAt: days[1] ?? days[0], author: "Kofi Ansah" },
     { id: "tk2", subject: "Wrong class teacher name", message: "Primary 4 shows the wrong class teacher on the report card.", status: "closed", createdAt: days[4] ?? days[0], author: "Efua Danso" },
   ];
 
@@ -341,7 +341,7 @@ export function buildExtra(
       date: examDays[Math.floor(i / 2)] ?? examDays[0],
       start: i % 2 === 0 ? "08:30" : "11:00",
       duration: 90,
-      venue: c.name.startsWith("JHS") ? "Assembly hall" : "Classroom",
+      venue: c.level === "JHS" ? "Assembly hall" : "Classroom",
     }))
   );
 
@@ -383,7 +383,7 @@ export function buildExtra(
     { id: "ev4", title: "Term ends", date: ahead[9] ?? days[0], kind: "Term", note: "Report cards go home on the last day." },
     { id: "ev5", title: "Reading week", date: days[2] ?? days[0], kind: "Other", note: "Each class visits the library twice." },
     { id: "ev6", title: "Founder's day holiday", date: days[5] ?? days[0], kind: "Holiday", note: "School is closed. No lessons." },
-    { id: "ev7", title: "JHS 3 mock examination", date: days[7] ?? days[0], kind: "Exam", note: "JHS 3 only. Timetable on the notice board." },
+    { id: "ev7", title: "Basic 9 mock examination", date: days[7] ?? days[0], kind: "Exam", note: "Basic 9 only. Timetable on the notice board." },
     { id: "ev8", title: "BECE registration closes", date: ahead[8] ?? days[0], kind: "Other", note: "Send the list to the circuit office." },
   ];
 
@@ -607,7 +607,7 @@ export function buildExtra(
 
   const reqData: [string, number, string, string][] = [
     ["Exercise books (pack)", 6, "Efua Danso", "Primary 3"],
-    ["Chalk boxes", 10, "Kwame Appiah", "JHS 1"],
+    ["Chalk boxes", 10, "Kwame Appiah", "Basic 7"],
     ["First aid kit", 2, "Akosua Bediako", "Sick bay"],
     ["Football", 2, "Kofi Ansah", "Sports"],
     ["Printer toner", 3, "Nana Adjei", "Office"],

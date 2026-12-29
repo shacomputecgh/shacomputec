@@ -14,7 +14,7 @@ export default function BatchReports() {
   const [classId, setClassId] = useState(defaultClassId(db, classes));
   const [term, setTerm] = useState(db.school.term);
   const every = classId === ALL;
-  // Every class in turn, from KG 1 up to JHS 3.
+  // Every class in turn, from KG 1 up to Basic 9.
   const rows = every
     ? classes.flatMap((c) => rankedClass(db, c.id, term))
     : classId

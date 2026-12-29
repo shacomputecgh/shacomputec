@@ -523,12 +523,12 @@ export function EnrollmentSummary() {
       <PageHead
         title="Enrollment Summary"
         subtitle="Pupil numbers by class and level."
-        actions={<button className="btn" onClick={() => downloadCSV("enrollment.csv", ["Class", "Level", "Boys", "Girls", "Total"], rows.map((r) => [r.c.name, r.c.level, r.boys, r.girls, r.total]))}>Export CSV</button>}
+        actions={<button className="btn" onClick={() => downloadCSV("enrollment.csv", ["Class", "Level", "Boys", "Girls", "Total"], rows.map((r) => [r.c.name, r.c.level === "JHS" ? "Basic 7-9" : r.c.level, r.boys, r.girls, r.total]))}>Export CSV</button>}
       />
       <div className="grid grid-3" style={{ marginBottom: 16 }}>
         {levels.map((l) => (
           <div className="stat" key={l.level}>
-            <div className="stat-label">{l.level}</div>
+            <div className="stat-label">{l.level === "JHS" ? "Basic 7-9" : l.level}</div>
             <div className="stat-value">{l.total}</div>
             <div className="stat-foot">{plural(db.classes.filter((c) => c.level === l.level).length, "class")}</div>
           </div>
@@ -541,7 +541,7 @@ export function EnrollmentSummary() {
             <thead><tr><th>Class</th><th>Level</th><th className="num">Boys</th><th className="num">Girls</th><th className="num">Total</th></tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.c.id}><td>{displayClass(db, r.c)}</td><td>{r.c.level}</td><td className="num">{r.boys}</td><td className="num">{r.girls}</td><td className="num">{r.total}</td></tr>
+                <tr key={r.c.id}><td>{displayClass(db, r.c)}</td><td>{r.c.level === "JHS" ? "Basic 7-9" : r.c.level}</td><td className="num">{r.boys}</td><td className="num">{r.girls}</td><td className="num">{r.total}</td></tr>
               ))}
             </tbody>
           </table>

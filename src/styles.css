@@ -1844,6 +1844,41 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .lesson-sheet .lesson-image { max-width: 100%; height: auto; margin: 6px 0; border: 1px solid #000; display: block; }
 /* The lesson picture sits in the Resources column, cropped to 4:3 so the table never changes size. */
 .lesson-sheet .ls-resource-img { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; margin: 0 0 5px; }
+/* Headteacher signature on the lesson plan sheet. It stays small so the plan keeps two pages or less. */
+.lesson-sheet .ls-signoff { margin-top: 6px; text-align: right; line-height: 1.2; }
+.lesson-sheet .ls-signoff-title { font-size: 10pt; font-weight: 700; }
+.lesson-sheet .ls-signoff-img { display: inline-block; max-height: 42px; max-width: 190px; height: 42px; width: auto; object-fit: contain; margin: 2px 0 0; }
+.lesson-sheet .ls-signoff-name { font-size: 10pt; }
+.lesson-sheet .ls-signoff-date { font-size: 9pt; }
+/* Panel on the teacher page for the vetting link and the returned signature. */
+.lesson-share { border: 1px solid #dbe2ee; border-radius: 8px; background: #f8fafc; padding: 12px; margin: 0 0 12px; }
+.lesson-share-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.lesson-share-row input { flex: 1 1 320px; min-width: 0; font-size: 12.5px; }
+.lesson-share-sig { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.lesson-share-sig img { max-height: 46px; max-width: 170px; background: #fff; border: 1px solid #dbe2ee; border-radius: 4px; padding: 2px 6px; }
+/* Public headteacher vetting page (opens without sign in). */
+.vet-page { max-width: 980px; margin: 0 auto; padding: 22px 16px 40px; }
+.vet-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
+.vet-kicker { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #5b6b82; font-weight: 700; }
+.vet-head h1 { margin: 2px 0 0; font-size: 24px; }
+.vet-meta { font-size: 13px; color: #3d4c61; text-align: right; }
+.vet-card { background: #fff; border: 1px solid #dbe2ee; border-radius: 10px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(15, 35, 66, 0.06); }
+.vet-sheet-card { overflow-x: auto; }
+.vet-error { color: #8a1c1c; background: #fff5f5; border-color: #f1c4c4; }
+.vet-form-title { margin: 0 0 10px; font-size: 18px; }
+.vet-field { margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; }
+.vet-field label { font-weight: 600; font-size: 13px; }
+.vet-field input[type="text"], .vet-field input:not([type]), .vet-field textarea { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; font: inherit; }
+.vet-hint { font-size: 12px; color: #5b6b82; }
+.vet-sign-preview { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.vet-sign-preview img { max-height: 64px; max-width: 240px; border: 1px solid #dbe2ee; border-radius: 4px; background: #fff; padding: 3px 6px; }
+.vet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.vet-foot { text-align: center; font-size: 12px; color: #6b7a90; margin-top: 18px; }
+@media print {
+  .vet-page { padding: 0; max-width: none; }
+  .vet-head, .vet-card:not(.vet-sheet-card), .vet-foot { display: none !important; }
+  .vet-sheet-card { border: 0; box-shadow: none; padding: 0; }
+}
 /* Edit form for the lesson plan. It never prints or enters the saved PDF. */
 .lesson-editor { border: 1px solid #dbe2ee; border-radius: 8px; background: #f8fafc; padding: 12px; margin: 0 0 14px; }
 .lesson-editor textarea { min-height: 44px; resize: vertical; }

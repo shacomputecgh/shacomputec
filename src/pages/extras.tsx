@@ -42,7 +42,7 @@ export function Exams() {
       return;
     }
     if (db.classes.find((c) => c.id === form.classId)?.level === "KG") {
-      setError("A KG class sits no written paper. Choose a Primary, JHS or SHS class.");
+      setError("A KG class sits no written paper. Choose a Primary, Basic 7-9 or SHS class.");
       return;
     }
     const duration = Number(form.duration);

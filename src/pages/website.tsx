@@ -329,9 +329,9 @@ export function SchoolWebsiteAdmin() {
           <CardHead title="Website content" action={dirty ? <Badge tone="amber">{tr("Unsaved changes")}</Badge> : undefined} />
           <div className="card-body">
             <div className="form-row">
-              <Field label={tr("School level")} hint={tr("Basic School uses the KG to JHS layout. Senior High School uses SHS 1 to 3.")}>
+              <Field label={tr("School level")} hint={tr("Basic School uses the KG to Basic 9 layout. Senior High School uses SHS 1 to 3.")}>
                 <select value={level} onChange={(e) => set("level", e.target.value as SchoolLevel)}>
-                  <option value="basic">{tr("Basic School (KG to JHS)")}</option>
+                  <option value="basic">{tr("Basic School (KG to Basic 9)")}</option>
                   <option value="shs">{tr("Senior High School (SHS 1 to 3)")}</option>
                 </select>
               </Field>

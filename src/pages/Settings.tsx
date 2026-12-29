@@ -284,9 +284,9 @@ export default function Settings() {
             <Field label="School name">
               <input value={school.name} onChange={(e) => setSchool({ ...school, name: e.target.value })} />
             </Field>
-            <Field label="School level" hint="Basic School runs KG to JHS. Senior High School runs SHS 1 to SHS 3.">
+            <Field label="School level" hint="Basic School runs KG to Basic 9. Senior High School runs SHS 1 to SHS 3.">
               <select value={school.level ?? "basic"} onChange={(e) => setSchool({ ...school, level: e.target.value as "basic" | "shs" })}>
-                <option value="basic">Basic School (KG to JHS)</option>
+                <option value="basic">Basic School (KG to Basic 9)</option>
                 <option value="shs">Senior High School (SHS 1 to 3)</option>
               </select>
             </Field>
