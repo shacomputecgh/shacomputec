@@ -514,11 +514,14 @@ export function AITeacher() {
     setSharePanel(false);
     setShareMsg("");
     setShareError("");
-    // A picture for the Resources column. Use the AI phrase, or the topic when the AI gave none.
-    const imagePrompt = result.value.imagePrompt || title;
+    // A picture for the Resources column. It must match the strand and sub-strand of the plan.
+    const sheet = result.value.sheet;
+    const strandName = (sheet?.strand || strand).trim();
+    const subStrandName = (sheet?.subStrand || subStrand).trim();
+    const imagePrompt = result.value.imagePrompt || [subStrandName, strandName].filter(Boolean).join(" ") || title;
     setWebImageLoading(true);
     setWebImages({});
-    const picture = await searchImage(imagePrompt);
+    const picture = await searchImage(imagePrompt, [subStrandName, strandName, title, subject].join(" "));
     if (picture) setWebImages({ top: picture });
     setWebImageLoading(false);
     const engine = result.source === "live" ? "live AI" : "built-in AI";
