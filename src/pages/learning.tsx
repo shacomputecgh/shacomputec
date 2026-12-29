@@ -538,7 +538,7 @@ export function AITeacher() {
     const subStrandName = (sheet?.subStrand || subStrand).trim();
     const imagePrompt = result.value.imagePrompt || [subStrandName, strandName].filter(Boolean).join(" ") || title;
     // The strand and the sub-strand drive the search. Only pictures that name them are used.
-    const strandQuery = Array.from(new Set([...keyWords(subStrandName), ...keyWords(strandName)])).join(" ");
+    const strandQuery = Array.from(new Set([...keyWords(subStrandName), ...keyWords(strandName), ...keyWords(subject)])).join(" ");
     setWebImageLoading(true);
     setWebImages({});
     const candidates = await collectPictures(imagePrompt, subStrandName, strandName, [
