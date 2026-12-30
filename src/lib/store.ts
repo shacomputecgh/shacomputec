@@ -61,11 +61,21 @@ export function loadDB(seed: DB): DB {
     }
     let addedPast = false;
     for (const q of PAST_QUESTIONS) {
-      if (seen.has(q.id)) continue;
-      if (!parsed.questions.some((x) => x.id === q.id)) {
-        parsed.questions.push(structuredClone(q));
-        addedPast = true;
+      const at = parsed.questions.findIndex((x) => x.id === q.id);
+      if (at !== -1) {
+        // Keep the saved copy in line with the source paper, so a question
+        // filed under the wrong subject is put under its right subject.
+        const copy = structuredClone(q);
+        if (JSON.stringify(parsed.questions[at]) !== JSON.stringify(copy)) {
+          parsed.questions[at] = copy;
+          addedPast = true;
+        }
+        seen.add(q.id);
+        continue;
       }
+      if (seen.has(q.id)) continue;
+      parsed.questions.push(structuredClone(q));
+      addedPast = true;
     }
     for (const q of PAST_QUESTIONS) seen.add(q.id);
     const seenNext = JSON.stringify([...seen]);

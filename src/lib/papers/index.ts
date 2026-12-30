@@ -2,6 +2,9 @@ import { SAMPLE_DEC2026_QUESTIONS } from "./dec2026Sample";
 import { GBAT_COMPUTING_QUESTIONS } from "./gbatComputing2026";
 import { CEPME_SCIENCE_QUESTIONS } from "./cepmScience2026";
 import { FAST_PRINTING_COMPUTING_QUESTIONS } from "./fastPrintingComputing2026";
+import { SUPERB_COMPUTING_QUESTIONS } from "./superbComputing2026";
+import { ABLEKUMA_COMPUTING_QUESTIONS } from "./ablekumaWestComputing2026";
+import { CEPME_RME_QUESTIONS } from "./cepmRme2024";
 import type { PastQuestion } from "../pastQuestionsBase";
 
 // Paper questions (mock and BECE papers), one file per paper.
@@ -11,13 +14,20 @@ import type { PastQuestion } from "../pastQuestionsBase";
 // 2. Give it a new id prefix of three letters, for example "pxy". Do not reuse a
 //    prefix that is already in use: the ids are saved in school data.
 //    Prefixes in use: pb, pwc, pwe, pwx, pwy (standard bank);
-//    pxb, pxm, pxs (old December 2026 sample); pxg, pxc, pxp (December 2026 papers).
+//    pxb, pxm, pxs (old December 2026 sample); pxg, pxc, pxp (December 2026 papers);
+//    pxq (Superb Computing Feb 2026); pxr (CEPME RME Feb 2024);
+//    pxt (Ablekuma West Computing 2026).
 // 3. End the file with an export of the questions, built with buildPaper (paper
 //    order and answer letters as printed) or buildBank (options rotated).
 // 4. Import the new list here and add it to PAPER_QUESTIONS.
+//    Give every paper the subject that is printed on the paper. For example, an
+//    RME paper uses "rme" and a Computing paper uses "ict".
 export const PAPER_QUESTIONS: PastQuestion[] = [
   ...SAMPLE_DEC2026_QUESTIONS,
   ...GBAT_COMPUTING_QUESTIONS,
   ...CEPME_SCIENCE_QUESTIONS,
   ...FAST_PRINTING_COMPUTING_QUESTIONS,
+  ...SUPERB_COMPUTING_QUESTIONS,
+  ...ABLEKUMA_COMPUTING_QUESTIONS,
+  ...CEPME_RME_QUESTIONS,
 ];
