@@ -77,3 +77,62 @@ export function buildBank(
   }
   return out;
 }
+
+/** One objective question in paper order: topic, question, options A to D, and the answer letter. */
+export type PaperMcq = [topic: string, prompt: string, a: string, b: string, c: string, d: string, answer: "A" | "B" | "C" | "D"];
+
+/** One written question: topic, type, marks, question, and the answer or marking guide. */
+export type PaperTheory = [topic: string, type: "Short answer" | "Essay" | "Practical", marks: number, prompt: string, answer: string];
+
+/** One subject group of a paper: subject id, objective rows, and written rows. */
+export type PaperGroup = [subjectId: string, rows: PaperMcq[], theory?: PaperTheory[]];
+
+/**
+ * Build the questions of one paper. The option order and the answer letters stay
+ * as printed on the paper. Use the same prefix for the same paper every time,
+ * and a new prefix for a new paper, so the ids in saved school data stay the same.
+ */
+export function buildPaper(
+  exam: PastQuestionExam,
+  level: "Basic" | "SHS",
+  prefix: string,
+  groups: PaperGroup[],
+  year: string
+): PastQuestion[] {
+  const out: PastQuestion[] = [];
+  let n = 0;
+  for (const [subjectId, rows, theory = []] of groups) {
+    for (const [topic, prompt, a, b, c, d, answer] of rows) {
+      const correct = [a, b, c, d][LETTERS.indexOf(answer)];
+      out.push({
+        id: `${prefix}${++n}`,
+        subjectId,
+        level,
+        type: "Objective",
+        text: `${prompt}  A. ${a}  B. ${b}  C. ${c}  D. ${d}`,
+        marks: 1,
+        exam,
+        year,
+        topic,
+        answer: `${answer}. ${correct}`,
+        standard: true,
+      });
+    }
+    for (const [topic, type, marks, prompt, answer] of theory) {
+      out.push({
+        id: `${prefix}${++n}`,
+        subjectId,
+        level,
+        type,
+        text: prompt,
+        marks,
+        exam,
+        year,
+        topic,
+        answer,
+        standard: true,
+      });
+    }
+  }
+  return out;
+}

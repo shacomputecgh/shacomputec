@@ -1,0 +1,23 @@
+import { SAMPLE_DEC2026_QUESTIONS } from "./dec2026Sample";
+import { GBAT_COMPUTING_QUESTIONS } from "./gbatComputing2026";
+import { CEPME_SCIENCE_QUESTIONS } from "./cepmScience2026";
+import { FAST_PRINTING_COMPUTING_QUESTIONS } from "./fastPrintingComputing2026";
+import type { PastQuestion } from "../pastQuestionsBase";
+
+// Paper questions (mock and BECE papers), one file per paper.
+//
+// To add a paper later:
+// 1. Make a new file in this folder for the paper (exam, subject and year).
+// 2. Give it a new id prefix of three letters, for example "pxy". Do not reuse a
+//    prefix that is already in use: the ids are saved in school data.
+//    Prefixes in use: pb, pwc, pwe, pwx, pwy (standard bank);
+//    pxb, pxm, pxs (old December 2026 sample); pxg, pxc, pxp (December 2026 papers).
+// 3. End the file with an export of the questions, built with buildPaper (paper
+//    order and answer letters as printed) or buildBank (options rotated).
+// 4. Import the new list here and add it to PAPER_QUESTIONS.
+export const PAPER_QUESTIONS: PastQuestion[] = [
+  ...SAMPLE_DEC2026_QUESTIONS,
+  ...GBAT_COMPUTING_QUESTIONS,
+  ...CEPME_SCIENCE_QUESTIONS,
+  ...FAST_PRINTING_COMPUTING_QUESTIONS,
+];
