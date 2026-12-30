@@ -7,6 +7,7 @@ import { ABLEKUMA_COMPUTING_QUESTIONS } from "./ablekumaWestComputing2026";
 import { CEPME_RME_QUESTIONS } from "./cepmRme2024";
 import { BEST_BRAIN_COMPUTING_2022_QUESTIONS } from "./bestBrainComputing2022";
 import { STARTER_COMPUTING_QUESTIONS } from "./starterMockComputing2026";
+import { OCTOBER_COMPUTING_QUESTIONS } from "./octoberMockComputing2026";
 import type { PastQuestion } from "../pastQuestionsBase";
 
 // Paper questions (mock and BECE papers), one file per paper.
@@ -19,7 +20,7 @@ import type { PastQuestion } from "../pastQuestionsBase";
 //    pxb, pxm, pxs (old December 2026 sample); pxg, pxc, pxp (December 2026 papers);
 //    pxq (Superb Computing Feb 2026); pxr (CEPME RME Feb 2024);
 //    pxt (Ablekuma West Computing 2026); pxu (Best Brain Computing Mock 2022);
-//    pxv (Starter Mock Computing September 2026).
+//    pxv (Starter Mock Computing September 2026); pxw (October 2026 Mock Computing).
 // 3. End the file with an export of the questions, built with buildPaper (paper
 //    order and answer letters as printed) or buildBank (options rotated).
 // 4. Import the new list here and add it to PAPER_QUESTIONS.
@@ -35,4 +36,5 @@ export const PAPER_QUESTIONS: PastQuestion[] = [
   ...CEPME_RME_QUESTIONS,
   ...BEST_BRAIN_COMPUTING_2022_QUESTIONS,
   ...STARTER_COMPUTING_QUESTIONS,
+  ...OCTOBER_COMPUTING_QUESTIONS,
 ];
