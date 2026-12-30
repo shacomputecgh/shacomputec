@@ -1,5 +1,7 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
+import portsFigure from "./figures/pxq-ports.jpg?inline";
+import folderFigure from "./figures/pxq-folder.jpg?inline";
 
 // Superb Mock Computing, February 2026, Basic. Prefix pxq, year 2026.
 // Paper 1: 40 objective questions with the Superb answer key.
@@ -62,4 +64,9 @@ const SUPERB_COMPUTING: PaperGroup[] = [
   ],
 ];
 
-export const SUPERB_COMPUTING_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxq", SUPERB_COMPUTING, "2026");
+// Keep the figure of each practical question with the question.
+export const SUPERB_COMPUTING_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxq", SUPERB_COMPUTING, "2026").map((q) => {
+  if (q.id === "pxq41") return { ...q, diagrams: [portsFigure] };
+  if (q.id === "pxq42") return { ...q, diagrams: [folderFigure] };
+  return q;
+});

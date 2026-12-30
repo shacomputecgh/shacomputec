@@ -1,5 +1,6 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
+import storageFigure from "./figures/pxg-storage.jpg?inline";
 
 // GBAT Computing (Mock), December 2026, Basic. Prefix pxg, year 2026.
 // Paper 1: 40 objective questions with the GBAT answer key.
@@ -63,4 +64,13 @@ const GBAT_COMPUTING: PaperGroup[] = [
   ],
 ];
 
-export const GBAT_COMPUTING_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxg", GBAT_COMPUTING, "2026");
+// The pictures of the practical question are saved with it. The community
+// technology questions are filed under Social Studies, not Computing, so they
+// do not show up when a Computing paper is set.
+const GBAT_SOCIAL_IDS = new Set(["pxg21", "pxg22", "pxg23", "pxg45"]);
+
+export const GBAT_COMPUTING_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxg", GBAT_COMPUTING, "2026").map((q) => {
+  if (q.id === "pxg41") return { ...q, diagrams: [storageFigure] };
+  if (GBAT_SOCIAL_IDS.has(q.id)) return { ...q, subjectId: "soc" };
+  return q;
+});

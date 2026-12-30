@@ -1,5 +1,7 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
+import captureFigure from "./figures/pxu-capture.jpg?inline";
+import websiteFigure from "./figures/pxu-website.jpg?inline";
 
 // Best Brain Examinations Konsortium Computing Mock (December 2023), Basic.
 // Prefix pxu, year 2023. It is the paper in the folder "Computing Mock 2022".
@@ -62,4 +64,7 @@ const BEST_BRAIN_COMPUTING_2022: PaperGroup[] = [
   ],
 ];
 
-export const BEST_BRAIN_COMPUTING_2022_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxu", BEST_BRAIN_COMPUTING_2022, "2023");
+// Keep both pictures of the practical question with the question.
+export const BEST_BRAIN_COMPUTING_2022_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxu", BEST_BRAIN_COMPUTING_2022, "2023").map((q) =>
+  q.id === "pxu41" ? { ...q, diagrams: [captureFigure, websiteFigure] } : q
+);
