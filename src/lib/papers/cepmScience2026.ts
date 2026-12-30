@@ -1,5 +1,8 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
+import heartFigure from "./figures/pxc-heart.jpg?inline";
+import eclipseFigure from "./figures/pxc-eclipse.jpg?inline";
+import vegetablesFigure from "./figures/pxc-vegetables.jpg?inline";
 
 // CEPME Science (Mock), December 2026, Basic 9. Prefix pxc, year 2026.
 // Paper 1: 40 objective questions with the CEPME answer key.
@@ -75,4 +78,10 @@ const CEPME_SCIENCE: PaperGroup[] = [
   ],
 ];
 
-export const CEPME_SCIENCE_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxc", CEPME_SCIENCE, "2026");
+// Keep the diagram of each practical question with the question.
+export const CEPME_SCIENCE_QUESTIONS: PastQuestion[] = buildPaper("Mock", "Basic", "pxc", CEPME_SCIENCE, "2026").map((q) => {
+  if (q.id === "pxc42") return { ...q, diagrams: [heartFigure] };
+  if (q.id === "pxc43") return { ...q, diagrams: [eclipseFigure] };
+  if (q.id === "pxc44") return { ...q, diagrams: [vegetablesFigure] };
+  return q;
+});
