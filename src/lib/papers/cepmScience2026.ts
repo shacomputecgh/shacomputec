@@ -1,8 +1,8 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
-import heartFigure from "./figures/pxc-heart.jpg?inline";
-import eclipseFigure from "./figures/pxc-eclipse.jpg?inline";
-import vegetablesFigure from "./figures/pxc-vegetables.jpg?inline";
+import { FIG_PXC_HEART as heartFigure } from "./figures/data";
+import { FIG_PXC_ECLIPSE as eclipseFigure } from "./figures/data";
+import { FIG_PXC_VEGETABLES as vegetablesFigure } from "./figures/data";
 
 // CEPME Science (Mock), December 2026, Basic 9. Prefix pxc, year 2026.
 // Paper 1: 40 objective questions with the CEPME answer key.

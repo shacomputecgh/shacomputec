@@ -1,6 +1,6 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
-import storageFigure from "./figures/pxg-storage.jpg?inline";
+import { FIG_PXG_STORAGE as storageFigure } from "./figures/data";
 
 // GBAT Computing (Mock), December 2026, Basic. Prefix pxg, year 2026.
 // Paper 1: 40 objective questions with the GBAT answer key.

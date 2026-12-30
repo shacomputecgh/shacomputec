@@ -1,7 +1,7 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
-import captureFigure from "./figures/pxu-capture.jpg?inline";
-import websiteFigure from "./figures/pxu-website.jpg?inline";
+import { FIG_PXU_CAPTURE as captureFigure } from "./figures/data";
+import { FIG_PXU_WEBSITE as websiteFigure } from "./figures/data";
 
 // Best Brain Examinations Konsortium Computing Mock (December 2023), Basic.
 // Prefix pxu, year 2023. It is the paper in the folder "Computing Mock 2022".

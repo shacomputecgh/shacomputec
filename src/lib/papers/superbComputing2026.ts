@@ -1,7 +1,7 @@
 import { buildPaper } from "../pastQuestionsBase";
 import type { PaperGroup, PastQuestion } from "../pastQuestionsBase";
-import portsFigure from "./figures/pxq-ports.jpg?inline";
-import folderFigure from "./figures/pxq-folder.jpg?inline";
+import { FIG_PXQ_PORTS as portsFigure } from "./figures/data";
+import { FIG_PXQ_FOLDER as folderFigure } from "./figures/data";
 
 // Superb Mock Computing, February 2026, Basic. Prefix pxq, year 2026.
 // Paper 1: 40 objective questions with the Superb answer key.
