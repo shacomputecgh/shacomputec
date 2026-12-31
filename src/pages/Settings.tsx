@@ -555,6 +555,20 @@ export default function Settings() {
           </Card>
         ) : null}
 
+        {isAdmin ? (
+          <Card style={{ alignSelf: "start" }}>
+            <CardHead title="ID Card Design" />
+            <div className="card-body">
+              <p className="muted" style={{ marginTop: 0 }}>
+                Set the school ID card look for all pupils. Template: {db.idCardDesign?.template ?? "classic"}. Size: {db.idCardDesign?.scale ?? 100}%.
+              </p>
+              <button className="btn btn-primary" type="button" onClick={() => window.location.assign("/id-cards")}>
+                Open ID Card Builder settings
+              </button>
+            </div>
+          </Card>
+        ) : null}
+
         <Card style={{ alignSelf: "start" }}>
           <CardHead title="Data" />
           <div className="card-body">
