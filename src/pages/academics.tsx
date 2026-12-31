@@ -629,12 +629,15 @@ export function Conduct() {
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
               <Field label="Conduct">
-                <MultiPick
-                  groups={CONDUCT_GROUPS}
-                  value={selectedDraft.conduct}
-                  onChange={(value) => patchDraft(selected.id, { conduct: value })}
-                  placeholder="Select conduct (one or more)"
-                />
+                <select value={selectedDraft.conduct} onChange={(e) => patchDraft(selected.id, { conduct: e.target.value })}>
+                  <option value="">Select conduct</option>
+                  {CONDUCT_GROUPS.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.options.map((option) => <option key={option}>{option}</option>)}
+                    </optgroup>
+                  ))}
+                  {selectedDraft.conduct && !CONDUCT_GROUPS.some((group) => group.options.includes(selectedDraft.conduct)) ? <option>{selectedDraft.conduct}</option> : null}
+                </select>
               </Field>
               <Field label="Interest">
                 <MultiPick

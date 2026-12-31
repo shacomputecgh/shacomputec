@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
-import { defaultClassId, studentsInClass, teacherClasses } from "../lib/store";
+import { addShsClasses, defaultClassId, studentsInClass, teacherClasses } from "../lib/store";
 import { DEFAULT_ID_CARD_DESIGN } from "../lib/types";
 import type { IdCardDesign, Student } from "../lib/types";
 import { Card, CardHead, Empty, Field, PageHead } from "../components/ui";
@@ -92,7 +92,7 @@ const SWITCHES: { key: keyof IdCardDesign; label: string }[] = [
 ];
 
 export default function IdCards() {
-  const { db, user, update } = useStore();
+  const { db, user, update, portalLevel } = useStore();
   const classes = teacherClasses(db, user!);
   const [classId, setClassId] = useState(defaultClassId(db, classes));
   const [allClasses, setAllClasses] = useState(false);
@@ -255,7 +255,16 @@ export default function IdCards() {
           ))}
         </div>
       ) : (
-        <Empty text="Choose a class with pupils to build ID cards." />
+        <>
+          <Empty text="Choose a class with pupils to build ID cards." />
+          {portalLevel === "shs" && db.classes.length === 0 && (user?.role === "admin" || user?.role === "head" || user?.role === "developer") ? (
+            <div style={{ marginTop: 12 }}>
+              <button className="btn btn-primary" type="button" onClick={() => update((current) => addShsClasses(current))}>
+                Add SHS classes
+              </button>
+            </div>
+          ) : null}
+        </>
       )}
 
       <DeveloperFooter />
