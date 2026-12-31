@@ -160,6 +160,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { to: "/fees", label: "Finance", icon: P.money, roles: ["admin", "head"] },
       { to: "/quick-pay", label: "Quick Payment", icon: P.money },
       { to: "/ai-teacher", label: "AI Teacher Assistant", icon: P.spark },
+      { to: "/vet", label: "Headteacher Vetting", icon: P.file, roles: ["head"] },
       { to: "/lesson-vetting", label: "Lesson Vetting & Signatures", icon: P.file },
       { to: "/learning-hub", label: "GES Learning Hub", icon: P.grad },
       { to: "/cpd", label: "CPD Portal", icon: P.life },

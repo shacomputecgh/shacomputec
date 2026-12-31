@@ -97,9 +97,6 @@ export default function Login() {
                 </option>
               ))}
             </select>
-            <Link className="btn btn-sm" to="/vet" title="Headteacher: open a lesson plan link to vet it and upload a signature">
-              Headteacher vetting
-            </Link>
           </div>
           <h2>{tr("Staff sign in")}</h2>
           <p className="muted">Sign in before you use the system. Use your school email and password.</p>

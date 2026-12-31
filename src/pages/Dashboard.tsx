@@ -121,6 +121,11 @@ export default function Dashboard() {
           </p>
         </div>
         <div className="actions">
+          {user?.role === "head" ? (
+            <Link className="btn" to="/vet" title="Headteacher: open a lesson plan link to vet it and upload a signature">
+              {tr("Headteacher vetting")}
+            </Link>
+          ) : null}
           <Link className="btn" to="/attendance">
             {tr("Take attendance")}
           </Link>
