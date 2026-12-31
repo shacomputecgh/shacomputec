@@ -1,20 +1,38 @@
 // Message helpers for the serverless endpoints. Keys come from the request
 // (school's own keys) or from the hosting environment (developer's keys).
 // No keys are stored in this file.
+//
+// Channels:
+//   Email    - Resend (text and base64 attachments, for example a report PDF)
+//   SMS      - BulkSMSGH or another HTTP SMS gateway (Ghana numbers)
+//   WhatsApp - Twilio WhatsApp OR Meta WhatsApp Cloud API (text and PDF document)
 
-export async function sendEmail({ apiKey, from, to, subject, text }) {
+function cleanAttachment(file) {
+  if (!file || typeof file !== "object") return null;
+  const name = String(file.filename || "attachment.pdf").replace(/[^\w.\-() ]+/g, "_").slice(0, 120) || "attachment.pdf";
+  const raw = String(file.content || "");
+  const content = raw.includes(",") && raw.startsWith("data:") ? raw.slice(raw.indexOf(",") + 1) : raw;
+  if (!content || content.length > 4_000_000) return null;
+  return { filename: name, contentType: String(file.contentType || "application/pdf"), content };
+}
+
+export async function sendEmail({ apiKey, from, to, subject, text, html, attachments }) {
   if (!apiKey) return { ok: false, detail: "No email API key set." };
   if (!from) return { ok: false, detail: "No from email address set." };
   if (!to) return { ok: false, detail: "No recipient email address." };
   try {
+    const files = (Array.isArray(attachments) ? attachments : []).map(cleanAttachment).filter(Boolean);
+    const payload = { from, to: [to], subject: subject || "Message from your school", text };
+    if (html) payload.html = html;
+    if (files.length) payload.attachments = files.map((f) => ({ filename: f.filename, content: f.content }));
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ from, to: [to], subject: subject || "Message from Shacomputec", text }),
+      body: JSON.stringify(payload),
     });
     const body = await response.text();
     if (!response.ok) return { ok: false, detail: `Email service error ${response.status}: ${body.slice(0, 160)}` };
-    return { ok: true, detail: "Email sent." };
+    return { ok: true, detail: files.length ? `Email sent with ${files[0].filename}.` : "Email sent." };
   } catch (error) {
     return { ok: false, detail: `Email request failed: ${error instanceof Error ? error.message : "network error"}` };
   }
@@ -33,19 +51,24 @@ export async function sendSms({ endpoint, apiKey, senderId, to, message }) {
     });
     const body = await response.text();
     if (!response.ok) return { ok: false, detail: `SMS gateway error ${response.status}: ${body.slice(0, 160)}` };
+    const low = body.toLowerCase();
+    if (low.includes('"status":"error"') || low.includes('"ok":false') || low.includes("invalid")) {
+      return { ok: false, detail: `SMS gateway refused the message: ${body.slice(0, 160)}` };
+    }
     return { ok: true, detail: "SMS sent." };
   } catch (error) {
     return { ok: false, detail: `SMS request failed: ${error instanceof Error ? error.message : "network error"}` };
   }
 }
 
-export async function sendWhatsApp({ accountSid, authToken, from, to, message }) {
+export async function sendWhatsApp({ accountSid, authToken, from, to, message, mediaUrl }) {
   if (!accountSid || !authToken) return { ok: false, detail: "Twilio Account SID or Auth Token is missing." };
   if (!from || !to) return { ok: false, detail: "WhatsApp from or recipient number is missing." };
   const cleanTo = to.startsWith("whatsapp:") ? to : `whatsapp:${to}`;
   const cleanFrom = from.startsWith("whatsapp:") ? from : `whatsapp:${from}`;
   try {
     const form = new URLSearchParams({ From: cleanFrom, To: cleanTo, Body: message });
+    if (mediaUrl) form.set("MediaUrl", mediaUrl);
     const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`, {
       method: "POST",
       headers: {
@@ -57,6 +80,95 @@ export async function sendWhatsApp({ accountSid, authToken, from, to, message })
     const body = await response.text();
     if (!response.ok) return { ok: false, detail: `WhatsApp service error ${response.status}: ${body.slice(0, 160)}` };
     return { ok: true, detail: "WhatsApp message sent." };
+  } catch (error) {
+    return { ok: false, detail: `WhatsApp request failed: ${error instanceof Error ? error.message : "network error"}` };
+  }
+}
+
+/** Meta WhatsApp Cloud API. Sends a text message, a PDF document or an approved template. */
+export async function sendWhatsAppCloud({
+  phoneNumberId,
+  accessToken,
+  to,
+  message,
+  pdf,
+  templateName,
+  templateLang,
+  apiVersion = "v20.0",
+}) {
+  if (!phoneNumberId || !accessToken) return { ok: false, detail: "WhatsApp Cloud API phone number ID or access token is missing." };
+  if (!to) return { ok: false, detail: "No WhatsApp recipient phone number." };
+  const number = String(to).replace(/[^\d]/g, "");
+  if (number.length < 8) return { ok: false, detail: "The WhatsApp phone number is not valid. Use the full number with the country code." };
+  const base = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(phoneNumberId)}`;
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  try {
+    let mediaId = "";
+    const file = cleanAttachment(pdf);
+    if (file) {
+      const form = new FormData();
+      form.set("messaging_product", "whatsapp");
+      form.set("type", file.contentType);
+      form.set("file", new Blob([Buffer.from(file.content, "base64")], { type: file.contentType }), file.filename);
+      const upload = await fetch(`${base}/media`, { method: "POST", headers, body: form });
+      const uploadText = await upload.text();
+      if (!upload.ok) return { ok: false, detail: `WhatsApp media upload error ${upload.status}: ${uploadText.slice(0, 160)}` };
+      let uploadJson = {};
+      try {
+        uploadJson = JSON.parse(uploadText);
+      } catch {
+        uploadJson = {};
+      }
+      mediaId = String(uploadJson.id || "");
+      if (!mediaId) return { ok: false, detail: "WhatsApp did not return a media ID for the report." };
+    }
+
+    let payload;
+    if (templateName) {
+      const components = [];
+      if (mediaId) {
+        components.push({
+          type: "header",
+          parameters: [{ type: "document", document: { id: mediaId, filename: file.filename } }],
+        });
+      }
+      components.push({ type: "body", parameters: [{ type: "text", text: String(message || "Your school report is ready.").slice(0, 900) }] });
+      payload = {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: number,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: templateLang || "en" },
+          components,
+        },
+      };
+    } else if (mediaId) {
+      payload = {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: number,
+        type: "document",
+        document: { id: mediaId, filename: file.filename, caption: String(message || "").slice(0, 1000) },
+      };
+    } else {
+      payload = {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: number,
+        type: "text",
+        text: { preview_url: false, body: String(message || "").slice(0, 4000) },
+      };
+    }
+    const response = await fetch(`${base}/messages`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await response.text();
+    if (!response.ok) return { ok: false, detail: `WhatsApp Cloud API error ${response.status}: ${body.slice(0, 160)}` };
+    return { ok: true, detail: mediaId ? `WhatsApp document sent (${file.filename}).` : "WhatsApp message sent." };
   } catch (error) {
     return { ok: false, detail: `WhatsApp request failed: ${error instanceof Error ? error.message : "network error"}` };
   }
@@ -87,7 +199,16 @@ export async function deliverLicense({ toEmail, toPhone, subject, text }) {
   } else {
     results.sms = { ok: false, detail: "SMS not configured or no phone given." };
   }
-  if (toPhone && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_WHATSAPP_FROM) {
+  if (toPhone && process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN) {
+    results.whatsapp = await sendWhatsAppCloud({
+      phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+      accessToken: process.env.WHATSAPP_ACCESS_TOKEN,
+      to: toPhone,
+      message: text,
+      templateName: process.env.WHATSAPP_TEMPLATE_NAME || "",
+      templateLang: process.env.WHATSAPP_TEMPLATE_LANG || "en",
+    });
+  } else if (toPhone && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_WHATSAPP_FROM) {
     results.whatsapp = await sendWhatsApp({
       accountSid: process.env.TWILIO_ACCOUNT_SID,
       authToken: process.env.TWILIO_AUTH_TOKEN,

@@ -93,6 +93,7 @@ import HeadteacherVet from "./pages/headteacherVet";
 import LessonVetting from "./pages/lessonVetting";
 import { AdmissionAdmin } from "./pages/admissionAdmin";
 import { SmsCenter } from "./pages/integrations";
+import { CommunicationCenter } from "./pages/communication";
 import { useLicenseState } from "./lib/useLicense";
 
 function Router() {
@@ -197,6 +198,16 @@ function Router() {
         <Route path="user-management" element={isAdmin ? <UserManagement /> : <Navigate to="/" replace />} />
         <Route path="super-admin" element={isSuperAdmin || isDeveloper ? <SuperAdmin /> : <Navigate to="/" replace />} />
         <Route path="sms-center" element={isTeacher ? <Navigate to="/" replace /> : <SmsCenter />} />
+        <Route
+          path="communication"
+          element={
+            user.role === "admin" || user.role === "head" || user.role === "developer" || isSuperAdmin ? (
+              <CommunicationCenter />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
         <Route path="website" element={isTeacher ? <Navigate to="/" replace /> : <SchoolWebsiteAdmin />} />
         <Route path="admission" element={isAdmin || user.role === "head" ? <AdmissionAdmin /> : <Navigate to="/" replace />} />
         <Route path="buy" element={isDeveloper ? <BuyLicense /> : <Navigate to="/" replace />} />

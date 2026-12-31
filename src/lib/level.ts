@@ -95,6 +95,13 @@ export function scopeDb(db: DB, level: SchoolLevel): DB {
     assignments: db.assignments.filter((r) => classIds.has(r.classId) && inLevel(r.subjectId)),
     promotions: db.promotions.filter((r) => classIds.has(r.fromClassId) || classIds.has(r.toClassId)),
     messages: db.messages.filter((r) => !r.studentId || studentIds.has(r.studentId)),
+    communicationContacts: (db.communicationContacts ?? []).filter(
+      (c) => c.kind === "staff" || !c.studentId || studentIds.has(c.studentId)
+    ),
+    communicationTemplates: db.communicationTemplates ?? [],
+    communicationQueue: db.communicationQueue ?? [],
+    communicationLogs: db.communicationLogs ?? [],
+    resultApprovals: (db.resultApprovals ?? []).filter((a) => classIds.has(a.classId)),
     health: db.health.filter((r) => studentIds.has(r.studentId)),
     loans: db.loans.filter((r) => studentIds.has(r.studentId)),
     riders: db.riders.filter((r) => studentIds.has(r.studentId)),

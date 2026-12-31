@@ -11,7 +11,17 @@ export interface SchoolIntegrations {
   licenseServerUrl: string;
   email: { fromName: string; fromEmail: string; apiKey: string };
   sms: { endpoint: string; apiKey: string; senderId: string };
-  whatsapp: { accountSid: string; authToken: string; from: string };
+  whatsapp: {
+    /** "twilio" sends text only. "cloud" (Meta WhatsApp Cloud API) sends text and PDF documents. */
+    mode: "twilio" | "cloud";
+    accountSid: string;
+    authToken: string;
+    from: string;
+    phoneNumberId: string;
+    accessToken: string;
+    templateName: string;
+    templateLang: string;
+  };
   updatedAt: string;
   updatedBy: string;
 }
@@ -27,7 +37,16 @@ export function emptySchoolIntegrations(): SchoolIntegrations {
     licenseServerUrl: "",
     email: { fromName: "", fromEmail: "", apiKey: "" },
     sms: { endpoint: "", apiKey: "", senderId: "" },
-    whatsapp: { accountSid: "", authToken: "", from: "" },
+    whatsapp: {
+      mode: "twilio",
+      accountSid: "",
+      authToken: "",
+      from: "",
+      phoneNumberId: "",
+      accessToken: "",
+      templateName: "",
+      templateLang: "en",
+    },
     updatedAt: "",
     updatedBy: "",
   };
@@ -134,20 +153,32 @@ export interface SendResult {
   detail: string;
 }
 
+export interface SendAttachment {
+  filename: string;
+  contentType: string;
+  /** Base64 content, with or without the data: prefix. */
+  content: string;
+}
+
+/** The school gateway. When no URL is saved, the app's own /api/send-message is used. */
+export function gatewayUrlOf(settings: SchoolIntegrations): string {
+  return settings.gatewayUrl.trim() || "/api/send-message";
+}
+
 /**
- * Send one message through the school's own gateway (their deployed /api/send-message).
- * The gateway URL and provider keys belong to the school, not to the developer.
+ * Send one message through the school's message gateway, with optional attachments
+ * (for example a report sheet PDF). Provider keys are sent per request or read
+ * from the hosting environment on the server.
  */
-export async function sendIntegrationMessage(settings: SchoolIntegrations, payload: MessagePayload): Promise<SendResult> {
-  const url = settings.gatewayUrl.trim();
-  if (!url) {
-    return {
-      ok: false,
-      detail: "No message gateway URL is set. Open API Settings, enter your gateway URL, then try again.",
-    };
-  }
+export async function sendSchoolMessage(
+  settings: SchoolIntegrations,
+  payload: MessagePayload & { attachments?: SendAttachment[] }
+): Promise<SendResult> {
+  const url = gatewayUrlOf(settings);
   if (!payload.to.trim()) return { ok: false, detail: "No recipient is selected." };
-  if (payload.channel !== "Call" && !payload.message.trim()) return { ok: false, detail: "Type the message first." };
+  if (payload.channel !== "Call" && !payload.message.trim() && !payload.attachments?.length) {
+    return { ok: false, detail: "Type the message first." };
+  }
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -157,6 +188,7 @@ export async function sendIntegrationMessage(settings: SchoolIntegrations, paylo
       },
       body: JSON.stringify({
         ...payload,
+        attachments: payload.attachments ?? [],
         credentials: {
           email: settings.email,
           sms: settings.sms,
@@ -165,16 +197,59 @@ export async function sendIntegrationMessage(settings: SchoolIntegrations, paylo
       }),
     });
     const text = await response.text().catch(() => "");
-    if (!response.ok) {
-      return { ok: false, detail: `Gateway answered with ${response.status}. ${text.slice(0, 180)}`.trim() };
+    let detail = text.slice(0, 180);
+    try {
+      const json = JSON.parse(text) as { detail?: string; error?: string };
+      detail = String(json.detail || json.error || detail);
+    } catch {
+      // Keep the plain answer.
     }
-    return { ok: true, detail: text.slice(0, 180) || "Sent to the gateway." };
+    if (!response.ok) {
+      return { ok: false, detail: detail || `Gateway answered with ${response.status}.` };
+    }
+    return { ok: true, detail: detail || "Sent to the gateway." };
   } catch (error) {
     return {
       ok: false,
       detail: `Cannot reach the gateway: ${error instanceof Error ? error.message : "network error"}. Check the URL and your internet connection.`,
     };
   }
+}
+
+export interface GatewayReadiness {
+  reachable: boolean;
+  error?: string;
+  server?: {
+    gatewayKeyRequired: boolean;
+    email: boolean;
+    sms: boolean;
+    whatsappTwilio: boolean;
+    whatsappCloud: boolean;
+    whatsappTemplate: boolean;
+  };
+}
+
+/** Ask the gateway which channels have server keys. No key is returned. */
+export async function readGatewayReadiness(settings: SchoolIntegrations): Promise<GatewayReadiness> {
+  try {
+    const response = await fetch(gatewayUrlOf(settings), {
+      method: "GET",
+      headers: settings.gatewayKey.trim() ? { "x-gateway-key": settings.gatewayKey.trim() } : {},
+    });
+    const json = (await response.json().catch(() => null)) as { ok?: boolean; server?: GatewayReadiness["server"] } | null;
+    if (!response.ok || !json || !json.ok) return { reachable: false, error: `The gateway answered with ${response.status}.` };
+    return { reachable: true, server: json.server };
+  } catch (error) {
+    return { reachable: false, error: error instanceof Error ? error.message : "network error" };
+  }
+}
+
+/**
+ * Send one message through the school's own gateway (their deployed /api/send-message).
+ * The gateway URL and provider keys belong to the school, not to the developer.
+ */
+export async function sendIntegrationMessage(settings: SchoolIntegrations, payload: MessagePayload): Promise<SendResult> {
+  return sendSchoolMessage(settings, payload);
 }
 
 export interface OutboxEntry {

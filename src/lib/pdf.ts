@@ -169,6 +169,49 @@ async function saveSheets(sheets: HTMLElement[], filename: string, orientation: 
   }
 }
 
+/**
+ * Make one report sheet (or any page element) into a PDF, as a base64 string,
+ * for email and WhatsApp attachments. The PDF is one A4 portrait page.
+ */
+export async function makeSheetPdfBase64(elementId: string): Promise<{ base64: string; bytes: number } | null> {
+  const sheet = document.getElementById(elementId);
+  if (!sheet) return null;
+  document.body.classList.add("pdf-mode");
+  try {
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+    const canvas = await html2canvas(sheet, { scale: 1.6, useCORS: true, backgroundColor: "#ffffff" });
+    const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+    const width = 210;
+    const height = 297;
+    const pageHeightPx = (canvas.width * height) / width;
+    if (canvas.height <= pageHeightPx + 2) {
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.9), "JPEG", 0, 0, width, height);
+    } else {
+      const pages = Math.ceil((canvas.height - 2) / pageHeightPx);
+      for (let p = 0; p < pages; p++) {
+        const top = Math.round(p * pageHeightPx);
+        const sliceHeight = Math.min(canvas.height - top, Math.ceil(pageHeightPx));
+        if (sliceHeight <= 0) continue;
+        const slice = document.createElement("canvas");
+        slice.width = canvas.width;
+        slice.height = sliceHeight;
+        const ctx = slice.getContext("2d");
+        if (!ctx) continue;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, slice.width, slice.height);
+        ctx.drawImage(canvas, 0, top, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
+        if (p > 0) pdf.addPage();
+        pdf.addImage(slice.toDataURL("image/jpeg", 0.9), "JPEG", 0, 0, width, Math.min(height, (sliceHeight / pageHeightPx) * height));
+      }
+    }
+    const out = pdf.output("datauristring");
+    const base64 = out.includes(",") ? out.slice(out.indexOf(",") + 1) : out;
+    return { base64, bytes: Math.round((base64.length * 3) / 4) };
+  } finally {
+    document.body.classList.remove("pdf-mode");
+  }
+}
+
 /** Save one report sheet as one A4 page. */
 export async function saveSheetPdf(elementId: string, filename: string): Promise<void> {
   const el = document.getElementById(elementId);

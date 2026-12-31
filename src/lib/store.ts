@@ -21,6 +21,7 @@ export function loadDB(seed: DB): DB {
       "scholarships", "clubs", "clubMembers", "duty", "meetings", "exams", "homework", "routes",
       "riders", "events", "assignments", "expenses", "health", "visitors", "library", "loans",
       "inventory", "leave", "messages", "promotions", "subjects", "classes", "teachers", "students",
+      "communicationContacts", "communicationTemplates", "communicationQueue", "communicationLogs", "resultApprovals",
       "scores", "attendance", "payments", "notices", "timetable", "users", "conduct", "conductAssessments", "termDates", "sba",
       "shsSbaConfigs", "shsSbaScores", "shsSbaSheets", "shsSbaAudit",
       "kgAssessments", "bece", "mockBece", "wasce", "mockWasce", "teacherAttendance", "appraisals", "staff", "personalRecords",
@@ -102,6 +103,13 @@ export function loadDB(seed: DB): DB {
       filledLists = true;
     } else {
       parsed.website = { ...seeded.website, ...parsed.website };
+    }
+    // Add the communication center settings to older saved data.
+    if (!parsed.communicationSettings || typeof parsed.communicationSettings !== "object") {
+      parsed.communicationSettings = seeded.communicationSettings;
+      filledLists = true;
+    } else {
+      parsed.communicationSettings = { ...(seeded.communicationSettings as NonNullable<DB["communicationSettings"]>), ...parsed.communicationSettings };
     }
     // Older files call the last basic classes JHS 1 to JHS 3. They are Basic 7 to Basic 9 now.
     const basicGradesKey = "sunrise.basic-grades.v1";

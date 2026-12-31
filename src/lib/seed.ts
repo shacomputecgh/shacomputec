@@ -1,4 +1,5 @@
 import { DAYS, PERIODS, DEFAULT_ID_CARD_DESIGN } from "./types";
+import { defaultCommSettings, defaultCommTemplates } from "./communication";
 import type {
   Attendance,
   DB,
@@ -364,6 +365,12 @@ export function buildSeed(): DB {
     payments,
     notices,
     timetable,
+    communicationContacts: [],
+    communicationTemplates: defaultCommTemplates(),
+    communicationQueue: [],
+    communicationLogs: [],
+    resultApprovals: [],
+    communicationSettings: defaultCommSettings(),
     users: [
       // Super admin chain: regional > district > circuit > School IT > head teacher.
       { id: "u-reg", name: "Regional Director", email: "regional@shacomputec.edu", password: "regional123", role: "regional", region: "Greater Accra" },

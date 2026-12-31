@@ -1056,7 +1056,123 @@ export const DEFAULT_ID_CARD_DESIGN: IdCardDesign = {
   showWatermark: true,
 };
 
+/** One channel of the School Communication & Report Distribution Center. */
+export type CommChannel = "SMS" | "Email" | "WhatsApp" | "InApp";
+
+/** A parent, guardian or staff contact for communication. */
+export interface CommContact {
+  id: string;
+  /** Set for a parent or guardian contact. One student may have several guardians. */
+  studentId?: string;
+  /** Set for a staff contact. */
+  teacherId?: string;
+  kind: "parent" | "staff";
+  name: string;
+  relationship: string;
+  phone: string;
+  email: string;
+  /** The channels this person agreed to receive. */
+  channels: CommChannel[];
+  /** Consent to receive school messages. */
+  consent: boolean;
+  primary: boolean;
+  note?: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+/** A reusable message template with placeholders such as {{student_name}}. */
+export interface CommTemplate {
+  id: string;
+  name: string;
+  category: "Parent" | "Staff" | "Report" | "Result" | "General";
+  subject: string;
+  body: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export type CommItemStatus = "Scheduled" | "Pending" | "Sent" | "Failed" | "Cancelled";
+
+/** One message in the communication queue and delivery tracker. */
+export interface CommQueueItem {
+  id: string;
+  campaignId: string;
+  campaignName: string;
+  channel: CommChannel;
+  to: string;
+  recipientName: string;
+  studentId?: string;
+  classId?: string;
+  /** Message: text only. Result: SMS with grade and position. Report: PDF report sheet. */
+  kind: "Message" | "Result" | "Report";
+  subject: string;
+  message: string;
+  attachmentName?: string;
+  reportStudentId?: string;
+  reportTerm?: number;
+  status: CommItemStatus;
+  scheduledAt?: string;
+  createdAt: string;
+  sentAt?: string;
+  attempts: number;
+  detail: string;
+  by: string;
+}
+
+/** Permanent audit trail of the communication center. */
+export interface CommLog {
+  id: string;
+  at: string;
+  by: string;
+  action: "Queued" | "Sent" | "Failed" | "Retried" | "Cancelled" | "Approved" | "Revoked" | "Settings" | "Contact" | "Template" | "Notice";
+  campaignId?: string;
+  channel?: string;
+  to?: string;
+  recipientName?: string;
+  studentId?: string;
+  detail: string;
+}
+
+/** Headteacher or administrator approval of a class result before reports go out. */
+export interface ResultApproval {
+  id: string;
+  classId: string;
+  term: number;
+  academicYear: string;
+  status: "Approved";
+  approvedBy: string;
+  approvedById: string;
+  approvedAt: string;
+  note?: string;
+}
+
+/** School-wide settings for the communication center (no secret keys here). */
+export interface CommSettings {
+  /** Characters in one SMS part. */
+  smsMaxChars: number;
+  /** Characters in one part when an SMS is split into parts. */
+  smsMultiSplit: number;
+  /** Cost of one SMS part in Ghana cedis, for the cost estimate. */
+  smsCost: number;
+  /** Put the overall grade in the result SMS. */
+  reportSmsIncludeGrade: boolean;
+  /** Put the class position in the result SMS. */
+  reportSmsIncludePosition: boolean;
+  /** Allow general messages to parents and guardians. */
+  allowParentBulk: boolean;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface DB {
+  /** Communication & Report Distribution Center records. */
+  communicationContacts?: CommContact[];
+  communicationTemplates?: CommTemplate[];
+  communicationQueue?: CommQueueItem[];
+  communicationLogs?: CommLog[];
+  resultApprovals?: ResultApproval[];
+  communicationSettings?: CommSettings;
   /** The saved look of the student ID cards. */
   idCardDesign?: IdCardDesign;
   /** Public school website content. */
