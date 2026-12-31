@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { addShsClasses, defaultClassId, studentsInClass, teacherClasses } from "../lib/store";
@@ -93,7 +93,15 @@ const SWITCHES: { key: keyof IdCardDesign; label: string }[] = [
 
 export default function IdCards() {
   const { db, user, update, portalLevel } = useStore();
-  const classes = teacherClasses(db, user!);
+  const assignedClasses = teacherClasses(db, user!);
+  const classes = assignedClasses.length ? assignedClasses : db.classes;
+
+  // In SHS, add the standard SHS classes on first use so the builder is not empty.
+  useEffect(() => {
+    if (portalLevel === "shs" && db.classes.length === 0) {
+      update((current) => addShsClasses(current));
+    }
+  }, [portalLevel, db.classes.length, update]);
   const [classId, setClassId] = useState(defaultClassId(db, classes));
   const [allClasses, setAllClasses] = useState(false);
   const [design, setDesign] = useState<IdCardDesign>(() => ({ ...DEFAULT_ID_CARD_DESIGN, ...db.idCardDesign }));
