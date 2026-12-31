@@ -97,7 +97,7 @@ export function loadDB(seed: DB): DB {
     } else {
       parsed.idCardDesign = { ...DEFAULT_ID_CARD_DESIGN, ...parsed.idCardDesign };
       const scale = Number(parsed.idCardDesign.scale);
-      parsed.idCardDesign.scale = Number.isFinite(scale) && scale >= 60 && scale <= 100 ? scale : 100;
+      parsed.idCardDesign.scale = Number.isFinite(scale) && scale >= 50 && scale <= 150 ? scale : 100;
     }
     // Add the public website settings to older saved data, and fill any new field.
     if (!parsed.website || typeof parsed.website !== "object") {
