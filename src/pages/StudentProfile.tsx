@@ -4,7 +4,7 @@ import ReportCard from "../components/ReportCard";
 import { Avatar, Badge, Card, CardHead, Empty, PageHead, plural } from "../components/ui";
 import { useStore } from "../lib/StoreContext";
 import { attendanceRate, rankedClass, scoreOf, studentTotal, teacherClasses } from "../lib/store";
-import { saveSheetPdf } from "../lib/pdf";
+import { printReportSheet, saveSheetPdf } from "../lib/pdf";
 import { grade } from "../lib/types";
 import { prepareImage } from "../lib/image";
 
@@ -294,7 +294,7 @@ export default function StudentProfile() {
             >
               {busy ? "Making PDF…" : "Download PDF"}
             </button>
-            <button className="btn btn-primary" onClick={() => window.print()}>
+            <button className="btn btn-primary" onClick={printReportSheet}>
               Print report card
             </button>
           </div>

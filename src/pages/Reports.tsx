@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import ReportCard from "../components/ReportCard";
-import { saveSheetPdf } from "../lib/pdf";
+import { printReportSheet, saveSheetPdf } from "../lib/pdf";
 import { Card, CardHead, Empty, ClassOptions } from "../components/ui";
 import { useStore } from "../lib/StoreContext";
 import { defaultClassId, rankedClass, teacherClasses } from "../lib/store";
@@ -69,7 +69,7 @@ export default function Reports() {
           <button className="btn" onClick={downloadPDF} disabled={!student || busy}>
             {busy ? "Making PDF…" : "Download PDF"}
           </button>
-          <button className="btn btn-primary" onClick={() => window.print()} disabled={!student}>
+          <button className="btn btn-primary" onClick={printReportSheet} disabled={!student}>
             Print card
           </button>
         </div>

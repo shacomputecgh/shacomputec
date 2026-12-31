@@ -234,6 +234,35 @@ export async function saveSheetsIn(parentId: string, selector: string, filename:
   await saveSheets(sheets, filename, "portrait");
 }
 
+/** Print only the report sheet on one A4 page. */
+export function printReportSheet(): void {
+  const sheet = document.getElementById("report-sheet");
+  if (!sheet) {
+    window.print();
+    return;
+  }
+  document.getElementById("adm-print-root")?.remove();
+  const root = document.createElement("div");
+  root.id = "adm-print-root";
+  const copy = sheet.cloneNode(true) as HTMLElement;
+  copy.removeAttribute("id");
+  for (const node of Array.from(copy.querySelectorAll("[id]"))) node.removeAttribute("id");
+  root.appendChild(copy);
+  document.body.appendChild(root);
+  document.body.classList.add("adm-printing");
+  const rule = document.createElement("style");
+  rule.textContent = "@page { size: A4 portrait; margin: 0; }";
+  document.head.appendChild(rule);
+  const clean = () => {
+    root.remove();
+    document.body.classList.remove("adm-printing");
+    rule.remove();
+  };
+  window.addEventListener("afterprint", clean, { once: true });
+  window.setTimeout(clean, 60000);
+  window.print();
+}
+
 /** Print only the sheets inside a parent, each on its own A4 page. */
 export function printSheetsIn(parentId: string, selector: string): void {
   const parent = document.getElementById(parentId);
