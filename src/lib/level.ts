@@ -43,6 +43,10 @@ function subjectInLevel(db: DB, level: SchoolLevel, id: string): boolean {
  */
 export function scopeDb(db: DB, level: SchoolLevel): DB {
   const classes = db.classes.filter((c) => (level === "shs" ? c.level === "SHS" : c.level !== "SHS"));
+  const schoolName =
+    level === "shs" && /basic school/i.test(db.school.name)
+      ? db.school.name.replace(/basic school/i, "Senior High School")
+      : db.school.name;
   const classIds = new Set(classes.map((c) => c.id));
   const students = db.students.filter((s) => classIds.has(s.classId));
   const studentIds = new Set(students.map((s) => s.id));
@@ -55,6 +59,7 @@ export function scopeDb(db: DB, level: SchoolLevel): DB {
 
   return {
     ...db,
+    school: { ...db.school, level: level === "shs" ? "shs" : db.school.level, name: schoolName },
     classes,
     students,
     subjects,

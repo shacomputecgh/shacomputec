@@ -15,6 +15,7 @@ import type {
 } from "./types";
 import { buildExtra } from "./extra";
 import { fixTimetableClashes } from "./schedule";
+import { addShsClasses } from "./store";
 
 const ALL_BANDS: SubjectBand[] = ["KG", "Lower Primary", "Upper Primary", "Basic", "SHS"];
 
@@ -386,6 +387,9 @@ export function buildSeed(): DB {
         .map((t) => ({ id: `u-${t.id}`, name: t.name, email: t.email, password: "Teacher1@Shool", role: "teacher" as const, teacherId: t.id })),
     ],
   };
+  // Add the SHS classes and sample pupils so SHS works like Basic School.
+  const fixed = fixTimetableClashes(seed).db;
+  const withShs = addShsClasses(fixed);
   // No teacher may be in two classes in the same period.
-  return fixTimetableClashes(seed).db;
+  return fixTimetableClashes(withShs).db;
 }
