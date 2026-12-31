@@ -19,6 +19,7 @@ const DEMO_LOGINS = [
 
 export default function Login() {
   const { login, portalLevel, setPortalLevel, user } = useStore();
+  const [demoChoice, setDemoChoice] = useState("");
   const navigate = useNavigate();
   const { lang, tr, setLang } = useI18n();
   const [email, setEmail] = useState("");
@@ -103,15 +104,30 @@ export default function Login() {
           {!user ? (
             <div className="alert alert-info no-translate" style={{ marginTop: 0 }}>
               <strong>Demo sign-in details</strong>
-              <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>For the demo only. This list goes away after you sign in.</div>
-              <div style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>For the demo only. Choose an account to fill it and sign in at once.</div>
+              <select
+                className="ai-lang no-translate"
+                aria-label="Demo account"
+                value={demoChoice}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setDemoChoice("");
+                  const item = DEMO_LOGINS.find((x) => x.email === value);
+                  if (!item) return;
+                  setEmail(item.email);
+                  setPassword(item.password);
+                  const problem = login(item.email, item.password);
+                  setError(problem);
+                  if (!problem && isDeveloperLogin(item.email, item.password)) navigate("/developer-console", { replace: true });
+                }}
+              >
+                <option value="">Choose a demo account</option>
                 {DEMO_LOGINS.map((item) => (
-                  <div key={item.email} style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                    <span>{item.role}</span>
-                    <code>{item.email} / {item.password}</code>
-                  </div>
+                  <option key={item.email} value={item.email}>
+                    {item.role} — {item.email} / {item.password}
+                  </option>
                 ))}
-              </div>
+              </select>
             </div>
           ) : null}
           <div className="login-level">
