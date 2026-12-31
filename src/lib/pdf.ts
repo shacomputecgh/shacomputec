@@ -138,30 +138,19 @@ async function saveSheets(sheets: HTMLElement[], filename: string, orientation: 
     };
     for (const sheet of sheets) {
       const canvas = await html2canvas(sheet, { scale: 2, useCORS: true, backgroundColor: "#ffffff" });
-      const pageHeightPx = (canvas.width * height) / width;
-      // A normal sheet fills one A4 page. If long text made the sheet taller, split it
-      // over more pages so no line is cut or squeezed.
-      if (canvas.height <= pageHeightPx + 2) {
-        addPage();
-        pdf.addImage(canvas.toDataURL("image/jpeg", 0.98), "JPEG", 0, 0, width, height);
-        continue;
+      // Keep the sheet on one A4 page. If it is too tall, scale it down so all
+      // of the information still fits instead of spilling onto a second page.
+      const aspect = canvas.width / canvas.height;
+      let drawWidth = width;
+      let drawHeight = width / aspect;
+      if (drawHeight > height) {
+        drawHeight = height;
+        drawWidth = height * aspect;
       }
-      const pages = Math.ceil((canvas.height - 2) / pageHeightPx);
-      for (let p = 0; p < pages; p++) {
-        const top = Math.round(p * pageHeightPx);
-        const sliceHeight = Math.min(canvas.height - top, Math.ceil(pageHeightPx));
-        if (sliceHeight <= 0) continue;
-        const slice = document.createElement("canvas");
-        slice.width = canvas.width;
-        slice.height = sliceHeight;
-        const ctx = slice.getContext("2d");
-        if (!ctx) continue;
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, slice.width, slice.height);
-        ctx.drawImage(canvas, 0, top, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
-        addPage();
-        pdf.addImage(slice.toDataURL("image/jpeg", 0.98), "JPEG", 0, 0, width, Math.min(height, (sliceHeight / pageHeightPx) * height));
-      }
+      const left = (width - drawWidth) / 2;
+      const top = (height - drawHeight) / 2;
+      addPage();
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.98), "JPEG", left, top, drawWidth, drawHeight);
     }
     pdf.save(filename);
   } finally {
@@ -247,6 +236,10 @@ export function printReportSheet(): void {
   const copy = sheet.cloneNode(true) as HTMLElement;
   copy.removeAttribute("id");
   for (const node of Array.from(copy.querySelectorAll("[id]"))) node.removeAttribute("id");
+  // Keep the report sheet on one A4 page. If it is too tall, scale it down.
+  const a4HeightPx = 297 * 3.7795;
+  const scale = Math.min(1, a4HeightPx / Math.max(1, sheet.offsetHeight));
+  copy.style.zoom = String(scale);
   root.appendChild(copy);
   document.body.appendChild(root);
   document.body.classList.add("adm-printing");
