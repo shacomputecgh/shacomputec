@@ -1288,11 +1288,43 @@ export function addShsClasses(db: DB): DB {
       }
     }
   }
-  if (!newClasses.length) return db;
+  const shsClassesWithoutStudents = db.classes.filter(
+    (c) => c.level === "SHS" && !db.students.some((s) => s.classId === c.id && s.active)
+  );
+  if (!newClasses.length && shsClassesWithoutStudents.length === 0) return db;
+  const classesToPopulate = [...newClasses, ...shsClassesWithoutStudents];
+  // Add a small set of sample pupils to each new SHS class so pages such as
+  // ID Card Builder, attendance and scores have pupils to work with.
+  const maleNames = ["Kofi", "Yaw", "Kwabena", "Kojo", "Kwasi", "Emmanuel", "Isaac", "Michael", "Samuel", "Daniel"];
+  const femaleNames = ["Ama", "Akosua", "Efua", "Adwoa", "Abena", "Esi", "Grace", "Ruth", "Sarah", "Esther"];
+  const surnames = ["Mensah", "Boateng", "Owusu", "Asante", "Nyarko", "Appiah", "Danso", "Antwi", "Osei", "Frimpong"];
+  const guardians = ["Mr. K. Boateng", "Mrs. A. Mensah", "Mr. S. Owusu", "Mrs. E. Adjei", "Mr. P. Boakye"];
+  const newStudents: Student[] = [];
+  let studentIndex = db.students.length;
+  for (const classroom of classesToPopulate) {
+    for (let k = 0; k < 6; k++) {
+      const isMale = k % 2 === 0;
+      const pool = isMale ? maleNames : femaleNames;
+      const j = studentIndex;
+      newStudents.push({
+        id: `sshs${studentIndex + 1}`,
+        name: `${pool[j % pool.length]} ${surnames[(j * 5) % surnames.length]}`,
+        admissionNo: `SHS/2024/${String(studentIndex + 1).padStart(3, "0")}`,
+        classId: classroom.id,
+        gender: isMale ? "M" : "F",
+        dob: `2008-${String((j % 12) + 1).padStart(2, "0")}-${String((j % 27) + 1).padStart(2, "0")}`,
+        guardian: guardians[j % guardians.length],
+        guardianPhone: `024 ${(100 + (j * 37) % 899).toString()} ${(1000 + (j * 91) % 8999).toString()}`,
+        active: true,
+      });
+      studentIndex += 1;
+    }
+  }
   return {
     ...db,
     school: { ...db.school, level: "shs" },
     classes: [...db.classes, ...newClasses],
+    students: [...db.students, ...newStudents],
     teachers: db.teachers.map((t) =>
       extraClassIds.has(t.id) ? { ...t, classIds: [...new Set([...t.classIds, ...(extraClassIds.get(t.id) ?? [])])] } : t
     ),

@@ -98,10 +98,11 @@ export default function IdCards() {
 
   // In SHS, add the standard SHS classes on first use so the builder is not empty.
   useEffect(() => {
-    if (portalLevel === "shs" && db.classes.length === 0) {
+    const hasShsStudents = db.students.some((s) => s.active);
+    if (portalLevel === "shs" && (db.classes.length === 0 || !hasShsStudents)) {
       update((current) => addShsClasses(current));
     }
-  }, [portalLevel, db.classes.length, update]);
+  }, [portalLevel, db.classes.length, db.students.length, update]);
   const [classId, setClassId] = useState(defaultClassId(db, classes));
   const [allClasses, setAllClasses] = useState(false);
   const [design, setDesign] = useState<IdCardDesign>(() => ({ ...DEFAULT_ID_CARD_DESIGN, ...db.idCardDesign }));
