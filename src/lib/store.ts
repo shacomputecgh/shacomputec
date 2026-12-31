@@ -1322,7 +1322,6 @@ export function addShsClasses(db: DB): DB {
   }
   return {
     ...db,
-    school: { ...db.school, level: "shs" },
     classes: [...db.classes, ...newClasses],
     students: [...db.students, ...newStudents],
     teachers: db.teachers.map((t) =>
