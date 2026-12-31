@@ -346,9 +346,10 @@ export function logEntry(partial: Omit<CommLog, "id" | "at"> & { at?: string }):
   };
 }
 
+/** Newest first. The store keeps the latest 2,000 entries so the saved data cannot grow without limit. */
 export function pushLogs(db: DB, entries: CommLog[]): CommLog[] {
   if (!entries.length) return db.communicationLogs ?? [];
-  return [...entries, ...(db.communicationLogs ?? [])];
+  return [...entries, ...(db.communicationLogs ?? [])].slice(0, 2000);
 }
 
 /** A new queue item in the Scheduled or Pending state. */

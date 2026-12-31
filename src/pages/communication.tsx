@@ -226,6 +226,8 @@ export function CommunicationCenter() {
     channels: CommChannel[];
     consent: boolean;
     primary: boolean;
+    /** True when the form was opened from a contact taken from the student record. */
+    fromRecord?: boolean;
   } | null>(null);
 
   /* ---------------- History filters ---------------- */
@@ -334,7 +336,13 @@ export function CommunicationCenter() {
   const previewSubject = previewTarget ? renderFor(previewTarget, subject) : "";
   const smsCount = planned.rows.filter((r) => r.channel === "SMS").length;
   const smsInfo = smsEstimate(previewText, commSettings);
-  const smsTotalCost = Math.round(smsCount * smsInfo.cost * 100) / 100;
+  // Each parent gets their own child's name, so the length and cost can differ per recipient.
+  const smsTotalCost =
+    Math.round(
+      planned.rows
+        .filter((r) => r.channel === "SMS")
+        .reduce((sum, r) => sum + smsEstimate(renderFor(r.target, message), commSettings).cost, 0) * 100
+    ) / 100;
 
   function chooseTemplate(id: string) {
     setTemplateId(id);
@@ -379,7 +387,7 @@ export function CommunicationCenter() {
         let attachments: SendAttachment[] | undefined;
         if (item.kind === "Report" && item.reportStudentId) {
           const b64 = rendererRef.current
-            ? await rendererRef.current.renderPdf(item.reportStudentId, item.reportTerm ?? reportTerm)
+            ? await rendererRef.current.renderPdf(item.reportStudentId, item.reportTerm ?? dbRef.current.school.term)
             : null;
           if (!b64) {
             failedCount += 1;
@@ -628,16 +636,18 @@ export function CommunicationCenter() {
   }
 
   function resultSmsFor(student: Student, contact: CommContact): string {
-    const vars = varsForStudent(db, student, reportTerm, {
-      guardian_name: contact.name,
-      ...(commSettings.reportSmsIncludeGrade ? {} : { overall_grade: "—" }),
-      ...(commSettings.reportSmsIncludePosition ? {} : { class_position: "—" }),
-    });
-    return renderTemplate(
+    const vars = varsForStudent(db, student, reportTerm, { guardian_name: contact.name });
+    let body =
       resultTemplateRow?.body ||
-        "{{school_name}}\nDear Parent, your ward {{student_name}} ({{class_name}}) has Grade {{overall_grade}} and Position {{class_position}} for {{term}} {{academic_year}}.\nThank you.\nSkuflow by Shacomputec",
-      vars
-    );
+      "{{school_name}}\nDear Parent, your ward {{student_name}} ({{class_name}}) has Grade {{overall_grade}} and Position {{class_position}} for {{term}} {{academic_year}}.\nThank you.\nSkuflow by Shacomputec";
+    // When a rule removes the grade or the position, remove the words around it too,
+    // so the SMS never shows a dash in place of the value.
+    if (!commSettings.reportSmsIncludeGrade) body = body.replace(/\bGrade\s*\{\{overall_grade\}\}\s*(and\s*)?/gi, "");
+    if (!commSettings.reportSmsIncludePosition) body = body.replace(/(and\s*)?\bPosition\s*\{\{class_position\}\}/gi, "");
+    return renderTemplate(body, vars)
+      .replace(/\bhas\s+for\b/gi, "has a result for")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/[ \t]+([.,;])/g, "$1");
   }
 
   const reportPreview = reportPlan.rows[0]
@@ -652,9 +662,9 @@ export function CommunicationCenter() {
       })()
     : null;
   const reportSmsRows = reportPlan.rows.filter((r) => r.kind === "Result");
-  const reportSmsCost = reportSmsRows.length && reportPreview
-    ? Math.round(reportSmsRows.length * smsEstimate(resultSmsFor(reportPlan.rows[0].student, reportPlan.rows[0].contact), commSettings).cost * 100) / 100
-    : 0;
+  // Cost is added up from each SMS that will really go out, not from the preview text.
+  const reportSmsCost =
+    Math.round(reportSmsRows.reduce((sum, r) => sum + smsEstimate(resultSmsFor(r.student, r.contact), commSettings).cost, 0) * 100) / 100;
 
   function sendReports() {
     if (busy) return;
@@ -772,6 +782,13 @@ export function CommunicationCenter() {
         logEntry({ by: userName, action: "Cancelled", campaignId: item?.campaignId, channel: item?.channel, to: item?.to, recipientName: item?.recipientName, detail: "Scheduled message cancelled." }),
       ]),
     }));
+    // Mark it as cancelled in the live copy at once, so a send in progress skips it.
+    dbRef.current = {
+      ...dbRef.current,
+      communicationQueue: (dbRef.current.communicationQueue ?? []).map((q) =>
+        q.id === id ? { ...q, status: "Cancelled" as CommItemStatus, detail: "Cancelled" } : q
+      ),
+    };
   }
 
   /* ---------------- Templates ---------------- */
@@ -830,7 +847,7 @@ export function CommunicationCenter() {
   }
 
   /* ---------------- Contacts ---------------- */
-  function editContact(row: { id?: string; studentId: string; name: string; relationship: string; phone: string; email: string; channels: CommChannel[]; consent: boolean; primary: boolean }) {
+  function editContact(row: { id?: string; studentId: string; name: string; relationship: string; phone: string; email: string; channels: CommChannel[]; consent: boolean; primary: boolean; fromRecord?: boolean }) {
     setContactDraft({ ...row });
   }
 
@@ -850,7 +867,7 @@ export function CommunicationCenter() {
     }
     const now = new Date().toISOString();
     const record: CommContact = {
-      id: contactDraft.id || newId("cc"),
+      id: contactDraft.id && !contactDraft.id.startsWith("g-") ? contactDraft.id : newId("cc"),
       studentId: contactDraft.studentId,
       kind: "parent",
       name: contactDraft.name.trim(),
@@ -869,9 +886,36 @@ export function CommunicationCenter() {
       if (list.some((c) => c.id === record.id)) {
         next = list.map((c) => (c.id === record.id ? record : c));
       } else {
-        // A new father, mother or guardian for this student. Make the first one primary.
+        // A new father, mother or guardian for this student.
         const siblings = list.filter((c) => c.kind === "parent" && c.studentId === record.studentId);
-        next = [...list, { ...record, primary: siblings.length === 0 ? true : record.primary }];
+        const hadSiblings = siblings.length > 0;
+        next = [...list];
+        let keptFromRecord = false;
+        if (!hadSiblings && !contactDraft.fromRecord) {
+          // Save the guardian on the student record as a normal contact first, so adding a
+          // second guardian does not hide the one already on the student record.
+          const student = current.students.find((s) => s.id === record.studentId);
+          if (student && (student.guardian || student.guardianPhone)) {
+            next.push({
+              id: newId("cc"),
+              studentId: student.id,
+              kind: "parent",
+              name: student.guardian || "Parent/Guardian",
+              relationship: "Guardian",
+              phone: student.guardianPhone || "",
+              email: "",
+              channels: ["SMS", "WhatsApp", "InApp"],
+              consent: true,
+              primary: true,
+              note: "Taken from the student record",
+              updatedAt: now,
+              updatedBy: userName,
+            });
+            keptFromRecord = true;
+          }
+        }
+        // Make the first saved contact primary, unless a guardian from the record already is.
+        next.push({ ...record, primary: !hadSiblings && !keptFromRecord ? true : record.primary });
       }
       if (record.primary) {
         next = next.map((c) =>
@@ -984,16 +1028,20 @@ export function CommunicationCenter() {
     const wa = s.whatsapp;
     const ownTwilio = wa.mode === "twilio" && wa.accountSid && wa.authToken && wa.from;
     const ownCloud = wa.mode === "cloud" && wa.phoneNumberId && wa.accessToken;
-    const server = Boolean(readiness?.server?.whatsappTwilio || readiness?.server?.whatsappCloud);
+    const serverTwilio = Boolean(readiness?.server?.whatsappTwilio);
+    const serverCloud = Boolean(readiness?.server?.whatsappCloud);
+    // The chosen provider must have keys. A server key for the other provider does not count.
+    const server = wa.mode === "cloud" ? serverCloud : serverTwilio || serverCloud;
+    const cloudInUse = wa.mode === "cloud" || (!ownTwilio && serverCloud);
     return ownTwilio || ownCloud || server
       ? {
           label: "Ready",
           ok: true,
-          hint: wa.mode === "cloud" || readiness?.server?.whatsappCloud
+          hint: cloudInUse
             ? "WhatsApp Cloud API: text and PDF documents."
             : "Twilio WhatsApp: text only. Use Cloud API for report PDFs.",
         }
-      : { label: "Not set", ok: false, hint: "Add Twilio or WhatsApp Cloud API details in Settings." };
+      : { label: "Not set", ok: false, hint: wa.mode === "cloud" ? "Add the WhatsApp Cloud API phone number ID and access token in Settings." : "Add Twilio or WhatsApp Cloud API details in Settings." };
   }
 
   if (!allowed) {
@@ -1567,7 +1615,7 @@ export function CommunicationCenter() {
                         <td>{row.channels.join(", ") || <span className="muted">—</span>}</td>
                         <td><Badge tone={row.consent ? "green" : "red"}>{row.consent ? "Yes" : "No"}</Badge></td>
                         <td className="num" style={{ whiteSpace: "nowrap" }}>
-                          <button className="btn btn-sm" onClick={() => editContact({ id: row.fromStudentRecord ? undefined : row.id, studentId: row.student.id, name: row.name, relationship: row.relationship, phone: row.phone, email: row.email, channels: row.channels, consent: row.consent, primary: row.primary })}>Edit</button>{" "}
+                          <button className="btn btn-sm" onClick={() => editContact({ id: row.fromStudentRecord ? undefined : row.id, fromRecord: row.fromStudentRecord, studentId: row.student.id, name: row.name, relationship: row.relationship, phone: row.phone, email: row.email, channels: row.channels, consent: row.consent, primary: row.primary })}>Edit</button>{" "}
                           {!row.fromStudentRecord ? <button className="btn btn-sm" onClick={() => deleteContact(row.id)}>Delete</button> : null}
                         </td>
                       </tr>
@@ -1583,7 +1631,7 @@ export function CommunicationCenter() {
 
           {contactDraft ? (
             <Card style={{ marginBottom: 16 }}>
-              <CardHead title={contactDraft.id ? "Edit contact" : "Add parent / guardian"} />
+              <CardHead title={contactDraft.id ? "Edit contact" : contactDraft.fromRecord ? "Edit contact from student record" : "Add parent / guardian"} />
               <div className="card-body">
                 <div className="form-row">
                   <Field label="Student">

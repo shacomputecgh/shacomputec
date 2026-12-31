@@ -75,7 +75,7 @@ export default async function handler(req, res) {
   if (channel === "Email") {
     const from = creds.email?.fromEmail
       ? `${creds.email.fromName || "School"} <${creds.email.fromEmail}>`
-      : process.env.EMAIL_FROM || "";
+      : process.env.EMAIL_FROM || process.env.LICENSE_FROM_EMAIL || "";
     result = await sendEmail({
       apiKey: creds.email?.apiKey || process.env.RESEND_API_KEY,
       from,
