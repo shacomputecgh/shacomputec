@@ -6,8 +6,19 @@ import { isDeveloperLogin } from "../lib/developer";
 import { TRIAL_DAYS } from "../lib/license";
 import { GHANAIAN_LANGUAGES, useI18n } from "../lib/language";
 
+const DEMO_LOGINS = [
+  { role: "Super Admin", email: "regional@shacomputec.edu", password: "SuperAdmin1@Shool" },
+  { role: "Super Admin (alias)", email: "superadmin@shacomputec.edu", password: "SuperAdmin1@Shool" },
+  { role: "Admin", email: "admin@shacomputec.edu", password: "Admin1@Shool" },
+  { role: "Head Teacher", email: "head@shacomputec.edu", password: "Head1@Shool" },
+  { role: "Teacher", email: "teacher@shacomputec.edu", password: "Teacher1@Shool" },
+  { role: "District", email: "district@shacomputec.edu", password: "District1@Shool" },
+  { role: "Circuit", email: "circuit@shacomputec.edu", password: "Circuit1@Shool" },
+  { role: "School IT", email: "it@shacomputec.edu", password: "IT1@Shool" },
+];
+
 export default function Login() {
-  const { login, portalLevel, setPortalLevel } = useStore();
+  const { login, portalLevel, setPortalLevel, user } = useStore();
   const navigate = useNavigate();
   const { lang, tr, setLang } = useI18n();
   const [email, setEmail] = useState("");
@@ -92,6 +103,20 @@ export default function Login() {
           </div>
           <h2>{tr("Staff sign in")}</h2>
           <p className="muted">Sign in before you use the system. Use your school email and password.</p>
+          {!user ? (
+            <div className="alert alert-info no-translate" style={{ marginTop: 0 }}>
+              <strong>Demo sign-in details</strong>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>For the demo only. This list goes away after you sign in.</div>
+              <div style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                {DEMO_LOGINS.map((item) => (
+                  <div key={item.email} style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <span>{item.role}</span>
+                    <code>{item.email} / {item.password}</code>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="login-level">
             <div className="stat-label">{tr("Choose your system")}</div>
             <div className="login-level-pick" role="group" aria-label={tr("Choose your system")}>
