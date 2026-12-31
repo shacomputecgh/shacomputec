@@ -196,6 +196,10 @@ export function buildExtra(
     { id: "plc3", title: "Mathematics problem solving", date: days[7] ?? days[0], facilitator: "Kwame Appiah", notes: "Shared the bar model approach." },
   ];
 
+  const plcAttendance = plc.flatMap((session, i) =>
+    teachers.map((t, k) => ({ eventId: session.id, teacherId: t.id, present: (i + k) % 4 !== 0 }))
+  );
+
   const tickets: Ticket[] = [
     { id: "tk1", subject: "Mock BECE scores not showing", message: "The Basic 9 mock scores show zero on my page. Please check the upload.", status: "open", createdAt: days[1] ?? days[0], author: "Kofi Ansah" },
     { id: "tk2", subject: "Wrong class teacher name", message: "Primary 4 shows the wrong class teacher on the report card.", status: "closed", createdAt: days[4] ?? days[0], author: "Efua Danso" },
@@ -738,6 +742,7 @@ export function buildExtra(
     trainings,
     trainingAttendance,
     plc,
+    plcAttendance,
     tickets,
     referrals,
     accessCodes,

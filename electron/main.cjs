@@ -73,6 +73,7 @@ function createWindow(port) {
     minWidth: 980,
     minHeight: 640,
     title: "SkulFlow by shacomputec",
+    icon: path.join(distDir, "developer-icon.png"),
     backgroundColor: "#0e2038",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),

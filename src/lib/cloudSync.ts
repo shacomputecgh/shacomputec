@@ -7,6 +7,42 @@ import type { DB } from "./types";
  */
 
 const CODE_KEY = "sunrise.sync.code.v1";
+const AUTO_KEY = "sunrise.sync.auto.v1";
+
+export interface AutoSyncState {
+  enabled: boolean;
+  code: string;
+  passphrase: string;
+  version: number;
+  updatedAt: string;
+  lastError: string;
+}
+
+export function loadAutoSync(): AutoSyncState {
+  try {
+    const raw = localStorage.getItem(AUTO_KEY);
+    const saved = raw ? (JSON.parse(raw) as Partial<AutoSyncState>) : null;
+    return {
+      enabled: saved?.enabled === true,
+      code: typeof saved?.code === "string" ? saved.code : loadSyncCode(),
+      passphrase: typeof saved?.passphrase === "string" ? saved.passphrase : "",
+      version: typeof saved?.version === "number" && Number.isFinite(saved.version) ? saved.version : 0,
+      updatedAt: typeof saved?.updatedAt === "string" ? saved.updatedAt : "",
+      lastError: typeof saved?.lastError === "string" ? saved.lastError : "",
+    };
+  } catch {
+    return { enabled: false, code: loadSyncCode(), passphrase: "", version: 0, updatedAt: "", lastError: "" };
+  }
+}
+
+export function saveAutoSync(state: AutoSyncState): void {
+  try {
+    localStorage.setItem(AUTO_KEY, JSON.stringify(state));
+    if (state.enabled && state.code) rememberSyncCode(state.code.trim());
+  } catch {
+    // Auto save stays off when the device cannot store the setting.
+  }
+}
 
 function apiUrl(name: string): string {
   const configured = (import.meta.env.VITE_LICENSE_API_URL as string | undefined)?.trim();

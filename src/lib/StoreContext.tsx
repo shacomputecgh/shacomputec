@@ -5,6 +5,7 @@ import { loadDB, newId, resetDB, saveDB } from "./store";
 import { readPortalLevel, scopeDb, writePortalLevel } from "./level";
 import { DEVELOPER_ID, DEVELOPER_USER, isDeveloperLogin } from "./developer";
 import { probeServerAI, setDeveloperAI } from "./shacomputec";
+import { checkSyncInputs, loadAutoSync, pushCloud, saveAutoSync } from "./cloudSync";
 import type { DB, SchoolLevel, Student, Teacher, User } from "./types";
 
 interface StoreValue {
@@ -57,6 +58,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDeveloperAI(user?.role === "developer");
   }, [user]);
 
+  // Auto cloud save: after a change, upload the encrypted records to the online save.
+  useEffect(() => {
+    if (!user || (user.role !== "admin" && user.role !== "developer")) return;
+    const initial = loadAutoSync();
+    if (!initial.enabled || !initial.passphrase) return;
+    const timer = window.setTimeout(() => {
+      const cfg = loadAutoSync();
+      if (!cfg.enabled || !cfg.passphrase || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+      if (checkSyncInputs(cfg.code, cfg.passphrase)) return;
+      void pushCloud(db, cfg.code, cfg.passphrase, cfg.version, false).then((res) => {
+        const latest = loadAutoSync();
+        if (!latest.enabled) return;
+        if (res.ok) {
+          saveAutoSync({ ...latest, version: res.version ?? latest.version + 1, updatedAt: res.updatedAt ?? "", lastError: "" });
+        } else {
+          saveAutoSync({ ...latest, version: res.version ?? latest.version, lastError: res.error ?? "The online save failed." });
+        }
+      });
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [db, user]);
+
   const setPortalLevel = useCallback((level: SchoolLevel) => {
     setPortalLevelState(level);
     writePortalLevel(level);
@@ -69,8 +92,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setUserId(DEVELOPER_ID);
         return null;
       }
+      const wanted = email.trim().toLowerCase();
+      // The super admin may sign in with the regional email or the clear superadmin alias.
+      const superAlias = wanted === "superadmin" || wanted === "superadmin@shacomputec.edu";
       const found = db.users.find(
-        (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password === password
+        (u) =>
+          (u.email.toLowerCase() === wanted || (superAlias && u.role === "regional")) &&
+          u.password === password
       );
       if (!found) return "The email or password is not correct.";
       setUserId(found.id);

@@ -25,7 +25,7 @@ export function loadDB(seed: DB): DB {
       "scores", "attendance", "payments", "notices", "timetable", "users", "conduct", "conductAssessments", "termDates", "sba",
       "shsSbaConfigs", "shsSbaScores", "shsSbaSheets", "shsSbaAudit",
       "kgAssessments", "bece", "mockBece", "wasce", "mockWasce", "teacherAttendance", "appraisals", "staff", "personalRecords",
-      "spip", "trainings", "trainingAttendance", "plc", "tickets", "referrals", "accessCodes", "surveys",
+      "spip", "trainings", "trainingAttendance", "plc", "plcAttendance", "tickets", "referrals", "accessCodes", "surveys",
     ] as const;
     let filledLists = false;
     // Older school files had no separate list of non-teaching workers. Start it empty
@@ -96,6 +96,8 @@ export function loadDB(seed: DB): DB {
       filledLists = true;
     } else {
       parsed.idCardDesign = { ...DEFAULT_ID_CARD_DESIGN, ...parsed.idCardDesign };
+      const scale = Number(parsed.idCardDesign.scale);
+      parsed.idCardDesign.scale = Number.isFinite(scale) && scale >= 60 && scale <= 100 ? scale : 100;
     }
     // Add the public website settings to older saved data, and fill any new field.
     if (!parsed.website || typeof parsed.website !== "object") {
@@ -379,7 +381,7 @@ export function loadDB(seed: DB): DB {
       const linked = new Set(parsed.users.map((u) => u.teacherId).filter(Boolean));
       for (const teacher of parsed.teachers) {
         if (linked.has(teacher.id)) continue;
-        parsed.users.push({ id: `u-${teacher.id}`, name: teacher.name, email: teacher.email, password: "teacher123", role: "teacher", teacherId: teacher.id });
+        parsed.users.push({ id: `u-${teacher.id}`, name: teacher.name, email: teacher.email, password: "Teacher1@Shool", role: "teacher", teacherId: teacher.id });
       }
       localStorage.setItem(accountSeed, "1");
       saveDB(parsed);
@@ -388,10 +390,10 @@ export function loadDB(seed: DB): DB {
     const superSeed = "sunrise.super-admins.v1";
     if (!localStorage.getItem(superSeed) && Array.isArray(parsed.users)) {
       const demo: User[] = [
-        { id: "u-reg", name: "Regional Director", email: "regional@shacomputec.edu", password: "regional123", role: "regional", region: "Greater Accra" },
-        { id: "u-dis", name: "District Director", email: "district@shacomputec.edu", password: "district123", role: "district", region: "Greater Accra", district: "East Legon", supervisorId: "u-reg" },
-        { id: "u-cir", name: "Circuit Supervisor", email: "circuit@shacomputec.edu", password: "circuit123", role: "circuit", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", supervisorId: "u-dis" },
-        { id: "u-it", name: "School IT Admin", email: "it@shacomputec.edu", password: "it123", role: "it", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", school: "SHACOMPUTEC BASIC SCHOOL", supervisorId: "u-cir" },
+        { id: "u-reg", name: "Regional Director", email: "regional@shacomputec.edu", password: "SuperAdmin1@Shool", role: "regional", region: "Greater Accra" },
+        { id: "u-dis", name: "District Director", email: "district@shacomputec.edu", password: "District1@Shool", role: "district", region: "Greater Accra", district: "East Legon", supervisorId: "u-reg" },
+        { id: "u-cir", name: "Circuit Supervisor", email: "circuit@shacomputec.edu", password: "Circuit1@Shool", role: "circuit", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", supervisorId: "u-dis" },
+        { id: "u-it", name: "School IT Admin", email: "it@shacomputec.edu", password: "IT1@Shool", role: "it", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", school: "SHACOMPUTEC BASIC SCHOOL", supervisorId: "u-cir" },
       ];
       for (const u of demo) {
         if (!parsed.users.some((x) => x.id === u.id || x.email.toLowerCase() === u.email.toLowerCase())) {
@@ -436,6 +438,28 @@ export function loadDB(seed: DB): DB {
       });
       localStorage.setItem(rebrandKey, "1");
       if (rebranded) saveDB(parsed);
+    }
+    // Move old demo passwords to the new role pattern once. Passwords the user changed stay as they are.
+    const credKey = "sunrise.credentials.pattern.v1";
+    if (!localStorage.getItem(credKey) && Array.isArray(parsed.users)) {
+      const swaps: Record<string, string> = {
+        regional123: "SuperAdmin1@Shool",
+        district123: "District1@Shool",
+        circuit123: "Circuit1@Shool",
+        it123: "IT1@Shool",
+        admin123: "Admin1@Shool",
+        head123: "Head1@Shool",
+        teacher123: "Teacher1@Shool",
+      };
+      let changed = false;
+      parsed.users = parsed.users.map((u) => {
+        const next = u.password ? swaps[u.password] : undefined;
+        if (!next) return u;
+        changed = true;
+        return { ...u, password: next };
+      });
+      localStorage.setItem(credKey, "1");
+      if (changed) saveDB(parsed);
     }
     // No teacher may be in two classes in the same period. Repair old saved timetables.
     const repaired = fixTimetableClashes(parsed);

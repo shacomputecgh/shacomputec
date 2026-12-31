@@ -751,21 +751,28 @@ export function Conduct() {
                     <tr key={pupil.id}>
                       <td>{pupil.name}</td>
                       <td style={{ minWidth: 190 }}>
-                        <MultiPick
-                          groups={CONDUCT_GROUPS}
-                          value={draft.conduct}
-                          onChange={(value) => patchDraft(pupil.id, { conduct: value })}
-                          placeholder="Select"
-                        />
+                        <select value={draft.conduct} onChange={(e) => patchDraft(pupil.id, { conduct: e.target.value })} aria-label={`Conduct for ${pupil.name}`}>
+                          <option value="">Select conduct</option>
+                          {CONDUCT_GROUPS.map((group) => (
+                            <optgroup key={group.label} label={group.label}>
+                              {group.options.map((option) => <option key={option}>{option}</option>)}
+                            </optgroup>
+                          ))}
+                          {draft.conduct && !CONDUCT_GROUPS.some((group) => group.options.includes(draft.conduct)) ? <option>{draft.conduct}</option> : null}
+                        </select>
                       </td>
                       <td style={{ minWidth: 190 }}>
-                        <MultiPick
-                          groups={INTEREST_GROUPS}
-                          value={draft.interest}
-                          onChange={(value) => patchDraft(pupil.id, { interest: value })}
-                          placeholder="Select"
-                          extra={interestExtras}
-                        />
+                        <select value={draft.interest} onChange={(e) => patchDraft(pupil.id, { interest: e.target.value })} aria-label={`Interest for ${pupil.name}`}>
+                          <option value="">Select interest</option>
+                          {INTEREST_GROUPS.map((group) => (
+                            <optgroup key={group.label} label={group.label}>
+                              {group.options.map((option) => <option key={option}>{option}</option>)}
+                            </optgroup>
+                          ))}
+                          {[...interestExtras, draft.interest].filter((option) => option && !INTEREST_GROUPS.some((group) => group.options.includes(option))).filter((option, index, list) => list.indexOf(option) === index).map((option) => (
+                            <option key={option}>{option}</option>
+                          ))}
+                        </select>
                       </td>
                       <td>
                         <select value={draft.promotion} onChange={(e) => patchDraft(pupil.id, { promotion: e.target.value })}>

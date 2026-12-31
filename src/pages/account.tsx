@@ -7,8 +7,9 @@ import { Badge, Card, CardHead, Empty, Field, Modal, PageHead, Stat } from "../c
 /* ---------------- Profile and security ---------------- */
 
 export function ProfileSecurity() {
-  const { user, update } = useStore();
+  const { db, user, update } = useStore();
   const [name, setName] = useState(user?.name ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [message, setMessage] = useState("");
@@ -16,20 +17,30 @@ export function ProfileSecurity() {
   const [signature, setSignature] = useState(user?.signature ?? "");
 
   function saveName() {
-    if (!name.trim()) {
+    if (!user) return;
+    const clean = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!clean) {
       setError("Enter a name.");
       return;
     }
-    const clean = name.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError("Enter a valid email address, for example your Gmail address.");
+      return;
+    }
+    if (db.users.some((u) => u.id !== user.id && u.email.toLowerCase() === cleanEmail)) {
+      setError("Another user has this email address.");
+      return;
+    }
     update((currentDb) => ({
       ...currentDb,
-      users: currentDb.users.map((u) => (u.id === user!.id ? { ...u, name: clean } : u)),
-      // The teacher record uses the same name on the staff list and the report card.
-      teachers: user!.teacherId
-        ? currentDb.teachers.map((t) => (t.id === user!.teacherId ? { ...t, name: clean } : t))
+      users: currentDb.users.map((u) => (u.id === user.id ? { ...u, name: clean, email: cleanEmail } : u)),
+      // The teacher record uses the same name and email on the staff list and the report card.
+      teachers: user.teacherId
+        ? currentDb.teachers.map((t) => (t.id === user.teacherId ? { ...t, name: clean, email: cleanEmail } : t))
         : currentDb.teachers,
     }));
-    setMessage("Name saved.");
+    setMessage("Profile saved. Use this email and password the next time you sign in.");
     setError("");
   }
 
@@ -92,7 +103,7 @@ export function ProfileSecurity() {
 
   return (
     <>
-      <PageHead title="My Profile & Security" subtitle="Your name and password." />
+      <PageHead title="My Profile & Security" subtitle="Change your name, email and password." />
       {message ? <div className="alert alert-info">{message}</div> : null}
       {error ? <div className="alert alert-error">{error}</div> : null}
       <div className="grid-2 grid">
@@ -100,7 +111,7 @@ export function ProfileSecurity() {
           <CardHead title="Profile" />
           <div className="card-body">
             <Field label="Full name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-            <Field label="Email"><input value={user?.email ?? ""} readOnly /></Field>
+            <Field label="Email" hint="Use a working email address, for example your Gmail address. It is the name you sign in with."><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
             <Field label="Role"><input value={staffTitle(user)} readOnly /></Field>
             <div style={{ marginTop: 8 }}>
               <label style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>Signature</label>
@@ -115,16 +126,16 @@ export function ProfileSecurity() {
               ) : null}
               <p className="muted" style={{ marginTop: 4, marginBottom: 0 }}>PNG, JPG or WebP, up to 500 KB. Used on printed report cards and sheets.</p>
             </div>
-            <button className="btn btn-primary" onClick={saveName}>Save name</button>
+            <button className="btn btn-primary" onClick={saveName}>Save profile</button>
           </div>
         </Card>
         <Card>
           <CardHead title="Password" />
           <div className="card-body">
             <Field label="Current password"><input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
-            <Field label="New password" hint="Six characters or more."><input type="password" value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+            <Field label="New password" hint="Six characters or more. Use letters, numbers and a symbol."><input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" /></Field>
             <button className="btn btn-primary" onClick={changePassword}>Change password</button>
-            <p className="muted" style={{ marginBottom: 0 }}>This demo keeps passwords in your browser. A real system must store only a hash on a server.</p>
+            <p className="muted" style={{ marginBottom: 0 }}>You choose your own password. Keep it private. After you change it, sign in with your email and the new password.</p>
           </div>
         </Card>
       </div>
@@ -252,7 +263,7 @@ export function Support() {
     { q: "Why is a score missing?", a: "Check the class, subject and term on Scores Management. A saved mark replaces the old one for that subject and term." },
     { q: "How do I change a class teacher?", a: "Open Admin Settings and pick another teacher in the class table." },
     { q: "Can I print a report card?", a: "Yes. Open Student Reports, choose the pupil and press Print card. The menu and buttons are hidden on paper." },
-    { q: "Where is my data kept?", a: "In this browser only. Export a CSV before you clear browser data." },
+    { q: "Where is my data kept?", a: "On this computer in the browser, and in the online save when Hybrid cloud save is set up. Export a CSV before you clear browser data." },
   ];
 
   return (

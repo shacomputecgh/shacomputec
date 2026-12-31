@@ -163,7 +163,7 @@ export default function Login() {
             that, enter a license key to continue.
           </p>
           <p className="muted" style={{ marginTop: 8 }}>
-            Data stays on this computer only. Do not use real pupil data in a shared browser.
+            Records save on this computer first, then sync to your online save when Hybrid cloud save is on. Turn it on in Admin Settings.
           </p>
         </div>
       </section>

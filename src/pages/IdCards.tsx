@@ -34,6 +34,7 @@ function IdCard({ student, className, programme, schoolName, motto, logo, design
     "--idc-primary": design.primaryColor,
     "--idc-accent": design.accentColor,
     "--idc-text": design.textColor,
+    zoom: Math.min(100, Math.max(60, Number(design.scale) || 100)) / 100,
   } as CSSProperties;
 
   return (
@@ -199,6 +200,9 @@ export default function IdCards() {
             </Field>
             <Field label={`Corner radius: ${design.radius}px`}>
               <input type="range" min={0} max={24} step={1} value={design.radius} onChange={(e) => setDesignValue("radius", Number(e.target.value))} />
+            </Field>
+            <Field label={`Card size (trim): ${Math.min(100, Math.max(60, Number(design.scale) || 100))}%`} hint="Move the slider left to make the printed card smaller. 100% is the full size.">
+              <input type="range" min={60} max={100} step={5} value={Math.min(100, Math.max(60, Number(design.scale) || 100))} onChange={(e) => setDesignValue("scale", Number(e.target.value))} />
             </Field>
           </div>
           <div className="website-checks">

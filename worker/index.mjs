@@ -1712,6 +1712,24 @@ async function handleAdmissionDeveloper(request, env) {
   try {
     if (!(await ensureAdmissionTables(env))) return json({ ok: false, error: "The server database is not ready." }, 503);
     const slug = body.slug ? readSiteSlug(body.slug) : "";
+    // Developer opens or closes online admission for one school at once.
+    if (body.action === "set-open") {
+      if (!slug) return json({ ok: false, error: "Enter the school website address." }, 400);
+      const stored = await admEnsureSettings(env, slug);
+      if (!stored) return json({ ok: false, error: "This school has no admission portal yet." }, 404);
+      const level = body.level === "basic" || body.level === "shs" ? body.level : "all";
+      const open = body.open === true;
+      const settings = { ...stored.settings };
+      const now = new Date().toISOString();
+      for (const key of level === "all" ? ["basic", "shs"] : [level]) {
+        settings[key] = { ...(settings[key] || {}), open };
+      }
+      settings.updatedAt = now;
+      await env.DB.prepare("UPDATE admission_schools SET settings = ?, updated_at = ? WHERE slug = ?")
+        .bind(JSON.stringify(settings), now, slug)
+        .run();
+      return json({ ok: true, slug, settings, updatedAt: now });
+    }
     if (slug) {
       const stored = await admReadSettings(env, slug);
       const rows = await env.DB.prepare("SELECT * FROM admission_applications WHERE slug = ? ORDER BY created_at DESC LIMIT 500").bind(slug).all();
@@ -1726,14 +1744,18 @@ async function handleAdmissionDeveloper(request, env) {
     const list = (schools.results || []).map((row) => {
       let schoolName = String(row.slug || "");
       let open = false;
+      let basicOpen = false;
+      let shsOpen = false;
       try {
         const s = JSON.parse(String(row.settings || ""));
         schoolName = String(s?.school?.name || schoolName);
-        open = s?.basic?.open === true || s?.shs?.open === true;
+        basicOpen = s?.basic?.open === true;
+        shsOpen = s?.shs?.open === true;
+        open = basicOpen || shsOpen;
       } catch {
         // Keep the slug as the school name.
       }
-      return { slug: String(row.slug || ""), schoolName, open, updatedAt: String(row.updated_at || "") };
+      return { slug: String(row.slug || ""), schoolName, open, basicOpen, shsOpen, updatedAt: String(row.updated_at || "") };
     });
     const applications = (rows.results || []).map((row) => {
       const app = admParseRow(row);

@@ -37,7 +37,7 @@ export function UserManagement() {
 
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", title: "Subject Teacher" as StaffTitle, classId: db.classes[0]?.id ?? "" });
+  const [form, setForm] = useState({ name: "", email: "", title: "Subject Teacher" as StaffTitle, classId: db.classes[0]?.id ?? "", password: "" });
   const [formError, setFormError] = useState("");
 
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -158,14 +158,14 @@ export function UserManagement() {
 
   function openAdd() {
     setEditing(null);
-    setForm({ name: "", email: "", title: "Subject Teacher", classId: db.classes[0]?.id ?? "" });
+    setForm({ name: "", email: "", title: "Subject Teacher", classId: db.classes[0]?.id ?? "", password: "" });
     setFormError("");
     setAddOpen(true);
   }
 
   function openEdit(user: User) {
     setEditing(user);
-    setForm({ name: user.name, email: user.email, title: titleOf(user), classId: classOf(user)?.id ?? db.classes[0]?.id ?? "" });
+    setForm({ name: user.name, email: user.email, title: titleOf(user), classId: classOf(user)?.id ?? db.classes[0]?.id ?? "", password: "" });
     setFormError("");
     setAddOpen(true);
   }
@@ -174,9 +174,11 @@ export function UserManagement() {
     const name = form.name.trim();
     const email = form.email.trim().toLowerCase();
     if (!name) return setFormError("Enter the full name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setFormError("Enter a valid email address.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setFormError("Enter a valid, working email address, for example a Gmail address.");
     const taken = db.users.find((u) => u.email.toLowerCase() === email && u.id !== editing?.id);
     if (taken) return setFormError("Another user has this email address.");
+    const passwordInput = form.password.trim();
+    if (passwordInput && passwordInput.length < 6) return setFormError("Use at least 6 characters for the password.");
 
     const role = TITLE_ROLE[form.title];
     if (editing) {
@@ -194,7 +196,9 @@ export function UserManagement() {
       update((current) => ({
         ...current,
         users: current.users.map((u) =>
-          u.id === editing.id ? { ...u, name, email, role, title: form.title, teacherId: u.teacherId ?? linked?.id ?? fresh?.id } : u
+          u.id === editing.id
+            ? { ...u, name, email, role, title: form.title, teacherId: u.teacherId ?? linked?.id ?? fresh?.id, password: passwordInput || u.password }
+            : u
         ),
         teachers: [
           ...current.teachers.map((t) => {
@@ -212,7 +216,7 @@ export function UserManagement() {
           ...(fresh ? [fresh] : []),
         ],
       }));
-      setNote(`${name} was updated.`);
+      setNote(`${name} was updated.${passwordInput ? ` New password for ${email}: ${passwordInput}. Give it to the staff member.` : ""}`);
     } else {
       // A teacher added on the Teachers page may have no login yet. Link the login to that record.
       const unlinkedTeacher =
@@ -225,7 +229,7 @@ export function UserManagement() {
       if (sameEmailTeacher && !unlinkedTeacher) return setFormError("A teacher record already uses this email address.");
       const userId = newId("u");
       const teacherId = unlinkedTeacher ? unlinkedTeacher.id : role === "teacher" ? newId("t") : undefined;
-      const password = tempPassword();
+      const password = passwordInput || tempPassword();
       update((current) => ({
         ...current,
         users: [
@@ -242,7 +246,7 @@ export function UserManagement() {
             ? [...current.teachers, { id: teacherId, name, email, phone: "", subjectIds: [], classIds: form.classId ? [form.classId] : [] }]
             : current.teachers,
       }));
-      setNote(`${name} was added. Password: ${password}. Give it to the staff member.`);
+      setNote(`${name} was added. Login: ${email} — password: ${password}. Give it to the staff member.`);
     }
     setAddOpen(false);
   }
@@ -550,7 +554,7 @@ export function UserManagement() {
         >
           {formError ? <div className="alert alert-error">{formError}</div> : null}
           <Field label="Full name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Celestina Annan-nunoo" /></Field>
-          <Field label="Email"><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@school.edu" /></Field>
+          <Field label="Email" hint="Use a working email address, for example a Gmail address. This is the staff login name."><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@gmail.com" /></Field>
           <Field label="Role" hint="The role sets the access level and the title the staff member sees.">
             <select value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value as StaffTitle })}>
               {STAFF_TITLES.map((title) => (
@@ -566,7 +570,10 @@ export function UserManagement() {
               </select>
             </Field>
           ) : null}
-          <p className="muted" style={{ marginBottom: 0 }}>The system makes a temporary password. Give it to the staff member.</p>
+          <Field label={editing ? "New password (optional)" : "Password (optional)"} hint={editing ? "Leave it blank to keep the current password. Use at least 6 characters." : "Leave it blank and the system makes a temporary password. Use at least 6 characters."}>
+            <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" placeholder={editing ? "Keep current password" : "Set a password for the staff member"} />
+          </Field>
+          <p className="muted" style={{ marginBottom: 0 }}>After you save, the login email and password show in the message at the top. Give them to the staff member. They can change them in My Profile &amp; Security after sign in.</p>
         </Modal>
       ) : null}
 

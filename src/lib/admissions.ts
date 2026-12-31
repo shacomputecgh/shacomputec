@@ -1174,12 +1174,43 @@ export async function adminAdmission<T = Record<string, unknown>>(
 }
 
 /** Developer view: every school with an admission portal and all applications. */
+export interface DeveloperAdmissionSchool {
+  slug: string;
+  schoolName: string;
+  open: boolean;
+  basicOpen?: boolean;
+  shsOpen?: boolean;
+  updatedAt: string;
+}
+
 export interface DeveloperAdmissionResult {
   ok: boolean;
-  schools?: { slug: string; schoolName: string; open: boolean; updatedAt: string }[];
+  schools?: DeveloperAdmissionSchool[];
   applications?: AdmissionApplication[];
   settings?: AdmissionSettings | null;
   error?: string;
+}
+
+/** Developer opens or closes online admission for a school. */
+export async function setDeveloperAdmissionOpen(
+  adminKey: string,
+  slug: string,
+  level: "basic" | "shs" | "all",
+  open: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const response = await fetch(apiUrl("admission-developer"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${adminKey}` },
+      body: JSON.stringify({ action: "set-open", slug, level, open }),
+    });
+    const data = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (!data) return { ok: false, error: "The school server did not answer. Try again in a moment." };
+    if (!response.ok || !data.ok) return { ok: false, error: data.error || `The server answered ${response.status}.` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: NO_SERVER };
+  }
 }
 
 export async function loadDeveloperAdmissions(adminKey: string, slug = ""): Promise<DeveloperAdmissionResult> {

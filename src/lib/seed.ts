@@ -373,17 +373,17 @@ export function buildSeed(): DB {
     communicationSettings: defaultCommSettings(),
     users: [
       // Super admin chain: regional > district > circuit > School IT > head teacher.
-      { id: "u-reg", name: "Regional Director", email: "regional@shacomputec.edu", password: "regional123", role: "regional", region: "Greater Accra" },
-      { id: "u-dis", name: "District Director", email: "district@shacomputec.edu", password: "district123", role: "district", region: "Greater Accra", district: "East Legon", supervisorId: "u-reg" },
-      { id: "u-cir", name: "Circuit Supervisor", email: "circuit@shacomputec.edu", password: "circuit123", role: "circuit", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", supervisorId: "u-dis" },
-      { id: "u-it", name: "School IT Admin", email: "it@shacomputec.edu", password: "it123", role: "it", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", school: "SHACOMPUTEC BASIC SCHOOL", supervisorId: "u-cir" },
-      { id: "u1", name: "Nana Adjei", email: "admin@shacomputec.edu", password: "admin123", role: "admin" },
-      { id: "u2", name: "Grace Ampofo", email: "head@shacomputec.edu", password: "head123", role: "head", school: "SHACOMPUTEC BASIC SCHOOL", supervisorId: "u-it" },
-      { id: "u3", name: "Kwame Appiah", email: "teacher@shacomputec.edu", password: "teacher123", role: "teacher", teacherId: "t3" },
+      { id: "u-reg", name: "Regional Director", email: "regional@shacomputec.edu", password: "SuperAdmin1@Shool", role: "regional", region: "Greater Accra" },
+      { id: "u-dis", name: "District Director", email: "district@shacomputec.edu", password: "District1@Shool", role: "district", region: "Greater Accra", district: "East Legon", supervisorId: "u-reg" },
+      { id: "u-cir", name: "Circuit Supervisor", email: "circuit@shacomputec.edu", password: "Circuit1@Shool", role: "circuit", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", supervisorId: "u-dis" },
+      { id: "u-it", name: "School IT Admin", email: "it@shacomputec.edu", password: "IT1@Shool", role: "it", region: "Greater Accra", district: "East Legon", circuit: "East Legon Circuit 1", school: "SHACOMPUTEC BASIC SCHOOL", supervisorId: "u-cir" },
+      { id: "u1", name: "Nana Adjei", email: "admin@shacomputec.edu", password: "Admin1@Shool", role: "admin" },
+      { id: "u2", name: "Grace Ampofo", email: "head@shacomputec.edu", password: "Head1@Shool", role: "head", school: "SHACOMPUTEC BASIC SCHOOL", supervisorId: "u-it" },
+      { id: "u3", name: "Kwame Appiah", email: "teacher@shacomputec.edu", password: "Teacher1@Shool", role: "teacher", teacherId: "t3" },
       // Every other teacher gets a sign-in account too.
       ...teachers
         .filter((t) => t.id !== "t3")
-        .map((t) => ({ id: `u-${t.id}`, name: t.name, email: t.email, password: "teacher123", role: "teacher" as const, teacherId: t.id })),
+        .map((t) => ({ id: `u-${t.id}`, name: t.name, email: t.email, password: "Teacher1@Shool", role: "teacher" as const, teacherId: t.id })),
     ],
   };
   // No teacher may be in two classes in the same period.

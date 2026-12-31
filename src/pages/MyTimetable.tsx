@@ -3,11 +3,16 @@ import { useStore } from "../lib/StoreContext";
 import { classNameById, defaultClassId, teacherClasses } from "../lib/store";
 import { DAYS, PERIODS } from "../lib/types";
 import { Card, CardHead, Empty, PageHead, Stat, ClassOptions } from "../components/ui";
+import { draftMyTimetablePlan } from "../lib/timetableAI";
+import type { MyTimetablePlanDraft } from "../lib/timetableAI";
 
 export default function MyTimetable() {
   const { db, user } = useStore();
   const classes = teacherClasses(db, user!);
   const [classId, setClassId] = useState(defaultClassId(db, classes));
+  const [planBusy, setPlanBusy] = useState(false);
+  const [plan, setPlan] = useState<MyTimetablePlanDraft | null>(null);
+  const [planMsg, setPlanMsg] = useState("");
 
   const isTeacher = user!.role === "teacher";
   const mine = isTeacher && user!.teacherId ? db.assignments.filter((a) => a.teacherId === user!.teacherId) : [];
@@ -27,9 +32,49 @@ export default function MyTimetable() {
 
   const periods = load.reduce((sum, row) => sum + row.periods, 0);
 
+  async function makePlan() {
+    if (planBusy) return;
+    setPlanBusy(true);
+    setPlanMsg("");
+    const entries = db.timetable
+      .filter((e) => e.classId === classId)
+      .map((e) => ({
+        day: e.day,
+        period: e.period,
+        subject: db.subjects.find((s) => s.id === e.subjectId)?.name ?? e.subjectId,
+        teacher: db.teachers.find((t) => t.id === db.assignments.find((a) => a.classId === classId && a.subjectId === e.subjectId)?.teacherId)?.name ?? "",
+      }))
+      .sort((a, b) => DAYS.indexOf(a.day as (typeof DAYS)[number]) - DAYS.indexOf(b.day as (typeof DAYS)[number]) || a.period - b.period);
+    const result = await draftMyTimetablePlan(db, user!, {
+      className: classNameById(db, classId, "the class"),
+      role: isTeacher ? "teacher" : user!.role,
+      entries,
+    });
+    setPlan(result.value);
+    const engine = result.source === "live" ? "live AI" : "built-in planner";
+    setPlanMsg(`Plan written with the ${engine}.${result.liveError ? " Live AI failed, so the built-in planner was used." : ""}`);
+    setPlanBusy(false);
+  }
+
   return (
     <>
-      <PageHead title="My Timetable" subtitle="Your classes and the periods you teach." />
+      <PageHead
+        title="My Timetable"
+        subtitle="Your classes and the periods you teach."
+        actions={<button className="btn btn-primary" disabled={planBusy || !classId} title="Write a short weekly work plan from this timetable. Runs only when you click." onClick={() => void makePlan()}>{planBusy ? "Writing plan…" : "AI weekly plan"}</button>}
+      />
+      {plan ? (
+        <Card style={{ marginBottom: 16 }}>
+          <CardHead title="AI weekly plan" action={<span className="muted">{planMsg}</span>} />
+          <div className="card-body">
+            <p style={{ marginTop: 0 }}>{plan.summary}</p>
+            <ul style={{ margin: "0 0 8px", paddingLeft: 18 }}>
+              {plan.tips.map((tip) => <li key={tip} style={{ marginBottom: 6 }}>{tip}</li>)}
+            </ul>
+            <button className="btn btn-sm" type="button" onClick={() => setPlan(null)}>Close plan</button>
+          </div>
+        </Card>
+      ) : null}
 
       <div className="grid-stats grid" style={{ marginBottom: 16 }}>
         <Stat label={isTeacher ? "My classes" : "All classes"} value={isTeacher ? classes.length : db.classes.length} />

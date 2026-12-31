@@ -6,6 +6,12 @@ import DeveloperFooter from "../components/DeveloperFooter";
 import { classNameById, newId, studentsInClass, todayISO } from "../lib/store";
 import { REGIONS } from "../lib/extra";
 import { chooseLessonPicture, draftLessonPlan } from "../lib/workAI";
+import { draftAptitudeCoach, draftAptitudeQuestions, draftCPDPlan, draftLearningGuide, draftPLCGuide } from "../lib/learningAI";
+import { draftSchemeRows } from "../lib/timetableAI";
+import { APTITUDE_CATEGORIES, APTITUDE_QUESTIONS } from "../lib/aptitudeQuestions";
+import type { AptitudeCategory, AptitudeQuestion } from "../lib/aptitudeQuestions";
+import { loadCustomAptitude, loadSavedSchemes, loadSamples, saveCustomAptitude, saveSavedSchemes } from "../lib/learningBank";
+import type { SchemeRow, SavedScheme } from "../lib/learningBank";
 import { collectPictures, fitsSubStrandStrict, keyWords } from "../lib/imageSearch";
 import { curriculumBand, strandsFor, subStrandDetails } from "../lib/curriculum";
 import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
@@ -15,7 +21,7 @@ import type { LessonShareData } from "../lib/lessonShare";
 import { extractPdfSource } from "../lib/pdfText";
 import { extractDocxSource } from "../lib/docxText";
 import { inkOn, lineOn, pickAccentColor, tintOn } from "../lib/lessonStyle";
-import { Badge, Card, CardHead, Field, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
+import { Badge, Card, CardHead, Empty, Field, Modal, PageHead, SearchIcon, Stat, ClassOptions, plural } from "../components/ui";
 
 /** Turns a name into a safe part of a file name. */
 function safeName(text: string): string {
@@ -1219,26 +1225,94 @@ export function AITeacher() {
 /* ---------------- GES Learning Hub ---------------- */
 
 export function GESHub() {
+  const { db, user } = useStore();
   const topics = [
-    { title: "Literacy: paired reading", body: "Pairs read the same short text. One reads, the other follows with a finger and corrects. Swap after a page. Use it for ten minutes, three times a week.", tag: "Primary" },
+    { title: "Literacy: paired reading", body: "Pairs read the same short text. One reads, the other follows with a finger and corrects. Swap after a page. Use it for ten minutes, three times a week.", tag: "Literacy" },
     { title: "Numeracy: bar model", body: "Draw a bar for the whole and cut it into parts. Pupils see the sum before they write it. Good for word problems in Primary 4 to Basic 8.", tag: "Maths" },
     { title: "Science: predict and test", body: "Ask pupils to write a guess first, then do the simple test with water, air or light. Compare the guess with what happened.", tag: "Science" },
     { title: "ICT: offline practice", body: "Draw a keyboard on card and practise typing patterns. Pupils learn the layout before they touch a computer.", tag: "ICT" },
-    { title: "Assessment: two stars and a wish", body: "Mark with two good points and one next step. Pupils act on the next step in the same book.", tag: "All" },
-    { title: "Reading at home", body: "Send a short text home each week. Ask the guardian to sign after ten minutes of reading aloud.", tag: "Primary" },
+    { title: "Assessment: two stars and a wish", body: "Mark with two good points and one next step. Pupils act on the next step in the same book.", tag: "Assessment" },
+    { title: "Reading at home", body: "Send a short text home each week. Ask the guardian to sign after ten minutes of reading aloud.", tag: "Literacy" },
+    { title: "Inclusion: support every learner", body: "Plan one easier task and one harder task for the same lesson. Sit learners who need help near the front and check their work first.", tag: "Inclusion" },
+    { title: "Classroom talk: think, pair, share", body: "Ask a question. Give pupils one minute to think, one minute to talk with a partner, then call a few pairs to share. More pupils take part.", tag: "All" },
+    { title: "Numeracy: counting with local objects", body: "Use bottle tops, seeds or stones for counting and grouping. Let pupils touch and move them before they write numbers.", tag: "Maths" },
+    { title: "Science: using the school compound", body: "Take pupils outside to find plants, insects or soil. Let them draw and label what they see, then discuss it in class.", tag: "Science" },
+    { title: "Literacy: word wall", body: "Write ten new words on card and put them on one wall. Use three words each day in sentences and games.", tag: "Literacy" },
+    { title: "Questioning: wait time", body: "After you ask a question, wait five seconds before you choose a pupil. More pupils think of an answer.", tag: "Assessment" },
+    { title: "Feedback: one next step", body: "Do not only tick or cross. Write one clear step for the pupil to do next, and give time in class to do it.", tag: "Assessment" },
+    { title: "SHS: quick revision quiz", body: "Start the lesson with five short questions from the last lesson. Mark together and explain the two hardest.", tag: "SHS" },
   ];
+  const tags = ["All", ...Array.from(new Set(topics.map((t) => t.tag)))];
+  const [query, setQuery] = useState("");
+  const [tag, setTag] = useState("All");
+  const [form, setForm] = useState({ className: db.classes[0]?.name ?? "", subject: db.subjects[0]?.name ?? "", topic: "" });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [guide, setGuide] = useState<{ title: string; summary: string; steps: string[]; assessment: string; watchOuts: string[] } | null>(null);
+  const needle = query.trim().toLowerCase();
+  const shown = topics.filter((t) => (tag === "All" || t.tag === tag) && (!needle || `${t.title} ${t.body} ${t.tag}`.toLowerCase().includes(needle)));
+
+  async function makeGuide() {
+    if (busy) return;
+    if (!form.subject.trim() && !form.topic.trim()) {
+      setMsg("Choose a subject or type a topic first.");
+      return;
+    }
+    setBusy(true);
+    setMsg("");
+    const result = await draftLearningGuide(db, user!, { className: form.className, subject: form.subject, topic: form.topic });
+    setGuide(result.value);
+    const engine = result.source === "live" ? "live AI" : "built-in guide";
+    setMsg(`Guide written with the ${engine}.${result.liveError ? " Live AI failed, so the built-in guide was used." : ""} Check it before you use it in class.`);
+    setBusy(false);
+  }
 
   return (
     <>
-      <PageHead title="GES Learning Hub" subtitle="Short teaching guides for the classroom." />
-      <div className="grid grid-3">
-        {topics.map((t) => (
-          <Card key={t.title}>
-            <CardHead title={t.title} action={<Badge tone="gold">{t.tag}</Badge>} />
-            <div className="card-body"><p style={{ margin: 0 }}>{t.body}</p></div>
-          </Card>
-        ))}
-      </div>
+      <PageHead title="GES Learning Hub" subtitle="Short teaching guides for the classroom, plus an AI guide writer for any topic." />
+      <Card style={{ marginBottom: 16 }}>
+        <CardHead title="AI teaching guide" action={<span className="muted">Runs only when you click</span>} />
+        <div className="card-body">
+          <div className="filter-row">
+            <div className="field"><label>Class</label><select value={form.className} onChange={(e) => setForm({ ...form, className: e.target.value })}><ClassOptions classes={db.classes} /></select></div>
+            <div className="field"><label>Subject</label><input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="e.g. Mathematics" /></div>
+            <div className="field" style={{ flex: 1, minWidth: 210 }}><label>Topic</label><input value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="e.g. Fractions on a number line" /></div>
+            <div className="field" style={{ justifyContent: "flex-end" }}><button className="btn btn-primary" disabled={busy} onClick={() => void makeGuide()}>{busy ? "Writing…" : "Make guide with AI"}</button></div>
+          </div>
+          {msg ? <div className="alert alert-info" style={{ marginBottom: guide ? 12 : 0 }}>{msg}</div> : null}
+          {guide ? (
+            <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <h3 style={{ margin: 0, fontSize: 17 }}>{guide.title}</h3>
+                <button className="btn btn-sm" type="button" onClick={() => { setGuide(null); setMsg(""); }}>Close</button>
+              </div>
+              <p style={{ margin: "8px 0" }}>{guide.summary}</p>
+              <ol style={{ margin: "0 0 8px", paddingLeft: 20 }}>{guide.steps.map((step) => <li key={step} style={{ marginBottom: 4 }}>{step}</li>)}</ol>
+              <p style={{ margin: "0 0 6px" }}><b>Assessment:</b> {guide.assessment}</p>
+              <div className="muted"><b>Watch out for:</b> {guide.watchOuts.join(" ")}</div>
+            </div>
+          ) : null}
+        </div>
+      </Card>
+      <Card style={{ marginBottom: 16 }}>
+        <div className="card-body">
+          <div className="filter-row">
+            <div className="field" style={{ flex: 1, minWidth: 220 }}><label>Search guides</label><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Reading, fractions, assessment…" /></div>
+            <div className="field"><label>Focus</label><select value={tag} onChange={(e) => setTag(e.target.value)}>{tags.map((item) => <option key={item}>{item}</option>)}</select></div>
+            <div style={{ marginLeft: "auto", paddingBottom: 9 }} className="muted">{shown.length} guides</div>
+          </div>
+        </div>
+      </Card>
+      {shown.length === 0 ? <Empty text="No guide matches this search." /> : (
+        <div className="grid grid-3">
+          {shown.map((t) => (
+            <Card key={t.title}>
+              <CardHead title={t.title} action={<Badge tone="gold">{t.tag}</Badge>} />
+              <div className="card-body"><p style={{ margin: 0 }}>{t.body}</p></div>
+            </Card>
+          ))}
+        </div>
+      )}
     </>
   );
 }
@@ -1248,9 +1322,19 @@ export function GESHub() {
 export function CPDPortal() {
   const { db, user, update } = useStore();
   const teacher = user?.teacherId ? db.teachers.find((t) => t.id === user.teacherId) : undefined;
+  const canManage = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
   const [message, setMessage] = useState("");
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({ title: "", date: todayISO(), venue: "", facilitator: "", audience: "All teachers" });
+  const [focus, setFocus] = useState("");
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planMsg, setPlanMsg] = useState("");
+  const [plan, setPlan] = useState<{ summary: string; goals: string[]; activities: string[]; evidence: string[] } | null>(null);
   const mine = teacher ? db.trainingAttendance.filter((x) => x.teacherId === teacher.id) : [];
   const attended = mine.filter((x) => x.present).length;
+  const totalMarks = db.trainingAttendance.filter((t) => t.present).length;
+  const completion = db.trainings.length && db.teachers.length ? Math.round((totalMarks / (db.trainings.length * db.teachers.length)) * 100) : 0;
 
   function mark(eventId: string) {
     if (!teacher) return;
@@ -1270,23 +1354,103 @@ export function CPDPortal() {
     setMessage("Attendance removed.");
   }
 
+  function addEvent() {
+    if (!form.title.trim() || !form.date) {
+      setError("Type the event title and choose a date.");
+      return;
+    }
+    update((current) => ({
+      ...current,
+      trainings: [...current.trainings, {
+        id: newId("tr"),
+        title: form.title.trim(),
+        date: form.date,
+        venue: form.venue.trim() || "School",
+        facilitator: form.facilitator.trim() || "School office",
+        audience: form.audience.trim() || "All teachers",
+      }],
+    }));
+    setForm({ title: "", date: todayISO(), venue: "", facilitator: "", audience: "All teachers" });
+    setOpen(false);
+    setError("");
+    setMessage("CPD event added.");
+  }
+
+  function removeEvent(id: string) {
+    update((current) => ({
+      ...current,
+      trainings: current.trainings.filter((t) => t.id !== id),
+      trainingAttendance: current.trainingAttendance.filter((t) => t.eventId !== id),
+    }));
+    setMessage("CPD event removed.");
+  }
+
+  async function makePlan() {
+    if (planBusy) return;
+    setPlanBusy(true);
+    setPlanMsg("");
+    const result = await draftCPDPlan(db, user!, {
+      teacherName: teacher?.name ?? user?.name ?? "Teacher",
+      attended,
+      events: db.trainings.length,
+      focus,
+    });
+    setPlan(result.value);
+    const engine = result.source === "live" ? "live AI" : "built-in planner";
+    setPlanMsg(`Plan written with the ${engine}.${result.liveError ? " Live AI failed, so the built-in planner was used." : ""} Check it before you save it.`);
+    setPlanBusy(false);
+  }
+
+  const upcoming = db.trainings.filter((t) => t.date >= todayISO()).sort((a, b) => a.date.localeCompare(b.date));
+
   return (
     <>
-      <PageHead title="CPD Portal" subtitle="Continuing professional development events for staff." />
+      <PageHead
+        title="CPD Portal"
+        subtitle="Continuing professional development events, your attendance record and an AI plan for your next steps."
+        actions={canManage ? <button className="btn btn-primary" onClick={() => { setError(""); setOpen(true); }}>Add CPD event</button> : undefined}
+      />
       {message ? <div className="alert alert-info">{message}</div> : null}
       <div className="grid grid-stats" style={{ marginBottom: 16 }}>
-        <Stat label="Events this term" value={db.trainings.length} />
-        <Stat label="My attendance" value={teacher ? `${attended}/${db.trainings.length}` : "—"} foot={<span>Marked events</span>} />
-        <Stat label="Total staff marks" value={db.trainingAttendance.filter((t) => t.present).length} />
-        <Stat label="Completion" value={`${db.trainings.length && db.teachers.length ? Math.round((db.trainingAttendance.filter((t) => t.present).length / (db.trainings.length * db.teachers.length)) * 100) : 0}%`} foot={<span>All staff</span>} />
+        <Stat label="Events this term" value={db.trainings.length} foot={<span>{upcoming.length} still to come</span>} />
+        <Stat label="My attendance" value={teacher ? `${attended}/${db.trainings.length}` : "—"} foot={<span>{teacher ? "Marked events" : "Teacher record not linked"}</span>} />
+        <Stat label="Total staff marks" value={totalMarks} />
+        <Stat label="Completion" value={`${completion}%`} foot={<span>All staff</span>} />
       </div>
+      <Card style={{ marginBottom: 16 }}>
+        <CardHead title="AI professional development plan" action={<span className="muted">Runs only when you click</span>} />
+        <div className="card-body">
+          <div className="filter-row">
+            <div className="field" style={{ flex: 1, minWidth: 240 }}>
+              <label>What do you want to improve?</label>
+              <input value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="e.g. reading in lower primary, assessment, ICT in class" />
+            </div>
+            <div className="field" style={{ justifyContent: "flex-end" }}>
+              <button className="btn btn-primary" disabled={planBusy} onClick={() => void makePlan()}>{planBusy ? "Writing plan…" : "Make my CPD plan"}</button>
+            </div>
+          </div>
+          {planMsg ? <div className="alert alert-info" style={{ marginBottom: plan ? 12 : 0 }}>{planMsg}</div> : null}
+          {plan ? (
+            <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 14 }}>
+              <p style={{ marginTop: 0 }}>{plan.summary}</p>
+              <div className="grid grid-3">
+                <div><b>Goals</b><ul style={{ paddingLeft: 18, margin: "6px 0 0" }}>{plan.goals.map((item) => <li key={item} style={{ marginBottom: 4 }}>{item}</li>)}</ul></div>
+                <div><b>Activities</b><ul style={{ paddingLeft: 18, margin: "6px 0 0" }}>{plan.activities.map((item) => <li key={item} style={{ marginBottom: 4 }}>{item}</li>)}</ul></div>
+                <div><b>Evidence</b><ul style={{ paddingLeft: 18, margin: "6px 0 0" }}>{plan.evidence.map((item) => <li key={item} style={{ marginBottom: 4 }}>{item}</li>)}</ul></div>
+              </div>
+              <button className="btn btn-sm" type="button" style={{ marginTop: 10 }} onClick={() => { setPlan(null); setPlanMsg(""); }}>Close plan</button>
+            </div>
+          ) : null}
+        </div>
+      </Card>
       <Card>
         <CardHead title="Events" action={<span className="muted">Mark yourself present after the event</span>} />
+        {db.trainings.length === 0 ? <Empty text="No CPD events yet." /> : (
         <div className="table-wrap">
           <table>
             <thead><tr><th>Event</th><th>Date</th><th>Venue</th><th>Facilitator</th><th className="num">Attended</th><th /></tr></thead>
             <tbody>
-              {db.trainings.map((t) => {
+              {[...db.trainings].sort((a, b) => a.date.localeCompare(b.date)).map((t) => {
                 const count = db.trainingAttendance.filter((x) => x.eventId === t.id && x.present).length;
                 const present = mine.find((x) => x.eventId === t.id)?.present;
                 return (
@@ -1296,16 +1460,19 @@ export function CPDPortal() {
                     <td>{t.venue}</td><td>{t.facilitator}</td>
                     <td className="num">{count}/{db.teachers.length}</td>
                     <td className="num">
-                      {teacher ? (
-                        present ? (
-                          <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                            <Badge tone="green">Attended</Badge>
-                            <button className="btn btn-sm" onClick={() => unmark(t.id)}>Undo</button>
-                          </span>
-                        ) : (
-                          <button className="btn btn-sm" onClick={() => mark(t.id)}>Mark me</button>
-                        )
-                      ) : null}
+                      <span style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                        {teacher ? (
+                          present ? (
+                            <>
+                              <Badge tone="green">Attended</Badge>
+                              <button className="btn btn-sm" onClick={() => unmark(t.id)}>Undo</button>
+                            </>
+                          ) : (
+                            <button className="btn btn-sm" onClick={() => mark(t.id)}>Mark me</button>
+                          )
+                        ) : null}
+                        {canManage ? <button className="btn btn-sm" onClick={() => removeEvent(t.id)}>Remove</button> : null}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -1313,7 +1480,21 @@ export function CPDPortal() {
             </tbody>
           </table>
         </div>
+        )}
       </Card>
+      {open ? (
+        <Modal title="Add CPD event" error={error} onClose={() => { setOpen(false); setError(""); }} footer={<><button className="btn" onClick={() => { setOpen(false); setError(""); }}>Cancel</button><button className="btn btn-primary" onClick={addEvent}>Save event</button></>}>
+          <Field label="Event title"><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Assessment for learning" autoFocus /></Field>
+          <div className="form-row">
+            <Field label="Date"><input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
+            <Field label="Venue"><input value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} placeholder="Assembly hall" /></Field>
+          </div>
+          <div className="form-row">
+            <Field label="Facilitator"><input value={form.facilitator} onChange={(e) => setForm({ ...form, facilitator: e.target.value })} placeholder="GES circuit office" /></Field>
+            <Field label="Audience"><input value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })} placeholder="All teachers" /></Field>
+          </div>
+        </Modal>
+      ) : null}
     </>
   );
 }
@@ -1442,29 +1623,162 @@ export function RateTraining() {
 /* ---------------- PLC ---------------- */
 
 export function PLCPortal() {
-  const { db } = useStore();
+  const { db, user, update } = useStore();
+  const teacher = user?.teacherId ? db.teachers.find((t) => t.id === user.teacherId) : undefined;
+  const canManage = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
+  const records = db.plcAttendance ?? [];
+  const [message, setMessage] = useState("");
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({ title: "", date: todayISO(), facilitator: "", notes: "" });
+  const [guideBusy, setGuideBusy] = useState("");
+  const [guideMsg, setGuideMsg] = useState("");
+  const [guide, setGuide] = useState<{ sessionId: string; summary: string; questions: string[]; agenda: string[]; action: string } | null>(null);
+
+  function mark(sessionId: string) {
+    if (!teacher) return;
+    update((current) => {
+      const list = current.plcAttendance ?? [];
+      if (list.some((x) => x.eventId === sessionId && x.teacherId === teacher.id)) return current;
+      return { ...current, plcAttendance: [...list, { eventId: sessionId, teacherId: teacher.id, present: true }] };
+    });
+    setMessage("PLC attendance recorded.");
+  }
+
+  function unmark(sessionId: string) {
+    if (!teacher) return;
+    update((current) => ({
+      ...current,
+      plcAttendance: (current.plcAttendance ?? []).filter((x) => !(x.eventId === sessionId && x.teacherId === teacher.id)),
+    }));
+    setMessage("PLC attendance removed.");
+  }
+
+  function addSession() {
+    if (!form.title.trim() || !form.date) {
+      setError("Type the session title and choose a date.");
+      return;
+    }
+    update((current) => ({
+      ...current,
+      plc: [...current.plc, { id: newId("plc"), title: form.title.trim(), date: form.date, facilitator: form.facilitator.trim() || "School office", notes: form.notes.trim() }],
+    }));
+    setForm({ title: "", date: todayISO(), facilitator: "", notes: "" });
+    setOpen(false);
+    setError("");
+    setMessage("PLC session added.");
+  }
+
+  function removeSession(id: string) {
+    update((current) => ({
+      ...current,
+      plc: current.plc.filter((s) => s.id !== id),
+      plcAttendance: (current.plcAttendance ?? []).filter((x) => x.eventId !== id),
+    }));
+    setMessage("PLC session removed.");
+  }
+
+  async function makeGuide(sessionId: string) {
+    if (guideBusy) return;
+    const session = db.plc.find((s) => s.id === sessionId);
+    if (!session) return;
+    setGuideBusy(sessionId);
+    setGuideMsg("");
+    const result = await draftPLCGuide(db, user!, {
+      title: session.title,
+      facilitator: session.facilitator,
+      notes: session.notes,
+      focus: "",
+    });
+    setGuide({ sessionId, ...result.value });
+    const engine = result.source === "live" ? "live AI" : "built-in guide";
+    setGuideMsg(`Session guide written with the ${engine}.${result.liveError ? " Live AI failed, so the built-in guide was used." : ""}`);
+    setGuideBusy("");
+  }
+
+  const mineCount = teacher ? records.filter((x) => x.teacherId === teacher.id && x.present).length : 0;
+  const totalMarks = records.filter((x) => x.present).length;
+  const completion = db.plc.length && db.teachers.length ? Math.round((totalMarks / (db.plc.length * db.teachers.length)) * 100) : 0;
+
   return (
     <>
-      <PageHead title="PLC Portal" subtitle="Professional learning community sessions for the staff." />
-      <div className="grid" style={{ gap: 14 }}>
-        {db.plc.map((s) => (
-          <Card key={s.id}>
-            <div className="card-body">
-              <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>{s.title}</h3>
-              <div className="muted" style={{ marginBottom: 8 }}>
-                {new Date(s.date).toLocaleDateString("en-GB", { day: "numeric", month: "long" })} · led by {s.facilitator}
-              </div>
-              <p style={{ margin: 0 }}>{s.notes}</p>
-            </div>
-          </Card>
-        ))}
+      <PageHead
+        title="PLC Portal"
+        subtitle="Professional learning community sessions, attendance and an AI guide for each session."
+        actions={canManage ? <button className="btn btn-primary" onClick={() => { setError(""); setOpen(true); }}>Add PLC session</button> : undefined}
+      />
+      {message ? <div className="alert alert-info">{message}</div> : null}
+      <div className="grid grid-stats" style={{ marginBottom: 16 }}>
+        <Stat label="PLC sessions" value={db.plc.length} />
+        <Stat label="My attendance" value={teacher ? `${mineCount}/${db.plc.length}` : "—"} foot={<span>{teacher ? "Sessions marked" : "Teacher record not linked"}</span>} />
+        <Stat label="Total staff marks" value={totalMarks} />
+        <Stat label="Completion" value={`${completion}%`} foot={<span>All staff</span>} />
       </div>
+      {guideMsg ? <div className="alert alert-info">{guideMsg}</div> : null}
+      {guide ? (
+        <Card style={{ marginBottom: 16 }}>
+          <CardHead title={`AI session guide · ${db.plc.find((s) => s.id === guide.sessionId)?.title ?? "PLC session"}`} action={<button className="btn btn-sm" type="button" onClick={() => { setGuide(null); setGuideMsg(""); }}>Close</button>} />
+          <div className="card-body">
+            <p style={{ marginTop: 0 }}>{guide.summary}</p>
+            <div className="grid grid-2">
+              <div>
+                <b>Discussion questions</b>
+                <ol style={{ paddingLeft: 20, margin: "6px 0 0" }}>{guide.questions.map((item) => <li key={item} style={{ marginBottom: 4 }}>{item}</li>)}</ol>
+              </div>
+              <div>
+                <b>Agenda (45 minutes)</b>
+                <ul style={{ paddingLeft: 18, margin: "6px 0 0" }}>{guide.agenda.map((item) => <li key={item} style={{ marginBottom: 4 }}>{item}</li>)}</ul>
+              </div>
+            </div>
+            <p style={{ margin: "10px 0 0" }}><b>Action to try in class:</b> {guide.action}</p>
+          </div>
+        </Card>
+      ) : null}
+      {db.plc.length === 0 ? <Empty text="No PLC sessions yet." /> : (
+        <div className="grid" style={{ gap: 14 }}>
+          {[...db.plc].sort((a, b) => a.date.localeCompare(b.date)).map((s) => {
+            const count = records.filter((x) => x.eventId === s.id && x.present).length;
+            const present = teacher ? records.some((x) => x.eventId === s.id && x.teacherId === teacher.id && x.present) : false;
+            return (
+              <Card key={s.id}>
+                <div className="card-body">
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
+                    <div>
+                      <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>{s.title}</h3>
+                      <div className="muted" style={{ marginBottom: 8 }}>
+                        {new Date(s.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · led by {s.facilitator} · {count}/{db.teachers.length} attended
+                      </div>
+                    </div>
+                    <div className="actions" style={{ marginTop: 0 }}>
+                      {teacher ? (present ? <><Badge tone="green">Attended</Badge><button className="btn btn-sm" onClick={() => unmark(s.id)}>Undo</button></> : <button className="btn btn-sm" onClick={() => mark(s.id)}>Mark me present</button>) : null}
+                      <button className="btn btn-sm" disabled={guideBusy === s.id} onClick={() => void makeGuide(s.id)}>{guideBusy === s.id ? "Writing…" : "AI guide"}</button>
+                      {canManage ? <button className="btn btn-sm" onClick={() => removeSession(s.id)}>Remove</button> : null}
+                    </div>
+                  </div>
+                  <p style={{ margin: 0 }}>{s.notes || "No notes for this session yet."}</p>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+      {open ? (
+        <Modal title="Add PLC session" error={error} onClose={() => { setOpen(false); setError(""); }} footer={<><button className="btn" onClick={() => { setOpen(false); setError(""); }}>Cancel</button><button className="btn btn-primary" onClick={addSession}>Save session</button></>}>
+          <Field label="Session title"><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Marking and feedback" autoFocus /></Field>
+          <div className="form-row">
+            <Field label="Date"><input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
+            <Field label="Facilitator"><input value={form.facilitator} onChange={(e) => setForm({ ...form, facilitator: e.target.value })} placeholder="Lead teacher" /></Field>
+          </div>
+          <Field label="Notes"><textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="What will the group discuss or try?" /></Field>
+        </Modal>
+      ) : null}
     </>
   );
 }
 
 export function PLCCompletion() {
   const { db } = useStore();
+  const records = db.plcAttendance ?? [];
   return (
     <>
       <PageHead title="PLC & NTC Completion" subtitle="How much of the expected training each teacher has completed." />
@@ -1476,7 +1790,7 @@ export function PLCCompletion() {
             <tbody>
               {db.teachers.map((t) => {
                 const cpd = db.trainingAttendance.filter((x) => x.teacherId === t.id && x.present).length;
-                const plc = Math.min(db.plc.length, Math.round((cpd / Math.max(1, db.trainings.length)) * db.plc.length));
+                const plc = records.filter((x) => x.teacherId === t.id && x.present).length;
                 const total = db.plc.length + db.trainings.length;
                 const percent = total ? Math.round(((cpd + plc) / total) * 100) : 0;
                 return (
@@ -1494,7 +1808,7 @@ export function PLCCompletion() {
         </div>
         <div className="card-body" style={{ paddingTop: 4 }}>
           <p className="muted" style={{ margin: 0 }}>
-            PLC sessions have no register of their own. The PLC figure is an estimate from each teacher's CPD attendance.
+            PLC attendance comes from the PLC Portal where each teacher marks themselves present. CPD attendance comes from the CPD Portal.
           </p>
         </div>
       </Card>
@@ -1539,59 +1853,184 @@ export function NTCPortal() {
 
 /* ---------------- Aptitude test ---------------- */
 
-const QUIZ = [
-  { q: "A pupil scores 65 in a test of 100. Which grade is this on the BECE scale?", options: ["Grade 1", "Grade 3", "Grade 4", "Grade 6"], answer: 2 },
-  { q: "The school based assessment is what share of the final mark?", options: ["30%", "40%", "50%", "60%"], answer: 2 },
-  { q: "Which action best supports a pupil who reads slowly?", options: ["Give more homework", "Paired reading", "Move them to another class", "Ignore it"], answer: 1 },
-  { q: "A child misses two days in a row. What should the class teacher do first?", options: ["Wait a week", "Call the guardian", "Remove the name", "Give a test"], answer: 1 },
-  { q: "What does a pass rate of 80% mean?", options: ["80 pupils passed", "80% of pupils scored 50 or more", "The average is 80", "80% attended"], answer: 1 },
-  { q: "Which record shows how a teacher taught during a term?", options: ["Scheme of work", "Register", "Fee book", "Time book"], answer: 0 },
-  { q: "A class averages 45. What is the best first step?", options: ["Change the timetable", "Look at the weak subjects", "Raise the fee", "Buy new desks"], answer: 1 },
-  { q: "What is the main use of a broadsheet?", options: ["To show all subject marks and positions", "To record fees", "To pay staff", "To store photos"], answer: 0 },
-];
+function shuffle<T>(list: T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function makeAptitudeSet(bank: AptitudeQuestion[], category: AptitudeCategory | "All", size: number): AptitudeQuestion[] {
+  const pool = category === "All" ? bank : bank.filter((q) => q.category === category);
+  const limit = size >= 100 ? pool.length : Math.min(size, pool.length);
+  return shuffle(pool).slice(0, limit);
+}
 
 export function Aptitude() {
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const { db, user } = useStore();
+  const [custom, setCustom] = useState<AptitudeQuestion[]>(() => {
+    try {
+      return loadCustomAptitude();
+    } catch {
+      return [];
+    }
+  });
+  const bank = useMemo(() => [...custom, ...APTITUDE_QUESTIONS], [custom]);
+  const [category, setCategory] = useState<AptitudeCategory | "All">("All");
+  const [size, setSize] = useState("20");
+  const [set, setSet] = useState<AptitudeQuestion[]>(() => makeAptitudeSet([...loadCustomAptitude(), ...APTITUDE_QUESTIONS], "All", 20));
+  const [answers, setAnswers] = useState<Record<string, number>>({});
   const [submitted, setSubmitted] = useState(false);
-  const score = QUIZ.reduce((sum, q, i) => sum + (answers[i] === q.answer ? 1 : 0), 0);
-  const percent = Math.round((score / QUIZ.length) * 100);
+  const [coach, setCoach] = useState<{ advice: string; tips: string[] } | null>(null);
+  const [coachBusy, setCoachBusy] = useState(false);
+  const [coachMsg, setCoachMsg] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState("");
+  const score = set.reduce((sum, q) => sum + (answers[q.id] === q.answer ? 1 : 0), 0);
+  const percent = set.length ? Math.round((score / set.length) * 100) : 0;
+
+  function startSet(nextCategory: AptitudeCategory | "All" = category, nextSize: string = size, source: AptitudeQuestion[] = bank) {
+    setSet(makeAptitudeSet(source, nextCategory, Number(nextSize) || 20));
+    setAnswers({});
+    setSubmitted(false);
+    setCoach(null);
+    setCoachMsg("");
+  }
+
+  async function askCoach(resultScore: number, paper: AptitudeQuestion[], picked: Record<string, number>) {
+    setCoachBusy(true);
+    setCoachMsg("");
+    const weakTopics = Array.from(new Set(paper.filter((q) => picked[q.id] !== q.answer).map((q) => q.category)));
+    const result = await draftAptitudeCoach(db, user!, { score: resultScore, total: paper.length, weakTopics });
+    setCoach(result.value);
+    const engine = result.source === "live" ? "live AI" : "built-in coach";
+    setCoachMsg(`Coach feedback written with the ${engine}.${result.liveError ? " Live AI failed, so the built-in coach was used." : ""}`);
+    setCoachBusy(false);
+  }
+
+  function markPaper() {
+    setSubmitted(true);
+    setCoach(null);
+    void askCoach(score, set, answers);
+  }
+
+  async function generateMore() {
+    if (aiBusy) return;
+    setAiBusy(true);
+    setAiMsg("");
+    const count = 10;
+    const result = await draftAptitudeQuestions(db, user!, {
+      category,
+      count,
+      existing: bank.slice(-30).map((q) => q.q),
+    });
+    setAiBusy(false);
+    if (result.source !== "live" || !result.value.questions.length) {
+      setAiMsg(result.liveError ? `Live AI failed: ${result.liveError}` : "Live AI is not connected. Open Shacomputec AI to use the free daily AI or save your own key.");
+      return;
+    }
+    const fresh = result.value.questions;
+    const nextCustom = [...fresh, ...custom];
+    setCustom(nextCustom);
+    saveCustomAptitude(nextCustom);
+    const merged = [...fresh, ...bank];
+    const nextSize = String(Math.min(120, (Number(size) || 20) + fresh.length));
+    setSize(nextSize);
+    startSet(category, nextSize, merged);
+    setAiMsg(`${fresh.length} new questions were added with live AI and saved in this browser. They are in your new practice set.`);
+  }
 
   return (
     <>
-      <PageHead title="Teachers Aptitude Test Preparation" subtitle="Eight practice questions on school records and practice." />
+      <PageHead title="Teachers Aptitude Test Preparation" subtitle={`Practice questions on professional practice, numeracy, literacy, ICT and Ghana education. ${bank.length} questions in the bank.`} />
+      <Card style={{ marginBottom: 16 }}>
+        <div className="card-body">
+          <div className="filter-row">
+            <div className="field">
+              <label>Topic</label>
+              <select value={category} onChange={(e) => { const next = e.target.value as AptitudeCategory | "All"; setCategory(next); startSet(next, size); }}>
+                <option value="All">All topics</option>
+                {APTITUDE_CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label>Questions in this set</label>
+              <select value={size} onChange={(e) => { setSize(e.target.value); startSet(category, e.target.value); }}>
+                <option value="10">10 questions</option>
+                <option value="20">20 questions</option>
+                <option value="40">40 questions</option>
+                <option value="100">All questions</option>
+              </select>
+            </div>
+            <div className="field" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" type="button" onClick={() => startSet()}>New practice set</button>
+            </div>
+            <div className="field" style={{ justifyContent: "flex-end" }}>
+              <button className="btn btn-primary" type="button" disabled={aiBusy} title="Ask live AI for new questions on this topic. Runs only when you click." onClick={() => void generateMore()}>{aiBusy ? "Writing questions…" : "Generate 10 more with AI"}</button>
+            </div>
+          </div>
+          {aiMsg ? <div className="alert alert-info" style={{ marginBottom: 0 }}>{aiMsg}</div> : null}
+          <p className="muted" style={{ margin: "8px 0 0" }}>
+            The bank has {APTITUDE_QUESTIONS.length} built-in questions, grouped into {APTITUDE_CATEGORIES.length} topics. The developer can upload more questions from a PDF or Word file in the Developer Console. New questions from the developer console and from AI are saved in this browser.
+          </p>
+        </div>
+      </Card>
       <div className="grid-2 grid">
         <Card>
-          <CardHead title="Practice paper" action={submitted ? <Badge tone={percent >= 70 ? "green" : percent >= 50 ? "amber" : "red"}>{score}/{QUIZ.length}</Badge> : undefined} />
+          <CardHead title="Practice paper" action={submitted ? <Badge tone={percent >= 70 ? "green" : percent >= 50 ? "amber" : "red"}>{score}/{set.length}</Badge> : <span className="muted">{set.length} questions</span>} />
           <div className="card-body">
-            {QUIZ.map((q, i) => (
-              <div key={q.q} style={{ marginBottom: 16 }}>
+            {set.length === 0 ? <Empty text="No questions in this topic yet. Choose another topic or generate questions with AI." /> : null}
+            {set.map((q, i) => (
+              <div key={q.id} style={{ marginBottom: 16 }}>
                 <div style={{ fontWeight: 600, marginBottom: 6 }}>{i + 1}. {q.q}</div>
+                <div style={{ marginBottom: 6 }}><Badge tone="navy">{q.category}</Badge></div>
                 <div style={{ display: "grid", gap: 4 }}>
                   {q.options.map((o, k) => (
-                    <label key={o} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, color: submitted && k === q.answer ? "var(--green)" : submitted && answers[i] === k ? "var(--red)" : undefined }}>
-                      <input type="radio" style={{ width: "auto" }} checked={answers[i] === k} onChange={() => setAnswers({ ...answers, [i]: k })} name={`q${i}`} />
+                    <label key={`${q.id}-${k}`} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, color: submitted && k === q.answer ? "var(--green)" : submitted && answers[q.id] === k ? "var(--red)" : undefined }}>
+                      <input type="radio" style={{ width: "auto" }} checked={answers[q.id] === k} disabled={submitted} onChange={() => setAnswers({ ...answers, [q.id]: k })} name={`q-${q.id}`} />
                       {o}
                     </label>
                   ))}
                 </div>
+                {submitted ? (
+                  <div className="muted" style={{ marginTop: 6 }}>
+                    Correct answer: <b>{"ABCD"[q.answer]}. {q.options[q.answer]}</b>
+                    {q.explanation ? ` — ${q.explanation}` : ""}
+                  </div>
+                ) : null}
               </div>
             ))}
-            <button className="btn btn-primary" onClick={() => setSubmitted(true)} disabled={Object.keys(answers).length < QUIZ.length}>Mark paper</button>
-            {submitted ? <button className="btn" style={{ marginLeft: 10 }} onClick={() => { setAnswers({}); setSubmitted(false); }}>Try again</button> : null}
+            {set.length ? (
+              <>
+                <button className="btn btn-primary" onClick={markPaper} disabled={submitted || Object.keys(answers).length < set.length}>Mark paper</button>
+                {submitted ? <button className="btn" style={{ marginLeft: 10 }} onClick={() => startSet()}>Try a new set</button> : null}
+                {!submitted && Object.keys(answers).length < set.length ? <span className="muted" style={{ marginLeft: 10 }}>{set.length - Object.keys(answers).length} left to answer</span> : null}
+              </>
+            ) : null}
           </div>
         </Card>
         <Card>
-          <CardHead title="Result" />
+          <CardHead title="Result and AI coach" action={coachBusy ? <span className="muted">Writing feedback…</span> : undefined} />
           <div className="card-body">
             {submitted ? (
               <>
                 <div className="stat-value">{percent}%</div>
-                <p className="muted">You got {score} of {QUIZ.length} right.</p>
-                <p className="muted" style={{ marginBottom: 0 }}>
-                  {percent >= 70 ? "Good. Keep reading the scheme of work and the assessment guide." : "Read the sections you missed and try again. The correct answers are marked in green."}
+                <p className="muted">You got {score} of {set.length} right.</p>
+                <p className="muted">
+                  {percent >= 70 ? "Good. Keep reading the scheme of work and the assessment guide." : "Read the topics you missed and try another set. The correct answers are marked in green."}
                 </p>
+                <button className="btn btn-sm" disabled={coachBusy} onClick={() => void askCoach(score, set, answers)}>{coachBusy ? "Writing…" : "Ask AI coach again"}</button>
+                {coachMsg ? <p className="muted">{coachMsg}</p> : null}
+                {coach ? (
+                  <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginTop: 10 }}>
+                    <p style={{ marginTop: 0 }}>{coach.advice}</p>
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>{coach.tips.map((tip) => <li key={tip} style={{ marginBottom: 4 }}>{tip}</li>)}</ul>
+                  </div>
+                ) : null}
               </>
-            ) : <p className="muted">Answer every question and press "Mark paper".</p>}
+            ) : <p className="muted">Answer every question and press "Mark paper". The AI coach will read your score and name the topics to revise.</p>}
           </div>
         </Card>
       </div>
@@ -1610,47 +2049,204 @@ const STRANDS: Record<string, string[]> = {
   rme: ["Values", "Family", "Community", "Religious practices"],
 };
 
+/** A starting term plan from the stored NaCCA strands, or a simple subject outline. */
+function buildSchemeFallback(input: { subjectName: string; subjectId: string; className: string; term: number; weeks: number }): SchemeRow[] {
+  const total = Math.max(6, Math.min(14, Math.floor(input.weeks) || 12));
+  const band = curriculumBand(input.className);
+  const strands = strandsFor(band, input.subjectName);
+  const outline: { name: string; subStrands: string[] }[] = strands.length
+    ? strands.map((strand) => ({ name: strand.name, subStrands: strand.subStrands }))
+    : (STRANDS[input.subjectId] ?? [input.subjectName || "Unit"]).map((name) => ({ name, subStrands: [] }));
+  const subject = input.subjectName || "the subject";
+  const resourcesBySubject = (strand: string) => `Textbook, ${strand.toLowerCase()} charts, local objects, exercise books`;
+  return Array.from({ length: total }, (_, i) => {
+    const week = i + 1;
+    if (week > total - 2) {
+      const exam = week === total;
+      return {
+        week,
+        strand: exam ? "Examination" : "Revision",
+        subStrand: exam ? "End of term examination" : "Revision of the term's work",
+        contentStandard: exam ? `Show what you have learnt in ${subject} this term.` : `Recall and practise the main ideas in ${subject} this term.`,
+        indicator: exam ? "Answer the end of term questions on their own." : "Solve mixed questions and correct mistakes with the class.",
+        resources: exam ? "Question papers, answer sheets" : "Class notes, exercise books, past questions",
+        assessment: exam ? "End of term examination" : "Short practice test and oral questions",
+      };
+    }
+    const strand = outline[(week - 1) % outline.length];
+    const subStrand = strand.subStrands.length ? strand.subStrands[(week - 1) % strand.subStrands.length] : strand.name;
+    const details = strand.subStrands.length ? subStrandDetails(band, subject, strand.name, subStrand) : {};
+    const contentStandard = (details.contentStandards ?? [])[0] || `Learners will understand ${subStrand.toLowerCase()} in ${subject}.`;
+    const indicator = (details.learningIndicators ?? [])[0] || `Describe ${subStrand.toLowerCase()} and use it to solve simple tasks.`;
+    const activities = ["Class discussion and oral questions", "Group work with a short task", "Practical or written exercise", "Pair work and presentation", "Short class test with feedback"];
+    return {
+      week,
+      strand: strand.name,
+      subStrand,
+      contentStandard,
+      indicator,
+      resources: resourcesBySubject(strand.name),
+      assessment: activities[(week - 1) % activities.length],
+    };
+  });
+}
+
 export function SchemeLibrary() {
-  const { db } = useStore();
+  const { db, user } = useStore();
   const [subjectId, setSubjectId] = useState(db.subjects[0]?.id ?? "");
+  const [classId, setClassId] = useState(db.classes[0]?.id ?? "");
   const [term, setTerm] = useState(db.school.term);
-  const weeks = useMemo(() => {
-    const subject = db.subjects.find((s) => s.id === subjectId);
-    const list = STRANDS[subjectId] ?? ["Unit"];
-    return Array.from({ length: 12 }, (_, i) => ({
-      week: i + 1,
-      strand: list[i % list.length],
-      indicator: `${subject?.name ?? "Subject"}: indicator ${(i + 1) * 2} for term ${term}`,
-      activity: ["Class discussion", "Group work", "Practical task", "Reading and questions", "Short exercise"][i % 5],
-    }));
-  }, [db.subjects, subjectId, term]);
+  const [weekCount, setWeekCount] = useState("12");
+  const [sampleId, setSampleId] = useState("");
+  const [saved, setSaved] = useState<SavedScheme[]>(() => { try { return loadSavedSchemes(); } catch { return []; } });
+  const [samples] = useState(() => { try { return loadSamples("scheme"); } catch { return []; } });
+  const [rows, setRows] = useState<SchemeRow[]>(() => buildSchemeFallback({ subjectName: db.subjects[0]?.name ?? "", subjectId: db.subjects[0]?.id ?? "", className: db.classes[0]?.name ?? "", term: db.school.term, weeks: 12 }));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const subjectName = db.subjects.find((s) => s.id === subjectId)?.name ?? subjectId;
+  const className = db.classes.find((c) => c.id === classId)?.name ?? "";
+  const weekNumber = Math.max(6, Math.min(14, Number(weekCount) || 12));
+
+  function fallbackRows() {
+    return buildSchemeFallback({ subjectName, subjectId, className, term, weeks: weekNumber });
+  }
+
+  function buildPlan() {
+    setRows(fallbackRows());
+    setMsg(`Starting plan built for ${className || "the class"} · ${subjectName} · Term ${term}. Change any row to fit your learners.`);
+  }
+
+  async function generateWithAI() {
+    if (busy) return;
+    setBusy(true);
+    setMsg("");
+    const fallback = fallbackRows();
+    const sample = samples.find((item) => item.id === sampleId);
+    const result = await draftSchemeRows(db, user!, {
+      className: className || "Basic 7",
+      subjectName,
+      term,
+      weeks: weekNumber,
+      sampleText: sample?.text,
+      fallback,
+    });
+    setRows(result.value.rows);
+    const engine = result.source === "live" ? "live AI" : "built-in planner";
+    setMsg(`Scheme written with the ${engine}.${result.liveError ? " Live AI failed, so the built-in planner was used." : ""}${sample ? ` Used sample: ${sample.name}.` : ""} Check it before you print or save.`);
+    setBusy(false);
+  }
+
+  function saveCurrent() {
+    if (!rows.length) return;
+    const entry: SavedScheme = {
+      id: newId("sc"),
+      title: `${subjectName} · ${className || "Class"} · Term ${term}`,
+      className,
+      subjectName,
+      term,
+      academicYear: db.school.academicYear,
+      rows,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = [entry, ...saved].slice(0, 30);
+    setSaved(next);
+    saveSavedSchemes(next);
+    setMsg("Scheme saved in this browser. Open it again from Saved schemes below.");
+  }
+
+  function loadSaved(item: SavedScheme) {
+    const matchingClass = db.classes.find((c) => c.name === item.className);
+    const matchingSubject = db.subjects.find((s) => s.name === item.subjectName);
+    if (matchingClass) setClassId(matchingClass.id);
+    if (matchingSubject) setSubjectId(matchingSubject.id);
+    setTerm(item.term);
+    setWeekCount(String(item.rows.length));
+    setRows(item.rows);
+    setMsg(`Saved scheme loaded: ${item.title}.`);
+  }
+
+  function removeSaved(id: string) {
+    const next = saved.filter((item) => item.id !== id);
+    setSaved(next);
+    saveSavedSchemes(next);
+  }
 
   return (
     <>
-      <PageHead title="Scheme of Work Library" subtitle="A starting plan for the term. Change it to fit the curriculum." />
-      <Card>
+      <PageHead
+        title="Scheme of Work Library"
+        subtitle="Build a GES term plan, write one with AI, use a sample and save it on this browser. Print or save it as PDF."
+        actions={
+          <div className="actions no-print">
+            <button className="btn" onClick={() => void savePagePdf("scheme-sheet", `Scheme-of-work-${safeName(subjectName)}-term-${term}.pdf`)}>PDF</button>
+            <button className="btn" onClick={printPage}>Print scheme</button>
+          </div>
+        }
+      />
+      {msg ? <div className="alert alert-info">{msg}</div> : null}
+      <Card style={{ marginBottom: 16 }}>
         <div className="card-body">
           <div className="filter-row">
+            <div className="field"><label>Class</label><select value={classId} onChange={(e) => setClassId(e.target.value)}>{db.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="field"><label>Subject</label><select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
             <div className="field"><label>Term</label><select value={term} onChange={(e) => setTerm(Number(e.target.value))}>{[1, 2, 3].map((t) => <option key={t} value={t}>Term {t}</option>)}</select></div>
-            <div style={{ marginLeft: "auto", paddingBottom: 4 }} className="actions no-print">
-              <button className="btn" onClick={() => void savePagePdf("scheme-sheet", `Scheme-of-work-${safeName(db.subjects.find((s) => s.id === subjectId)?.name ?? subjectId)}-term-${term}.pdf`)}>PDF</button>
-              <button className="btn" onClick={printPage}>Print scheme</button>
-            </div>
+            <div className="field"><label>Weeks</label><select value={weekCount} onChange={(e) => setWeekCount(e.target.value)}>{[10, 11, 12, 13, 14].map((n) => <option key={n} value={n}>{n} weeks</option>)}</select></div>
+            <div className="field"><label>Sample scheme</label><select value={sampleId} onChange={(e) => setSampleId(e.target.value)}><option value="">None</option>{samples.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
           </div>
-          <div id="scheme-sheet">
-          <table>
-            <thead><tr><th>Week</th><th>Strand</th><th>Indicator</th><th>Activity</th></tr></thead>
-            <tbody>
-              {weeks.map((w) => (
-                <tr key={w.week}><td>{w.week}</td><td>{w.strand}</td><td>{w.indicator}</td><td>{w.activity}</td></tr>
-              ))}
-            </tbody>
-          </table>
-          <DeveloperFooter embedded />
+          <div className="actions no-print" style={{ marginTop: 10, marginBottom: 0 }}>
+            <button className="btn" type="button" onClick={buildPlan}>Build starting plan</button>
+            <button className="btn btn-primary" type="button" disabled={busy} title="Write the term scheme with AI. Runs only when you click." onClick={() => void generateWithAI()}>{busy ? "Writing scheme…" : "Generate scheme with AI"}</button>
+            <button className="btn" type="button" disabled={!rows.length} onClick={saveCurrent}>Save scheme</button>
           </div>
+          <p className="muted" style={{ margin: "8px 0 0" }}>
+            {samples.length ? `${samples.length} uploaded sample scheme${samples.length === 1 ? "" : "s"} ready to guide the AI.` : "The developer can upload a sample scheme PDF or Word file in the Developer Console."}
+          </p>
         </div>
       </Card>
+      <Card style={{ marginBottom: 16 }}>
+        <CardHead title={`${className || "Class"} · ${subjectName} · Term ${term} · ${db.school.academicYear}`} action={<span className="muted">{rows.length} weeks</span>} />
+        <div className="card-body" id="scheme-sheet">
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Week</th><th>Strand</th><th>Sub-strand</th><th>Content standard</th><th>Indicator</th><th>Resources</th><th>Assessment</th></tr></thead>
+              <tbody>
+                {rows.map((w) => (
+                  <tr key={w.week}>
+                    <td>{w.week}</td>
+                    <td>{w.strand}</td>
+                    <td>{w.subStrand || "—"}</td>
+                    <td>{w.contentStandard || "—"}</td>
+                    <td>{w.indicator || "—"}</td>
+                    <td>{w.resources || "—"}</td>
+                    <td>{w.assessment || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <DeveloperFooter embedded />
+        </div>
+      </Card>
+      {saved.length ? (
+        <Card className="no-print">
+          <CardHead title="Saved schemes" action={<span className="muted">{saved.length} saved</span>} />
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Scheme</th><th>Weeks</th><th>Last saved</th><th /></tr></thead>
+              <tbody>
+                {saved.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.title}</td>
+                    <td>{item.rows.length}</td>
+                    <td>{new Date(item.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</td>
+                    <td className="num"><span style={{ display: "inline-flex", gap: 6, justifyContent: "flex-end" }}><button className="btn btn-sm" onClick={() => loadSaved(item)}>Open</button><button className="btn btn-sm" onClick={() => removeSaved(item.id)}>Remove</button></span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
     </>
   );
 }

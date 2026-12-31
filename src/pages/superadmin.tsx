@@ -45,7 +45,7 @@ export function SuperAdmin() {
   const [form, setForm] = useState({ name: "", email: "", password: "", place: "" });
   const [formError, setFormError] = useState("");
   const [editing, setEditing] = useState<User | null>(null);
-  const [editForm, setEditForm] = useState({ name: "", email: "", place: "", extra: "" });
+  const [editForm, setEditForm] = useState({ name: "", email: "", place: "", extra: "", password: "" });
   const [editError, setEditError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<User | null>(null);
 
@@ -82,7 +82,7 @@ export function SuperAdmin() {
     const email = form.email.trim().toLowerCase();
     const place = form.place.trim();
     if (!name) return setFormError("Enter the full name.");
-    if (!EMAIL_RE.test(email)) return setFormError("Enter a valid email address.");
+    if (!EMAIL_RE.test(email)) return setFormError("Enter a valid, working email address, for example a Gmail address.");
     if (db.users.some((u) => u.email.toLowerCase() === email)) return setFormError("Another account has this email address.");
     if (!place) return setFormError(`Enter the ${areaFieldLabel(targetRole).toLowerCase()} name.`);
     const password = form.password.trim() || tempPassword();
@@ -121,6 +121,7 @@ export function SuperAdmin() {
       email: target.email,
       place: placeOfRole(target, target.role),
       extra: target.role === "district" ? target.region ?? "" : "",
+      password: "",
     });
     setEditError("");
   }
@@ -131,8 +132,10 @@ export function SuperAdmin() {
     const email = editForm.email.trim().toLowerCase();
     const place = editForm.place.trim();
     const extra = editForm.extra.trim();
+    const newPassword = editForm.password.trim();
     if (!name) return setEditError("Enter the full name.");
-    if (!EMAIL_RE.test(email)) return setEditError("Enter a valid email address.");
+    if (!EMAIL_RE.test(email)) return setEditError("Enter a valid, working email address, for example a Gmail address.");
+    if (newPassword && newPassword.length < 6) return setEditError("Use at least 6 characters for the password.");
     if (db.users.some((u) => u.id !== editing.id && u.email.toLowerCase() === email)) return setEditError("Another account has this email address.");
     if (!place) return setEditError(`Enter the ${areaFieldLabel(editing.role).toLowerCase()} name.`);
     if (editing.role === "district" && !extra) return setEditError("Enter the region name.");
@@ -146,6 +149,7 @@ export function SuperAdmin() {
             ...u,
             name,
             email,
+            password: newPassword || u.password,
             region: role === "regional" ? place : role === "district" ? extra : u.region,
             district: role === "district" ? place : role === "regional" ? undefined : u.district,
             circuit: role === "circuit" ? place : ["regional", "district"].includes(role) ? undefined : u.circuit,
@@ -161,7 +165,7 @@ export function SuperAdmin() {
       });
       return { ...current, users };
     });
-    setNote({ ok: true, text: `${name} was updated.` });
+    setNote({ ok: true, text: `${name} was updated.${newPassword ? ` New password for ${email}: ${newPassword}. Give it to them.` : ""}` });
     setEditing(null);
     setEditError("");
   }
@@ -339,7 +343,7 @@ export function SuperAdmin() {
               : "It sits at the bottom of the chain."}
           </p>
           <Field label="Full name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></Field>
-          <Field label="Email"><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@school.edu" /></Field>
+          <Field label="Email" hint="Use a working email address, for example a Gmail address."><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@gmail.com" /></Field>
           <Field label={areaFieldLabel(targetRole)} hint={targetRole === "district" ? `Region: ${user.region ?? db.school.region ?? "—"}` : targetRole === "regional" ? "For example Greater Accra" : `Inherited: ${areaOf(user)}`}>
             <input value={form.place} onChange={(e) => setForm({ ...form, place: e.target.value })} />
           </Field>
@@ -362,7 +366,10 @@ export function SuperAdmin() {
           }
         >
           <Field label="Full name"><input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} /></Field>
-          <Field label="Email"><input type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} /></Field>
+          <Field label="Email" hint="Use a working email address, for example a Gmail address."><input type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} /></Field>
+          <Field label="New password (optional)" hint="Leave it blank to keep the current password. Use at least 6 characters.">
+            <input type="password" value={editForm.password} onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} autoComplete="new-password" placeholder="Keep current password" />
+          </Field>
           {editing.role === "district" ? (
             <Field label="Region"><input value={editForm.extra} onChange={(e) => setEditForm({ ...editForm, extra: e.target.value })} /></Field>
           ) : null}

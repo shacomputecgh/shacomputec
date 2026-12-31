@@ -123,7 +123,7 @@ export function PublicSchoolWebsite() {
 /* Admin editor: School Website                                       */
 /* ------------------------------------------------------------------ */
 
-export function SchoolWebsiteAdmin() {
+export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } = {}) {
   // The public website shows the whole school, so the editor always reads the full records.
   const store = useStore();
   const db = store.rawDb;
@@ -146,6 +146,22 @@ export function SchoolWebsiteAdmin() {
   const storedKey = useMemo(() => getPublishKey(cleanSlug), [cleanSlug, keyTick]);
   const level: SchoolLevel = form.level === "shs" ? "shs" : "basic";
   const gallery = Array.isArray(form.gallery) ? form.gallery : [];
+
+  function setSchoolField(key: "name" | "motto" | "logo", value: string) {
+    update((current) => ({ ...current, school: { ...current.school, [key]: value } }));
+    setDirty(true);
+    if (msg) setMsg(null);
+  }
+
+  async function addLogo(file: File | undefined) {
+    if (!file) return;
+    setMsg(null);
+    try {
+      setSchoolField("logo", await prepareImage(file, 400, 0.85));
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Could not read that image." });
+    }
+  }
 
   function set<K extends keyof WebsiteSettings>(key: K, value: WebsiteSettings[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -305,22 +321,32 @@ export function SchoolWebsiteAdmin() {
   }
 
   const leaderLines = form.leaders.map((leader) => [leader.name, leader.role, leader.note ?? ""].filter(Boolean).join(" | ")).join("\n");
+  const actions = (
+    <>
+      <Link className="btn" to={previewHref}>{tr("Preview website")}</Link>
+      <button className="btn" onClick={saveLocal} disabled={busy !== ""}>{busy === "save" ? tr("Saving…") : tr("Save changes")}</button>
+      <button className="btn btn-primary" onClick={() => void publishNow()} disabled={busy !== ""}>
+        {busy === "publish" ? tr("Publishing…") : form.published ? tr("Update published website") : tr("Publish website")}
+      </button>
+    </>
+  );
 
   return (
     <>
-      <PageHead
-        title="School Website"
-        subtitle="Make a public landing page for your school. Visitors see school facts, classes, news, photos and contact details. Pupil records stay private."
-        actions={
-          <>
-            <Link className="btn" to={previewHref}>{tr("Preview website")}</Link>
-            <button className="btn" onClick={saveLocal} disabled={busy !== ""}>{busy === "save" ? tr("Saving…") : tr("Save changes")}</button>
-            <button className="btn btn-primary" onClick={() => void publishNow()} disabled={busy !== ""}>
-              {busy === "publish" ? tr("Publishing…") : form.published ? tr("Update published website") : tr("Publish website")}
-            </button>
-          </>
-        }
-      />
+      {embedded ? (
+        <div className="alert alert-info" style={{ marginBottom: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <span>Every public website word, photo, contact and toggle can be edited here. Changes save in this school record; press <b>Publish website</b> to update the public link.</span>
+            <span className="actions" style={{ marginTop: 0 }}>{actions}</span>
+          </div>
+        </div>
+      ) : (
+        <PageHead
+          title="School Website"
+          subtitle="Make a public landing page for your school. Visitors see school facts, classes, news, photos and contact details. Pupil records stay private."
+          actions={actions}
+        />
+      )}
 
       {msg ? <div className={`alert ${msg.ok ? "alert-info" : "alert-error"}`} style={{ marginBottom: 14 }}>{msg.text}</div> : null}
 
@@ -328,6 +354,21 @@ export function SchoolWebsiteAdmin() {
         <Card>
           <CardHead title="Website content" action={dirty ? <Badge tone="amber">{tr("Unsaved changes")}</Badge> : undefined} />
           <div className="card-body">
+            <div className="form-row">
+              <Field label="School name" hint="This name shows on the website header, footer and page titles.">
+                <input value={db.school.name} onChange={(e) => setSchoolField("name", e.target.value)} />
+              </Field>
+              <Field label="School motto" hint="This motto shows in the header, footer and about section.">
+                <input value={db.school.motto} onChange={(e) => setSchoolField("motto", e.target.value)} />
+              </Field>
+            </div>
+            <Field label="School logo" hint="It shows in the website header and footer. Use a clear picture on a plain background.">
+              <div className="website-image-row">
+                {db.school.logo ? <img src={db.school.logo} alt="" /> : null}
+                <input type="file" accept="image/*" onChange={(e) => { void addLogo(e.target.files?.[0]); e.target.value = ""; }} />
+                {db.school.logo ? <button className="btn btn-sm" type="button" onClick={() => setSchoolField("logo", "")}>{tr("Remove")}</button> : null}
+              </div>
+            </Field>
             <div className="form-row">
               <Field label={tr("School level")} hint={tr("Basic School uses the KG to Basic 9 layout. Senior High School uses SHS 1 to 3.")}>
                 <select value={level} onChange={(e) => set("level", e.target.value as SchoolLevel)}>

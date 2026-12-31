@@ -649,6 +649,12 @@ export interface PLCSession {
   notes: string;
 }
 
+export interface PLCAttendance {
+  eventId: string;
+  teacherId: string;
+  present: boolean;
+}
+
 export interface Ticket {
   id: string;
   subject: string;
@@ -1017,6 +1023,8 @@ export interface IdCardDesign {
   photoShape: "rounded" | "circle" | "square";
   /** Corner roundness in pixels, 0 to 24. */
   radius: number;
+  /** Card size as a percentage of the full size, 60 to 100. The admin can trim the card size. */
+  scale: number;
   cardTitle: string;
   footerNote: string;
   showLogo: boolean;
@@ -1041,6 +1049,7 @@ export const DEFAULT_ID_CARD_DESIGN: IdCardDesign = {
   textColor: "#0e1a2b",
   photoShape: "rounded",
   radius: 12,
+  scale: 100,
   cardTitle: "Student ID Card",
   footerNote: "Valid for the current academic year",
   showLogo: true,
@@ -1243,6 +1252,7 @@ export interface DB {
   trainings: TrainingEvent[];
   trainingAttendance: TrainingAttendance[];
   plc: PLCSession[];
+  plcAttendance?: PLCAttendance[];
   tickets: Ticket[];
   referrals: Referral[];
   accessCodes: AccessCode[];

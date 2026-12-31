@@ -9,17 +9,18 @@ import { useLicenseState } from "../lib/useLicense";
 import { loadSchoolIntegrations, saveSchoolIntegrations } from "../lib/integrations";
 import { paystackMode, validateSchoolPaystack } from "../lib/schoolPaystack";
 import { prepareImage } from "../lib/image";
-import { checkSyncInputs, formatCloudTime, loadSyncCode, pullCloud, pushCloud } from "../lib/cloudSync";
+import { checkSyncInputs, formatCloudTime, loadAutoSync, loadSyncCode, pullCloud, pushCloud, saveAutoSync } from "../lib/cloudSync";
 
 export default function Settings() {
   const { db, rawDb, update, replace, reset, user, portalLevel } = useStore();
   const isAdmin = user?.role === "admin" || user?.role === "developer";
   const isShs = portalLevel === "shs";
   const gradeOptions = GRADE_NAMES.filter((grade) => (isShs ? grade.startsWith("SHS") : !grade.startsWith("SHS")));
+  const [autoState, setAutoState] = useState(() => loadAutoSync());
   const [syncCode, setSyncCode] = useState(() => loadSyncCode());
-  const [syncPass, setSyncPass] = useState("");
+  const [syncPass, setSyncPass] = useState(() => loadAutoSync().passphrase);
   const [syncBusy, setSyncBusy] = useState(false);
-  const [syncVersion, setSyncVersion] = useState(0);
+  const [syncVersion, setSyncVersion] = useState(() => loadAutoSync().version);
   const [syncConflict, setSyncConflict] = useState(false);
   const [syncNote, setSyncNote] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -34,12 +35,23 @@ export default function Settings() {
     const res = await pushCloud(rawDb, syncCode, syncPass, syncVersion, force);
     setSyncBusy(false);
     if (res.ok) {
-      setSyncVersion(res.version ?? syncVersion + 1);
+      const nextVersion = res.version ?? syncVersion + 1;
+      setSyncVersion(nextVersion);
       setSyncConflict(false);
+      if (autoState.enabled) {
+        const nextAuto = { ...autoState, code: syncCode.trim(), passphrase: syncPass, version: nextVersion, updatedAt: res.updatedAt ?? "", lastError: "" };
+        saveAutoSync(nextAuto);
+        setAutoState(nextAuto);
+      }
       setSyncNote({ ok: true, text: `Uploaded. The online save is version ${res.version ?? "?"} (${formatCloudTime(res.updatedAt)}). Open the website or another computer and download it there.` });
       return;
     }
     if (typeof res.version === "number") setSyncVersion(res.version);
+    if (autoState.enabled && !res.conflict) {
+      const nextAuto = { ...autoState, lastError: res.error ?? "The online save failed." };
+      saveAutoSync(nextAuto);
+      setAutoState(nextAuto);
+    }
     setSyncConflict(Boolean(res.conflict));
     setSyncNote({ ok: false, text: res.error ?? "The upload failed." });
   }
@@ -57,13 +69,38 @@ export default function Settings() {
     setSyncBusy(false);
     if (res.ok && res.db) {
       replace(res.db);
-      setSyncVersion(res.version ?? 0);
+      const nextVersion = res.version ?? 0;
+      setSyncVersion(nextVersion);
+      if (autoState.enabled) {
+        const nextAuto = { ...autoState, code: syncCode.trim(), passphrase: syncPass, version: nextVersion, updatedAt: res.updatedAt ?? "", lastError: "" };
+        saveAutoSync(nextAuto);
+        setAutoState(nextAuto);
+      }
       setSyncConflict(false);
       setSyncNote({ ok: true, text: `Downloaded. This computer now has the online records, version ${res.version ?? "?"} (${formatCloudTime(res.updatedAt)}).` });
       return;
     }
     setSyncNote({ ok: false, text: res.error ?? "The download failed." });
   }
+  function turnOnAutoSync() {
+    const problem = checkSyncInputs(syncCode, syncPass);
+    if (problem) {
+      setSyncNote({ ok: false, text: problem });
+      return;
+    }
+    const nextAuto = { enabled: true, code: syncCode.trim(), passphrase: syncPass, version: syncVersion, updatedAt: autoState.updatedAt, lastError: "" };
+    saveAutoSync(nextAuto);
+    setAutoState(nextAuto);
+    setSyncNote({ ok: true, text: "Auto save is on. After each change, this device saves the records to the online copy. Press Upload to cloud once now to make the first online copy." });
+  }
+
+  function turnOffAutoSync() {
+    const nextAuto = { ...autoState, enabled: false, lastError: "" };
+    saveAutoSync(nextAuto);
+    setAutoState(nextAuto);
+    setSyncNote({ ok: true, text: "Auto save is off. You can still upload and download by hand." });
+  }
+
   const [paystackKey, setPaystackKey] = useState(() => loadSchoolIntegrations().paystackPublicKey);
   const [paystackSecret, setPaystackSecret] = useState(() => loadSchoolIntegrations().paystackSecretKey);
   const [savedPaystack, setSavedPaystack] = useState(() => {
@@ -570,6 +607,16 @@ export default function Settings() {
                 />
               </Field>
               {syncNote ? <div className={`alert ${syncNote.ok ? "alert-info" : "alert-error"}`}>{syncNote.text}</div> : null}
+              {autoState.enabled && autoState.lastError ? <div className="alert alert-error">Auto save problem: {autoState.lastError} Download the online copy if it is newer, or press Replace online copy.</div> : null}
+              {autoState.enabled && autoState.updatedAt ? <p className="muted">Last auto save: version {autoState.version} ({formatCloudTime(autoState.updatedAt)}).</p> : null}
+              <div className="actions" style={{ marginTop: 0 }}>
+                {autoState.enabled ? (
+                  <button className="btn" type="button" disabled={syncBusy} onClick={turnOffAutoSync}>Turn off auto save</button>
+                ) : (
+                  <button className="btn" type="button" disabled={syncBusy} onClick={turnOnAutoSync}>Turn on auto save</button>
+                )}
+                <Badge tone={autoState.enabled ? "green" : "neutral"}>{autoState.enabled ? "Auto save on" : "Auto save off"}</Badge>
+              </div>
               {syncConflict ? (
                 <div className="alert alert-error">Uploading anyway will replace the online save with the records on this computer.</div>
               ) : null}
@@ -587,7 +634,7 @@ export default function Settings() {
                 ) : null}
               </div>
               <p className="muted" style={{ marginBottom: 0 }}>
-                Upload from the computer that has the newest records. Download on the other computer or on the website. Download replaces the records on the device you use.
+                Upload from the computer that has the newest records. Download on the other computer or on the website. Download replaces the records on the device you use. With auto save on, this device uploads every change to the online copy after a few seconds. If another device made a newer online copy, download it first.
               </p>
             </div>
           </Card>

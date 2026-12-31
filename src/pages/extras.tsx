@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../lib/StoreContext";
-import { classNameById, defaultClassId, newId, sortClasses, studentsInClass, teacherClasses, todayISO } from "../lib/store";
+import { classNameById, defaultClassId, newId, sortClasses, studentsInClass, subjectsForClass, teacherClasses, todayISO } from "../lib/store";
 import { draftHomework } from "../lib/workAI";
+import { draftExamTimetable, fallbackExamPapers } from "../lib/timetableAI";
 import type { ExamEntry, Homework, SchoolEvent, TransportRider, TransportRoute } from "../lib/types";
 import { Badge, Bar, Card, CardHead, Empty, Field, Modal, PageHead, Stat, ClassOptions, plural } from "../components/ui";
 
@@ -11,10 +12,23 @@ const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { da
 /* ---------------- Exam Schedule ---------------- */
 
 export function Exams() {
-  const { db, update } = useStore();
+  const { db, user, update } = useStore();
   // Open on a class that sits papers, not on a KG class that sits none.
   const [classId, setClassId] = useState(() => db.exams[0]?.classId ?? defaultClassId(db, db.classes));
   const [open, setOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [aiNote, setAiNote] = useState("");
+  const [aiForm, setAiForm] = useState({
+    classId: db.exams[0]?.classId ?? defaultClassId(db, db.classes),
+    startDate: todayISO(),
+    days: "5",
+    startTime: "08:30",
+    duration: "90",
+    venue: "Classroom",
+    papersPerDay: "2",
+  });
   const [form, setForm] = useState({
     classId: defaultClassId(db, db.classes),
     subjectId: db.subjects[0]?.id ?? "",
@@ -69,13 +83,85 @@ export function Exams() {
     update((current) => ({ ...current, exams: current.exams.filter((e) => e.id !== id) }));
   }
 
+  async function generateWithAI() {
+    if (aiBusy) return;
+    setAiError("");
+    setAiNote("");
+    const target = db.classes.find((c) => c.id === aiForm.classId);
+    if (!target) {
+      setAiError("Choose a class first.");
+      return;
+    }
+    if (target.level === "KG") {
+      setAiError("A KG class sits no written paper. Choose a Primary, Basic 7-9 or SHS class.");
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(aiForm.startDate)) {
+      setAiError("Choose the first exam date.");
+      return;
+    }
+    const subjects = subjectsForClass(db, aiForm.classId);
+    if (!subjects.length) {
+      setAiError("This class has no subjects yet. Add subjects to the class first.");
+      return;
+    }
+    const days = Math.max(1, Math.min(15, Number(aiForm.days) || 5));
+    const duration = Math.max(15, Math.min(300, Number(aiForm.duration) || 90));
+    const papersPerDay = Math.max(1, Math.min(3, Number(aiForm.papersPerDay) || 2));
+    const input = {
+      subjects: subjects.map((s) => s.name),
+      startDate: aiForm.startDate,
+      days,
+      startTime: aiForm.startTime || "08:30",
+      duration,
+      venue: aiForm.venue.trim() || "Classroom",
+      papersPerDay,
+    };
+    setAiBusy(true);
+    const result = await draftExamTimetable(db, user!, {
+      className: target.name,
+      ...input,
+      fallback: fallbackExamPapers(input),
+    });
+    const byName = new Map(subjects.map((s) => [s.name.toLowerCase(), s.id]));
+    const entries = result.value.papers
+      .map((paper) => {
+        const subjectId = byName.get(paper.subject.toLowerCase());
+        return subjectId
+          ? { id: newId("exm"), classId: aiForm.classId, subjectId, date: paper.date, start: paper.start, duration: paper.duration, venue: paper.venue }
+          : null;
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+    setAiBusy(false);
+    if (!entries.length) {
+      setAiError("The AI could not make a timetable. Try again.");
+      return;
+    }
+    update((current) => ({
+      ...current,
+      // Replace the papers for this class from the start date, so a second run does not double the rows.
+      exams: [...current.exams.filter((e) => !(e.classId === aiForm.classId && e.date >= aiForm.startDate)), ...entries],
+    }));
+    setClassId(aiForm.classId);
+    setAiOpen(false);
+    const engine = result.source === "live" ? "live AI" : "built-in planner";
+    const warning = result.liveError ? " Live AI failed, so the built-in planner was used." : "";
+    setAiNote(`${entries.length} papers arranged for ${target.name} with the ${engine}.${warning}${result.value.note ? ` ${result.value.note}` : ""}`);
+  }
+
   return (
     <>
       <PageHead
         title="Examination Timetable"
         subtitle="The paper, date and room for each class."
-        actions={<button className="btn btn-primary" onClick={() => { setForm({ ...form, classId }); setError(""); setOpen(true); }}>Add paper</button>}
+        actions={
+          <>
+            <button className="btn" onClick={() => { setAiForm((current) => ({ ...current, classId })); setAiError(""); setAiNote(""); setAiOpen(true); }}>AI timetable</button>
+            <button className="btn btn-primary" onClick={() => { setForm({ ...form, classId }); setError(""); setOpen(true); }}>Add paper</button>
+          </>
+        }
       />
+      {aiNote ? <div className="alert alert-info">{aiNote}</div> : null}
       <div className="grid-stats grid" style={{ marginBottom: 16 }}>
         <Stat label="Papers this class" value={rows.length} />
         <Stat
@@ -142,6 +228,39 @@ export function Exams() {
             <Field label="Minutes"><input type="number" min={15} value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })} /></Field>
             <Field label="Room"><input value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} /></Field>
           </div>
+        </Modal>
+      ) : null}
+
+      {aiOpen ? (
+        <Modal
+          title="AI examination timetable"
+          error={aiError}
+          onClose={() => { if (!aiBusy) { setAiOpen(false); setAiError(""); } }}
+          footer={<>
+            <button className="btn" disabled={aiBusy} onClick={() => { setAiOpen(false); setAiError(""); }}>Cancel</button>
+            <button className="btn btn-primary" disabled={aiBusy} onClick={() => void generateWithAI()}>{aiBusy ? "Making timetable…" : "Make timetable with AI"}</button>
+          </>}
+        >
+          <p className="muted" style={{ marginTop: 0 }}>
+            AI arranges every subject for the class. It skips weekends and puts core subjects early. Papers for this class from the start date are replaced. Check the dates before you print.
+          </p>
+          <div className="form-row">
+            <Field label="Class">
+              <select value={aiForm.classId} onChange={(e) => setAiForm({ ...aiForm, classId: e.target.value })}>
+                <ClassOptions classes={db.classes} />
+              </select>
+            </Field>
+            <Field label="First exam date"><input type="date" value={aiForm.startDate} onChange={(e) => setAiForm({ ...aiForm, startDate: e.target.value })} /></Field>
+          </div>
+          <div className="form-row">
+            <Field label="School days to use" hint="Weekends are skipped."><input type="number" min={1} max={15} value={aiForm.days} onChange={(e) => setAiForm({ ...aiForm, days: e.target.value })} /></Field>
+            <Field label="Papers in one day"><select value={aiForm.papersPerDay} onChange={(e) => setAiForm({ ...aiForm, papersPerDay: e.target.value })}><option value="1">1 paper</option><option value="2">2 papers</option><option value="3">3 papers</option></select></Field>
+          </div>
+          <div className="form-row">
+            <Field label="First paper starts"><input type="time" value={aiForm.startTime} onChange={(e) => setAiForm({ ...aiForm, startTime: e.target.value })} /></Field>
+            <Field label="Minutes per paper"><input type="number" min={15} max={300} value={aiForm.duration} onChange={(e) => setAiForm({ ...aiForm, duration: e.target.value })} /></Field>
+          </div>
+          <Field label="Venue"><input value={aiForm.venue} onChange={(e) => setAiForm({ ...aiForm, venue: e.target.value })} placeholder="Classroom or assembly hall" /></Field>
         </Modal>
       ) : null}
     </>

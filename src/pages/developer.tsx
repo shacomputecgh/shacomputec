@@ -2,8 +2,13 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageHead, Card, CardHead, Field, Badge } from "../components/ui";
 import { QuestionUploadModal } from "../components/QuestionUploadModal";
-import { ADMISSION_LEVEL_NAMES, loadDeveloperAdmissions, saveAdmissionsCsv, saveAdmissionsExcel } from "../lib/admissions";
+import { ADMISSION_LEVEL_NAMES, loadDeveloperAdmissions, saveAdmissionsCsv, saveAdmissionsExcel, setDeveloperAdmissionOpen } from "../lib/admissions";
 import type { AdmissionApplication } from "../lib/admissions";
+import type { DeveloperAdmissionSchool } from "../lib/admissions";
+import { SchoolWebsiteAdmin } from "./website";
+import { extractFileText, loadCustomAptitude, loadSamples, parseAptitudeText, parseSchemeText, saveCustomAptitude, saveSamples } from "../lib/learningBank";
+import { APTITUDE_CATEGORIES } from "../lib/aptitudeQuestions";
+import type { AptitudeCategory } from "../lib/aptitudeQuestions";
 import { activateLicense, LICENSE_PLANS, scopeLabel } from "../lib/license";
 import type { LicenseScope } from "../lib/license";
 import { emptyVault, loadVault, saveVault } from "../lib/integrations";
@@ -104,9 +109,12 @@ export function DeveloperConsole() {
   const [admBusy, setAdmBusy] = useState(false);
   const [admMsg, setAdmMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [admLoaded, setAdmLoaded] = useState(false);
-  const [admSchools, setAdmSchools] = useState<{ slug: string; schoolName: string; open: boolean; updatedAt: string }[]>([]);
+  const [admSchools, setAdmSchools] = useState<DeveloperAdmissionSchool[]>([]);
   const [admApps, setAdmApps] = useState<AdmissionApplication[]>([]);
   const [admSlug, setAdmSlug] = useState("");
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleMsg, setSampleMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sampleCategory, setSampleCategory] = useState<AptitudeCategory>("Professional Practice");
   const [uploadOpen, setUploadOpen] = useState(false);
   const hereBuild = currentBuildFile();
   const desktop = runningInDesktop();
@@ -151,8 +159,8 @@ export function DeveloperConsole() {
     await refreshConfig(false);
   }
 
-  async function loadAdmissions(slug = "") {
-    if (admBusy) return;
+  async function loadAdmissions(slug = "", force = false) {
+    if (admBusy && !force) return;
     const adminKey = vault.licenseApiKey.trim();
     if (!adminKey) {
       setAdmMsg({ ok: false, text: "Enter the developer admin key in the Developer API vault below, press Save vault, then try again." });
@@ -173,6 +181,56 @@ export function DeveloperConsole() {
     setAdmSlug(slug);
     setAdmLoaded(true);
     setAdmMsg({ ok: true, text: `${(res.applications || []).length} admission application${(res.applications || []).length === 1 ? "" : "s"} loaded${slug ? ` for ${slug}` : " from all schools"}.` });
+  }
+
+  async function toggleAdmission(school: DeveloperAdmissionSchool, level: "basic" | "shs", open: boolean) {
+    const adminKey = vault.licenseApiKey.trim();
+    if (!adminKey) {
+      setAdmMsg({ ok: false, text: "Enter the developer admin key in the Developer API vault below, press Save vault, then try again." });
+      return;
+    }
+    setAdmBusy(true);
+    setAdmMsg(null);
+    const res = await setDeveloperAdmissionOpen(adminKey, school.slug, level, open);
+    setAdmBusy(false);
+    if (!res.ok) {
+      setAdmMsg({ ok: false, text: res.error || "Could not change the admission status." });
+      return;
+    }
+    setAdmMsg({ ok: true, text: `${school.schoolName}: ${level === "shs" ? "Senior High School" : "Basic School"} online admission is now ${open ? "open" : "closed"}.` });
+    await loadAdmissions(admSlug, true);
+  }
+
+  async function uploadSample(kind: "aptitude" | "scheme", file: File | undefined) {
+    if (!file || sampleBusy) return;
+    setSampleBusy(true);
+    setSampleMsg(null);
+    try {
+      const extracted = await extractFileText(file);
+      const text = extracted.text.trim();
+      if (!text) throw new Error("No text was found in this file. Use a PDF with selectable text, a .docx file or a .txt file.");
+      const words = text.split(/\s+/).filter(Boolean).length;
+      const sample = { id: `ls${Date.now()}`, kind, name: file.name, uploadedAt: new Date().toISOString(), text: text.slice(0, 400000), words };
+      saveSamples([...loadSamples(), sample]);
+      if (kind === "aptitude") {
+        const questions = parseAptitudeText(text, sampleCategory);
+        if (questions.length) {
+          const seen = new Set(loadCustomAptitude().map((q) => q.q.toLowerCase()));
+          const fresh = questions.filter((q) => !seen.has(q.q.toLowerCase()));
+          saveCustomAptitude([...loadCustomAptitude(), ...fresh]);
+          setSampleMsg({ ok: true, text: `${file.name}: ${fresh.length} new question${fresh.length === 1 ? "" : "s"} added to the aptitude bank, and the sample is saved for the learning pages.` });
+        } else {
+          setSampleMsg({ ok: true, text: `${file.name} saved as an aptitude sample. No numbered multiple-choice questions were found to add to the bank.` });
+        }
+      } else {
+        const rows = parseSchemeText(text);
+        setSampleMsg({ ok: true, text: `${file.name} saved as a scheme sample${rows.length ? ` (${rows.length} week row${rows.length === 1 ? "" : "s"} found)` : ""}. Open the Scheme Library to use it.` });
+      }
+    } catch (err) {
+      setSampleMsg({ ok: false, text: err instanceof Error ? err.message : "Could not read that file." });
+    } finally {
+      setSampleBusy(false);
+    }
   }
 
   function downloadExcel() {
@@ -786,7 +844,7 @@ export function DeveloperConsole() {
                       <tr>
                         <th>School website</th>
                         <th>Applications</th>
-                        <th>Portal</th>
+                        <th>Online admission</th>
                         <th />
                       </tr>
                     </thead>
@@ -798,7 +856,18 @@ export function DeveloperConsole() {
                             <div className="muted">/admissions/{school.slug}</div>
                           </td>
                           <td>{admApps.filter((app) => app.slug === school.slug).length}</td>
-                          <td><Badge tone={school.open ? "green" : "navy"}>{school.open ? "Open" : "Closed"}</Badge></td>
+                          <td>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                              <Badge tone={(school.basicOpen ?? school.open) ? "green" : "navy"}>Basic {(school.basicOpen ?? school.open) ? "Open" : "Closed"}</Badge>
+                              <button className="btn btn-sm" disabled={admBusy} onClick={() => void toggleAdmission(school, "basic", !(school.basicOpen ?? school.open))}>
+                                {(school.basicOpen ?? school.open) ? "Close basic" : "Open basic"}
+                              </button>
+                              <Badge tone={(school.shsOpen ?? school.open) ? "green" : "navy"}>SHS {(school.shsOpen ?? school.open) ? "Open" : "Closed"}</Badge>
+                              <button className="btn btn-sm" disabled={admBusy} onClick={() => void toggleAdmission(school, "shs", !(school.shsOpen ?? school.open))}>
+                                {(school.shsOpen ?? school.open) ? "Close SHS" : "Open SHS"}
+                              </button>
+                            </div>
+                          </td>
                           <td className="num">
                             <button className="btn btn-sm" disabled={admBusy} onClick={() => void loadAdmissions(school.slug)}>
                               Open records
@@ -851,6 +920,54 @@ export function DeveloperConsole() {
 
         <div className="col-span-2">
           <Card>
+            <CardHead title="Aptitude and scheme samples · developer upload" action={<Badge tone="navy">Developer only</Badge>} />
+            <div className="card-body">
+              <p className="muted" style={{ marginTop: 0 }}>
+                Upload a past aptitude paper or a sample scheme of work as PDF, Word .docx or text. Numbered aptitude questions go into the custom aptitude bank. Samples are saved in this browser for the Learning pages.
+              </p>
+              {sampleMsg ? <div className={`alert ${sampleMsg.ok ? "alert-info" : "alert-error"}`}>{sampleMsg.text}</div> : null}
+              <div className="form-row">
+                <Field label="Aptitude sample file" hint="PDF, Word .docx or .txt. Questions like 1. ... A. ... B. ... Answer: A are read.">
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.txt,application/pdf"
+                    disabled={sampleBusy}
+                    onChange={(e) => { void uploadSample("aptitude", e.target.files?.[0]); e.target.value = ""; }}
+                  />
+                </Field>
+                <Field label="Aptitude category">
+                  <select value={sampleCategory} onChange={(e) => setSampleCategory(e.target.value as AptitudeCategory)} disabled={sampleBusy}>
+                    {APTITUDE_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <Field label="Scheme of work sample file" hint="PDF, Word .docx or .txt. Week rows are read for the Scheme Library.">
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.txt,application/pdf"
+                  disabled={sampleBusy}
+                  onChange={(e) => { void uploadSample("scheme", e.target.files?.[0]); e.target.value = ""; }}
+                />
+              </Field>
+              <p className="muted" style={{ marginBottom: 0 }}>The upload reads the file on this device. It does not send the file to another server.</p>
+            </div>
+          </Card>
+        </div>
+
+        <div className="col-span-2">
+          <Card>
+            <CardHead title="School website editor · all content" action={<Badge tone="gold">Developer edit</Badge>} />
+            <div className="card-body">
+              <p className="muted" style={{ margin: 0 }}>
+                Edit the live school website content here: school name, motto, logo, headlines, about text, history, mission, vision, values, leadership, admissions message, contact details, photos, news and visibility. Press Save changes, then Publish website or Update published website.
+              </p>
+            </div>
+          </Card>
+          <SchoolWebsiteAdmin embedded />
+        </div>
+
+        <div className="col-span-2">
+          <Card>
             <CardHead title="Hand-made license keys" action={<Badge tone="navy">{issued.length} keys</Badge>} />
             {issued.length === 0 ? (
               <div className="card-body muted">No keys made here yet. Use the generator above for a cash or transfer sale.</div>
@@ -895,7 +1012,7 @@ export function DeveloperConsole() {
             )}
             <div className="card-body muted" style={{ paddingTop: 10 }}>
               The developer account is hidden from User Management and cannot be edited or removed by any school admin.
-              Its password is stored only as a one-way hash. Only this developer account can see this console.
+              Its password is stored only as a one-way hash. Only this developer account can see this console. Developer login, Paystack and license tools work on the website and in the desktop app.
             </div>
           </Card>
         </div>
