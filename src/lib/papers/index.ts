@@ -12,6 +12,7 @@ import { MARCH_COMPUTING_QUESTIONS } from "./marchMockComputing2026";
 import { SCIENCE_MOCK_2026_QUESTIONS } from "./scienceMock2026";
 import { BECE_MOCK_NOV_2026_SCIENCE_QUESTIONS } from "./beceMockNov2026Science";
 import { BEST_BRAIN_SCIENCE_MOCK_2023_QUESTIONS } from "./bestBrainScienceMock2023";
+import { DANFA_COMPUTING_QUESTIONS } from "./danfaMockComputing2026";
 import type { PastQuestion } from "../pastQuestionsBase";
 
 // Paper questions (mock and BECE papers), one file per paper.
@@ -28,7 +29,8 @@ import type { PastQuestion } from "../pastQuestionsBase";
 //    pxx (Best Brain Computing Mock March 2026);
 //    pxy (2026 Science Mock);
 //    pxz (BECE Mock November 2026 Science);
-//    pya (Best Brain Science Mock 1, October 2023).
+//    pya (Best Brain Science Mock 1, October 2023);
+//    pyb (Danfa Methodist Basic School Computing Mock, March 2026).
 // 3. End the file with an export of the questions, built with buildPaper (paper
 //    order and answer letters as printed) or buildBank (options rotated).
 // 4. Import the new list here and add it to PAPER_QUESTIONS.
@@ -49,4 +51,5 @@ export const PAPER_QUESTIONS: PastQuestion[] = [
   ...SCIENCE_MOCK_2026_QUESTIONS,
   ...BECE_MOCK_NOV_2026_SCIENCE_QUESTIONS,
   ...BEST_BRAIN_SCIENCE_MOCK_2023_QUESTIONS,
+  ...DANFA_COMPUTING_QUESTIONS,
 ];
