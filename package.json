@@ -16,6 +16,7 @@
     "desktop:build": "bun run build && bun scripts/desktop-build.cjs"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
     "docx": "^9.21.0",
     "html2canvas": "^1.4.1",
     "html2pdf.js": "^0.14.0",
