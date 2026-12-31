@@ -3,9 +3,9 @@ import { Link, useParams } from "react-router-dom";
 import ReportCard from "../components/ReportCard";
 import { Avatar, Badge, Card, CardHead, Empty, PageHead, plural } from "../components/ui";
 import { useStore } from "../lib/StoreContext";
-import { attendanceRate, rankedClass, scoreOf, studentTotal, teacherClasses } from "../lib/store";
+import { attendanceRate, rankedClass, sbaParts, studentTotal, teacherClasses } from "../lib/store";
 import { printReportSheet, saveSheetPdf } from "../lib/pdf";
-import { grade } from "../lib/types";
+import { grade, wasceGrade } from "../lib/types";
 import { prepareImage } from "../lib/image";
 
 export default function StudentProfile() {
@@ -16,6 +16,7 @@ export default function StudentProfile() {
   const [busy, setBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const student = db.students.find((s) => s.id === id);
+  const isShs = db.classes.find((c) => c.id === student?.classId)?.level === "SHS";
 
   if (!student) {
     return (
@@ -143,12 +144,12 @@ export default function StudentProfile() {
               </thead>
               <tbody>
                 {db.subjects.map((subject) => {
-                  const score = scoreOf(db, student.id, subject.id, term);
-                  const peers = db.scores.filter(
-                    (s) => s.subjectId === subject.id && s.term === term && db.students.find((x) => x.id === s.studentId)?.classId === student.classId
-                  );
-                  const avg = peers.length ? peers.reduce((sum, p) => sum + p.score, 0) / peers.length : 0;
-                  const g = score !== undefined ? grade(score) : null;
+                  const parts = sbaParts(db, student.id, subject.id, term);
+                  const score = parts.total > 0 ? parts.total : undefined;
+                  const peers = db.students.filter((x) => x.classId === student.classId);
+                  const peerScores = peers.map((p) => sbaParts(db, p.id, subject.id, term).total).filter((t) => t > 0);
+                  const avg = peerScores.length ? peerScores.reduce((sum, t) => sum + t, 0) / peerScores.length : 0;
+                  const g = score !== undefined ? (isShs ? wasceGrade(score) : grade(score)) : null;
                   return (
                     <tr key={subject.id}>
                       <td>{subject.name}</td>

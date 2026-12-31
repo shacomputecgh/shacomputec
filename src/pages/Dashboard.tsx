@@ -14,6 +14,8 @@ import {
   formatPercent,
   money,
   rankedClass,
+  sbaParts,
+  subjectsForClass,
   teacherClasses,
   todayISO,
 } from "../lib/store";
@@ -59,8 +61,8 @@ function subjectAverages(db: DB, classIds: string[], term: number) {
   return db.subjects
     .map((subject) => {
       const ids = db.students.filter((s) => classIds.includes(s.classId)).map((s) => s.id);
-      const rows = db.scores.filter((s) => s.subjectId === subject.id && s.term === term && ids.includes(s.studentId));
-      const average = rows.length ? rows.reduce((sum, r) => sum + r.score, 0) / rows.length : 0;
+      const rows = ids.map((sid) => sbaParts(db, sid, subject.id, term).total).filter((t) => t > 0);
+      const average = rows.length ? rows.reduce((sum, t) => sum + t, 0) / rows.length : 0;
       return { subject, average, count: rows.length };
     })
     .filter((row) => row.count > 0);
@@ -91,8 +93,13 @@ export default function Dashboard() {
   const todayRate = today.length ? (today.filter((a) => a.status !== "absent").length / today.length) * 100 : 0;
 
   const schoolAverage = (() => {
-    const rows = db.scores.filter((s) => s.term === term && ids.includes(s.studentId));
-    return rows.length ? rows.reduce((sum, r) => sum + r.score, 0) / rows.length : 0;
+    const rows = ids.flatMap((sid) => {
+      // Use the subjects the pupil studies so SBA totals are counted too.
+      const student = db.students.find((s) => s.id === sid);
+      const subjects = student ? subjectsForClass(db, student.classId) : [];
+      return subjects.map((s) => sbaParts(db, sid, s.id, term).total).filter((t) => t > 0);
+    });
+    return rows.length ? rows.reduce((sum, t) => sum + t, 0) / rows.length : 0;
   })();
 
   const ranked = classes.flatMap((c) => rankedClass(db, c.id, term)).sort((a, b) => b.average - a.average);

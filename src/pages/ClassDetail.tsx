@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
-import { attendanceRate, baseClassName, classAverage, formatPercent, money, paidFor, scholarshipFor, studentsInClass, subjectsForClass, teacherClasses } from "../lib/store";
+import { attendanceRate, baseClassName, classAverage, formatPercent, money, paidFor, sbaParts, scholarshipFor, studentsInClass, subjectsForClass, teacherClasses } from "../lib/store";
 import { Badge, Card, CardHead, Empty, PageHead, Stat } from "../components/ui";
 
 export default function ClassDetail() {
@@ -89,8 +89,8 @@ export default function ClassDetail() {
               <thead><tr><th>Subject</th><th className="num">Average</th></tr></thead>
               <tbody>
                 {subjectsForClass(db, classroom.id).map((s) => {
-                  const marks = db.scores.filter((x) => x.subjectId === s.id && x.term === term && ids.includes(x.studentId));
-                  const avg = marks.length ? marks.reduce((sum, m) => sum + m.score, 0) / marks.length : 0;
+                  const marks = ids.map((sid) => sbaParts(db, sid, s.id, term).total).filter((t) => t > 0);
+                  const avg = marks.length ? marks.reduce((sum, t) => sum + t, 0) / marks.length : 0;
                   return (
                     <tr key={s.id}>
                       <td>{s.name}</td>

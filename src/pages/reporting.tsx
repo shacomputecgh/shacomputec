@@ -39,8 +39,11 @@ export function SchoolOverview() {
   const { db } = useStore();
   const term = db.school.term;
   const ids = db.students.filter((s) => s.active).map((s) => s.id);
-  const scores = db.scores.filter((s) => s.term === term && ids.includes(s.studentId));
-  const average = scores.length ? scores.reduce((sum, s) => sum + s.score, 0) / scores.length : 0;
+  const totals = db.students
+    .filter((s) => s.active)
+    .flatMap((st) => subjectsForClass(db, st.classId).map((s) => sbaParts(db, st.id, s.id, term).total))
+    .filter((t) => t > 0);
+  const average = totals.length ? totals.reduce((sum, t) => sum + t, 0) / totals.length : 0;
 
   return (
     <>
@@ -99,14 +102,15 @@ export function PerformanceProfile() {
   const classRows = [...db.classes].map((c) => ({ c, avg: classAverage(db, c.id, term) })).filter((r) => r.avg > 0).sort((a, b) => b.avg - a.avg);
   const allClassRows = [...db.classes].map((c) => ({ c, avg: classAverage(db, c.id, term) })).sort((a, b) => b.avg - a.avg);
   const subjectRows = db.subjects
-    .filter((s) => db.scores.some((x) => x.subjectId === s.id && x.term === term))
     .map((s) => {
-      const rows = db.scores.filter((x) => x.subjectId === s.id && x.term === term);
-      return { subject: s, avg: rows.length ? rows.reduce((sum, r) => sum + r.score, 0) / rows.length : 0 };
+      const rows = db.students.map((st) => sbaParts(db, st.id, s.id, term).total).filter((t) => t > 0);
+      return { subject: s, avg: rows.length ? rows.reduce((sum, t) => sum + t, 0) / rows.length : 0, count: rows.length };
     })
+    .filter((r) => r.count > 0)
     .sort((a, b) => a.avg - b.avg);
-  const passes = db.scores.filter((s) => s.term === term && s.score >= 50).length;
-  const total = db.scores.filter((s) => s.term === term).length;
+  const allTotals = db.students.flatMap((st) => db.subjects.map((s) => sbaParts(db, st.id, s.id, term).total)).filter((t) => t > 0);
+  const passes = allTotals.filter((t) => t >= 50).length;
+  const total = allTotals.length;
 
   return (
     <>
@@ -140,7 +144,7 @@ export function PerformanceProfile() {
             <p className="muted" style={{ marginTop: 0 }}>
               {db.school.name} has {plural(db.students.filter((s) => s.active).length, "pupil")} in {plural(db.classes.length, "class")}, with {plural(db.teachers.length, "teacher")}.
               The school average for term {term} is{" "}
-              <b>{(db.scores.filter((s) => s.term === term).reduce((sum, s) => sum + s.score, 0) / Math.max(1, db.scores.filter((s) => s.term === term).length)).toFixed(1)}</b>.
+              <b>{(allTotals.reduce((sum, t) => sum + t, 0) / Math.max(1, allTotals.length)).toFixed(1)}</b>.
             </p>
             {classRows.length ? (
               <p className="muted">
@@ -186,8 +190,10 @@ export function Broadsheet() {
   function rowGrades(studentId: string): { id: string; g: number }[] {
     return listed
       .map((s) => {
-        const mark = db.scores.find((x) => x.studentId === studentId && x.subjectId === s.id && x.term === term)?.score;
-        return mark && mark > 0 ? { id: s.id, g: grade(mark).grade } : null;
+        const mark = sbaParts(db, studentId, s.id, term).total;
+        if (!(mark > 0)) return null;
+        const isShs = db.classes.find((c) => c.id === db.students.find((st) => st.id === studentId)?.classId)?.level === "SHS";
+        return { id: s.id, g: isShs ? wasceGrade(mark).grade : grade(mark).grade };
       })
       .filter((x): x is { id: string; g: number } => x !== null);
   }
@@ -266,8 +272,8 @@ export function Broadsheet() {
                   <td>{r.position}</td>
                   <td>{r.student.name}</td>
                   {listed.map((s) => {
-                    const mark = db.scores.find((x) => x.studentId === r.student.id && x.subjectId === s.id && x.term === term)?.score;
-                    return <td key={s.id} className="num">{mark ?? "—"}</td>;
+                    const mark = sbaParts(db, r.student.id, s.id, term).total;
+                    return <td key={s.id} className="num">{mark > 0 ? mark.toFixed(1) : "—"}</td>;
                   })}
                   <td className="num">{studentTotal(db, r.student.id, term).total}</td>
                   <td className="num">{r.average.toFixed(1)}</td>
@@ -309,15 +315,16 @@ function masterRowsFor(db: DB, pupils: Student[], listed: Subject[], term: numbe
       const isShs = shsOf(student);
       const cells = listed.map((s) => {
         const parts = sbaParts(db, student.id, s.id, term);
-        const recorded = isShs ? parts.shsStatus === "complete" : parts.total > 0;
+        const recorded = isShs ? parts.shsFinalScore !== null && parts.shsFinalScore !== undefined : parts.total > 0;
         if (!recorded) return { s, mark: "—", grade: "—", gradeNum: null as number | null, total: 0, recorded: false };
-        const g = isShs ? wasceGrade(parts.total) : grade(parts.total);
+        const displayTotal = isShs && parts.shsFinalScore !== null && parts.shsFinalScore !== undefined ? parts.shsFinalScore : parts.total;
+        const g = isShs ? wasceGrade(displayTotal) : grade(parts.total);
         return {
           s,
-          mark: parts.total.toFixed(1),
+          mark: displayTotal.toFixed(1),
           grade: isShs ? wasceGrade(parts.total).label : String(g.grade),
           gradeNum: g.grade,
-          total: parts.total,
+          total: displayTotal,
           recorded: true,
         };
       });
@@ -357,7 +364,7 @@ export function ClassMasterSheet() {
   const classHasMark = (subjectId: string) =>
     pupils.some((p) => {
       const parts = sbaParts(db, p.id, subjectId, term);
-      return isShs ? parts.shsStatus === "complete" : parts.total > 0;
+      return isShs ? parts.shsFinalScore !== null && parts.shsFinalScore !== undefined : parts.total > 0;
     });
   const listed = (classId ? subjectsForClass(db, classId) : []).filter((s) => {
     if (isLanguageSubject(s.id)) return classHasMark(s.id);
@@ -499,7 +506,7 @@ export function GradeMasterSheet() {
   const gradeHasMark = (subjectId: string) =>
     pupils.some((p) => {
       const parts = sbaParts(db, p.id, subjectId, term);
-      return levelOf(p) === "SHS" ? parts.shsStatus === "complete" : parts.total > 0;
+      return levelOf(p) === "SHS" ? parts.shsFinalScore !== null && parts.shsFinalScore !== undefined : parts.total > 0;
     });
 
   // Every subject studied by any class in the grade, in subject order.
@@ -824,8 +831,8 @@ export function ESPIndicators() {
   const term = db.school.term;
   const ids = db.students.filter((s) => s.active);
   const attendance = attendanceRate(db, ids.map((s) => s.id));
-  const scores = db.scores.filter((s) => s.term === term);
-  const pass = scores.length ? (scores.filter((s) => s.score >= 50).length / scores.length) * 100 : 0;
+  const totals = db.students.flatMap((st) => subjectsForClass(db, st.classId).map((s) => sbaParts(db, st.id, s.id, term).total)).filter((t) => t > 0);
+  const pass = totals.length ? (totals.filter((t) => t >= 50).length / totals.length) * 100 : 0;
   const girls = ids.filter((s) => s.gender === "F").length;
   const ratio = ids.length / Math.max(1, db.teachers.length);
 

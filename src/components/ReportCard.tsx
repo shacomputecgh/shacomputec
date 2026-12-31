@@ -92,7 +92,7 @@ export default function ReportCard({
   // holds the languages the class studies and not all eleven.
   const curriculum = subjectsForClass(db, student.classId);
   const hasResult = (parts: ReturnType<typeof sbaParts>) =>
-    isShs ? parts.shsStatus === "complete" : parts.total > 0;
+    isShs ? parts.shsFinalScore !== null && parts.shsFinalScore !== undefined : parts.total > 0;
   const chosen = curriculum.filter((subject) => {
     const parts = sbaParts(db, student.id, subject.id, term);
     if (subject.id.startsWith("gh-") || ["fre", "arabic"].includes(subject.id)) return hasResult(parts);
@@ -326,9 +326,7 @@ export default function ReportCard({
                 ? num(parts.exam50)
                 : "—";
               const totalCell = isShs
-                ? parts.shsStatus === "complete"
-                  ? shsScore(parts.shsFinalScore)
-                  : "—"
+                ? shsScore(parts.shsFinalScore)
                 : num(parts.total);
               const remark = isShs
                 ? parts.shsStatus === "absent"

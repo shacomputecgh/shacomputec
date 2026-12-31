@@ -524,10 +524,21 @@ export function scoreOf(db: DB, studentId: string, subjectId: string, term: numb
 }
 
 export function studentTotal(db: DB, studentId: string, term: number): { total: number; average: number; count: number } {
-  const rows = db.scores.filter((s) => s.studentId === studentId && s.term === term);
-  if (!rows.length) return { total: 0, average: 0, count: 0 };
-  const total = rows.reduce((sum, r) => sum + r.score, 0);
-  return { total, average: total / rows.length, count: rows.length };
+  const student = db.students.find((s) => s.id === studentId);
+  const subjectIds = new Set<string>();
+  if (student) for (const s of subjectsForClass(db, student.classId)) subjectIds.add(s.id);
+  for (const r of db.scores) if (r.studentId === studentId && r.term === term) subjectIds.add(r.subjectId);
+  for (const r of db.sba) if (r.studentId === studentId && r.term === term) subjectIds.add(r.subjectId);
+  let total = 0;
+  let count = 0;
+  for (const sid of subjectIds) {
+    const parts = sbaParts(db, studentId, sid, term);
+    if (parts.total > 0) {
+      total += parts.total;
+      count += 1;
+    }
+  }
+  return { total, average: count ? total / count : 0, count };
 }
 
 export function classAverages(db: DB, classId: string, term: number): { student: Student; average: number }[] {

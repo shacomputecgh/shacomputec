@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
-import { classAverage, classNameById, displayClass, formatPercent, newId, studentsInClass, todayISO } from "../lib/store";
+import { classAverage, classNameById, displayClass, formatPercent, newId, sbaParts, studentsInClass, subjectsForClass, todayISO } from "../lib/store";
 import { WAEC_BANDS } from "../lib/types";
 import type { SchoolClass, Student, SystemRating } from "../lib/types";
 import { Badge, Bar, Card, CardHead, Empty, Field, PageHead, Stat, ClassOptions } from "../components/ui";
@@ -213,10 +213,10 @@ interface ClassRow {
 function classRows(db: ReturnType<typeof useStore>["db"], term: number): ClassRow[] {
   return db.classes.map((c) => {
     const enrolled = studentsInClass(db, c.id).length;
-    const gradedStudents = studentsInClass(db, c.id).filter((s) => db.scores.some((x) => x.studentId === s.id && x.term === term));
+    const gradedStudents = studentsInClass(db, c.id).filter((s) => subjectsForClass(db, s.classId).some((sub) => sbaParts(db, s.id, sub.id, term).total > 0));
     const passed = gradedStudents.filter((s) => {
-      const rows = db.scores.filter((x) => x.studentId === s.id && x.term === term);
-      const avg = rows.length ? rows.reduce((sum, r) => sum + r.score, 0) / rows.length : 0;
+      const rows = subjectsForClass(db, s.classId).map((sub) => sbaParts(db, s.id, sub.id, term).total).filter((t) => t > 0);
+      const avg = rows.length ? rows.reduce((sum, t) => sum + t, 0) / rows.length : 0;
       return avg >= 50;
     });
     return {
