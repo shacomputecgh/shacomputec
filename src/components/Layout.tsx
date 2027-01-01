@@ -77,6 +77,8 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { to: "https://gogepv.com", label: "GoG PV Validation", icon: P.file },
       { to: "https://www.gespensions.com.gh/crm/member/login.php", label: "GESOPS", icon: P.bank },
       { to: "https://portal.ssnit.org.gh/login", label: "SSNIT", icon: P.bank },
+      { to: "https://keeppremiumsolutionsras3.com/", label: "Schools Learning Outcome Analysis System", icon: P.chart },
+      { to: "https://gedplatform.com/login.html", label: "GEDP", icon: P.book },
     ],
   },
   {
