@@ -11,6 +11,7 @@ import {
 import { Badge, Card, CardHead, Empty, Field, Modal, PageHead } from "../components/ui";
 import { printPage, saveFitPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
+import { SHS_PROGRAMMES } from "../lib/types";
 import type {
   SHSSBAConfig,
   SHSSBAScore,
@@ -223,7 +224,8 @@ export function SHSSBA() {
   const [subjectId, setSubjectId] = useState("");
 
   const levelClasses = allClasses.filter((c) => classBand(c.name) === level);
-  const programmes = [...new Set(levelClasses.map((c) => c.programme || "Not set"))];
+  // List every SHS programme in the dropdown, plus any other programme a class uses.
+  const programmes = [...new Set([...SHS_PROGRAMMES, ...levelClasses.map((c) => c.programme || "Not set")])];
   const activeProgramme = programmes.includes(programme) ? programme : programmes[0] ?? "Not set";
   const programmeClasses = levelClasses.filter((c) => (c.programme || "Not set") === activeProgramme);
   const activeClassId = programmeClasses.some((c) => c.id === classId) ? classId : programmeClasses[0]?.id ?? "";
