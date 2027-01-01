@@ -83,6 +83,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const setPortalLevel = useCallback((level: SchoolLevel) => {
     setPortalLevelState(level);
     writePortalLevel(level);
+    // Keep the saved school level in step with the chosen system.
+    setDb((current) => (current.school.level === level ? current : { ...current, school: { ...current.school, level } }));
   }, []);
 
   const login = useCallback(

@@ -59,7 +59,7 @@ export function scopeDb(db: DB, level: SchoolLevel): DB {
 
   return {
     ...db,
-    school: { ...db.school, level: level === "shs" ? "shs" : db.school.level, name: schoolName },
+    school: { ...db.school, level, name: schoolName },
     classes,
     students,
     subjects,

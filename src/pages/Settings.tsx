@@ -321,13 +321,16 @@ export default function Settings() {
             <Field label="School name">
               <input value={school.name} onChange={(e) => setSchool({ ...school, name: e.target.value })} />
             </Field>
-            <Field label="School level" hint="Basic School runs KG to Basic 9. Senior High School runs SHS 1 to SHS 3.">
-              <select value={school.level ?? "basic"} onChange={(e) => setSchool({ ...school, level: e.target.value as "basic" | "shs" })}>
+            <Field
+              label="School level"
+              hint="This follows the system you chose at sign-in. Sign out and choose the other system to switch."
+            >
+              <select value={isShs ? "shs" : "basic"} disabled>
                 <option value="basic">Basic School (KG to Basic 9)</option>
                 <option value="shs">Senior High School (SHS 1 to 3)</option>
               </select>
             </Field>
-            {((school.level ?? "basic") === "shs" || isShs) && isAdmin ? (
+            {isShs && isAdmin ? (
               db.classes.some((c) => c.level === "SHS") ? (
                 <div className="alert alert-info">SHS classes are ready in Class Management.</div>
               ) : (
