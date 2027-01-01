@@ -23,6 +23,17 @@ import { managementTitle } from "../lib/level";
 import type { DB } from "../lib/types";
 import { Avatar, Badge, Bar, Card, CardHead, Stat, plural } from "../components/ui";
 
+/** Official websites teachers use often. Each link opens in a new tab. */
+const TEACHER_LINKS = [
+  { name: "GESMIS (GES)", url: "https://ges-mis.org/dashboard/admin/login.php" },
+  { name: "NTC Teacher's Portal", url: "https://tpg.ntc.gov.gh/account/login/teacher" },
+  { name: "Emis Census (MoE)", url: "https://census.moegh.com" },
+  { name: "Payslip", url: "https://gogepayservices.com" },
+  { name: "GoG PV Validation", url: "https://gogepv.com" },
+  { name: "GESOPS", url: "https://www.gespensions.com.gh/crm/member/login.php" },
+  { name: "SSNIT", url: "https://portal.ssnit.org.gh/login" },
+];
+
 /* Small pictures for the four tiles at the top of the page. */
 function PeopleIcon() {
   return (
@@ -398,6 +409,40 @@ export default function Dashboard() {
               ))}
             </tbody>
           </table>
+        </div>
+      </Card>
+
+      <Card style={{ marginTop: 16 }}>
+        <CardHead
+          title={tr("Useful website links for teachers")}
+          action={<span className="muted">Click a link to open it in a new tab</span>}
+        />
+        <div className="card-body">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+            {TEACHER_LINKS.map((item, index) => (
+              <a
+                key={item.url}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="card"
+                style={{
+                  boxShadow: "none",
+                  padding: "10px 12px",
+                  textDecoration: "none",
+                  color: "inherit",
+                  display: "block",
+                }}
+              >
+                <div style={{ fontWeight: 600 }}>
+                  {index + 1}. {item.name}
+                </div>
+                <div className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>
+                  {item.url}
+                </div>
+              </a>
+            ))}
+          </div>
         </div>
       </Card>
     </>
