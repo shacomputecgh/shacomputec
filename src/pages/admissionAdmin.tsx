@@ -1226,6 +1226,35 @@ export function AdmissionAdmin() {
                   <em>Between 1 and 8 MB per file. PDF, JPG, JPEG and PNG are allowed.</em>
                 </label>
               </div>
+              <div className="adm-settings-block">
+                <h4 style={{ margin: "0 0 4px" }}>Open or close admission</h4>
+                <p className="muted" style={{ margin: "0 0 8px" }}>
+                  Press a button to open or close online admission for a level at once. Each button saves on the school server right away, even before you press Save settings.
+                </p>
+                <div className="adm-open-levels">
+                  {(["basic", "shs"] as AdmissionLevel[]).map((level) => {
+                    const config = levelConfig(settings, level);
+                    const isOpen = settingsSaved && config.open;
+                    const deadlinePassed = Boolean(isOpen && config.deadline && todayISO() > config.deadline);
+                    const levelState = deadlinePassed ? "is-expired" : isOpen ? "is-open" : "is-locked";
+                    return (
+                      <div className={`adm-open-level ${levelState}`} key={level}>
+                        <span>{ADMISSION_LEVEL_NAMES[level]}</span>
+                        <Badge tone={deadlinePassed ? "amber" : isOpen ? "green" : "red"}>{deadlinePassed ? "Deadline passed" : isOpen ? "Open" : "Closed"}</Badge>
+                        <button
+                          type="button"
+                          className={`btn btn-sm${isOpen ? "" : " btn-gold"}`}
+                          disabled={openBusy !== "" || saving}
+                          onClick={() => void setLevelOpen(level, !isOpen)}
+                        >
+                          {openBusy === level ? "Saving…" : isOpen ? "Close admission" : "Open admission"}
+                        </button>
+                        {deadlinePassed ? <em>Remove or change the deadline to open again.</em> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
               <LevelSettingsEditor
                 settings={settings}
                 level="basic"

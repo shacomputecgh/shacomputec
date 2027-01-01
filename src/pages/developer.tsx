@@ -201,6 +201,37 @@ export function DeveloperConsole() {
     await loadAdmissions(admSlug, true);
   }
 
+  async function setAllAdmissions(open: boolean) {
+    const adminKey = vault.licenseApiKey.trim();
+    if (!adminKey) {
+      setAdmMsg({ ok: false, text: "Enter the developer admin key in the Developer API vault below, press Save vault, then try again." });
+      return;
+    }
+    if (!admSchools.length) {
+      setAdmMsg({ ok: false, text: "Press Load admission records first, then use this button." });
+      return;
+    }
+    setAdmBusy(true);
+    setAdmMsg(null);
+    let done = 0;
+    let failed = "";
+    for (const school of admSchools) {
+      const res = await setDeveloperAdmissionOpen(adminKey, school.slug, "all", open);
+      if (res.ok) done += 1;
+      else failed = res.error || "Could not change the admission status.";
+    }
+    setAdmBusy(false);
+    if (!done) {
+      setAdmMsg({ ok: false, text: failed || "Could not change the admission status." });
+      return;
+    }
+    setAdmMsg({
+      ok: true,
+      text: `${done} school${done === 1 ? "" : "s"}: online admission is now ${open ? "open" : "closed"} for Basic and SHS.${failed ? ` Some schools failed: ${failed}` : ""}`,
+    });
+    await loadAdmissions(admSlug, true);
+  }
+
   async function uploadSample(kind: "aptitude" | "scheme", file: File | undefined) {
     if (!file || sampleBusy) return;
     setSampleBusy(true);
@@ -832,6 +863,12 @@ export function DeveloperConsole() {
                 </button>
                 <button className="btn" onClick={downloadAdmCsv} disabled={!admApps.length}>
                   Export CSV
+                </button>
+                <button className="btn btn-gold" onClick={() => void setAllAdmissions(true)} disabled={admBusy || !admSchools.length}>
+                  Open admission for all schools
+                </button>
+                <button className="btn" onClick={() => void setAllAdmissions(false)} disabled={admBusy || !admSchools.length}>
+                  Close admission for all schools
                 </button>
                 <a className="btn" href={`/admissions/${admSlug || admSchools[0]?.slug || "school"}`} target="_blank" rel="noreferrer">
                   Open admission portal
