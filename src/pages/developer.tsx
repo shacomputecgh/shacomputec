@@ -127,6 +127,16 @@ export function DeveloperConsole() {
     void refreshConfig(false);
   }, []);
 
+  // Load the admission schools as soon as a developer admin key is in the vault,
+  // so the open and close admission buttons show without an extra step.
+  useEffect(() => {
+    if (admLoaded || admBusy) return;
+    const adminKey = vault.licenseApiKey.trim();
+    if (!adminKey) return;
+    void loadAdmissions("", false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [admLoaded, vault.licenseApiKey]);
+
   async function saveKeys(reset = false) {
     if (keysBusy) return;
     const adminKey = vault.licenseApiKey.trim();
@@ -472,6 +482,7 @@ export function DeveloperConsole() {
   function saveVaultNow() {
     saveVault(vault);
     setVaultMsg("Developer vault saved in this browser only. It is not saved in any school database.");
+    if (vault.licenseApiKey.trim()) void loadAdmissions("", true);
   }
 
   const statusText = "Developer · full access";
@@ -851,7 +862,8 @@ export function DeveloperConsole() {
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
                 Every admission application saved in the management system, from the school websites. Use the developer admin key in
-                the vault below. Export to Excel or CSV, or open a school to see its portal.
+                the vault below. Export to Excel or CSV, or open a school to see its portal. The open and close admission buttons
+                appear for each school once the key is saved.
               </p>
               {admMsg ? <div className={`alert ${admMsg.ok ? "alert-info" : "alert-error"}`}>{admMsg.text}</div> : null}
               <div className="actions">

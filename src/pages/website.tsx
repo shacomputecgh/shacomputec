@@ -20,6 +20,15 @@ import {
 } from "../lib/website";
 import type { PublicSiteData, SchoolLevel } from "../lib/website";
 import type { WebsiteLeader, WebsitePhoto, WebsiteSettings } from "../lib/types";
+import {
+  ADMISSION_LEVEL_NAMES,
+  adminAdmission,
+  defaultAdmissionSettings,
+  levelConfig,
+  loadAdmissionSettings,
+  normalizeAdmissionSettings,
+} from "../lib/admissions";
+import type { AdmissionLevel, AdmissionSettings } from "../lib/admissions";
 
 function formatDateTime(iso?: string): string {
   if (!iso) return "";
@@ -138,6 +147,9 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
   const [keyTick, setKeyTick] = useState(0);
   const [keyCopied, setKeyCopied] = useState(false);
   const [pastedKey, setPastedKey] = useState("");
+  const [admSettings, setAdmSettings] = useState<AdmissionSettings | null>(null);
+  const [admBusy, setAdmBusy] = useState<"" | AdmissionLevel | "load">("");
+  const [admMsg, setAdmMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const cleanSlug = slugify(form.slug);
   const link = publicSiteUrl(cleanSlug || "school");
@@ -146,6 +158,48 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
   const storedKey = useMemo(() => getPublishKey(cleanSlug), [cleanSlug, keyTick]);
   const level: SchoolLevel = form.level === "shs" ? "shs" : "basic";
   const gallery = Array.isArray(form.gallery) ? form.gallery : [];
+
+  // Read the online admission status for this website address.
+  useEffect(() => {
+    if (!storedKey) {
+      setAdmSettings(null);
+      return;
+    }
+    let live = true;
+    setAdmBusy("load");
+    void loadAdmissionSettings(cleanSlug).then((res) => {
+      if (!live) return;
+      setAdmBusy("");
+      if (res.ok && res.settings) {
+        setAdmSettings(res.settings);
+      } else {
+        // The portal is not set up on the server yet. Use the default settings.
+        setAdmSettings(defaultAdmissionSettings(db));
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [cleanSlug, storedKey, db]);
+
+  async function setAdmissionOpen(which: AdmissionLevel, open: boolean) {
+    if (!storedKey || !admSettings || admBusy) return;
+    setAdmBusy(which);
+    setAdmMsg(null);
+    const base = normalizeAdmissionSettings(admSettings) ?? admSettings;
+    const next: AdmissionSettings = { ...base, [which]: { ...base[which], open } };
+    const res = await adminAdmission<{ settings?: unknown }>(cleanSlug, storedKey, { action: "save-settings", settings: next });
+    setAdmBusy("");
+    if (!res.ok) {
+      setAdmMsg({ ok: false, text: res.error || "Could not change the admission status. Check your internet connection and try again." });
+      return;
+    }
+    setAdmSettings(normalizeAdmissionSettings(res.settings) || next);
+    setAdmMsg({
+      ok: true,
+      text: `${ADMISSION_LEVEL_NAMES[which]} online admission is now ${open ? "open" : "closed"}.`,
+    });
+  }
 
   function setSchoolField(key: "name" | "motto" | "logo", value: string) {
     update((current) => ({ ...current, school: { ...current.school, [key]: value } }));
@@ -495,6 +549,50 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
         </Card>
 
         <div className="website-side">
+          <Card>
+            <CardHead
+              title={tr("Online admission")}
+              action={
+                <Badge tone={admSettings && (levelConfig(admSettings, level).open) ? "green" : "amber"}>
+                  {admSettings && levelConfig(admSettings, level).open ? tr("Open") : tr("Closed")}
+                </Badge>
+              }
+            />
+            <div className="card-body">
+              <p className="muted" style={{ marginTop: 0 }}>
+                {tr("Switch online admission on or off for each level. Parents can send new applications only when it is open. The admission portal uses this at once.")}
+              </p>
+              {admMsg ? <div className={`alert ${admMsg.ok ? "alert-info" : "alert-error"}`}>{admMsg.text}</div> : null}
+              {!storedKey ? (
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  {tr("Publish the website in this browser first. Then the open and close buttons show here. Only a browser with the publish key can change admission.")}
+                </p>
+              ) : !admSettings || admBusy === "load" ? (
+                <p className="muted" style={{ marginBottom: 0 }}>{tr("Loading admission status…")}</p>
+              ) : (
+                <div className="adm-open-levels">
+                  {(["basic", "shs"] as AdmissionLevel[]).map((which) => {
+                    const isOpen = levelConfig(admSettings, which).open;
+                    return (
+                      <div className={`adm-open-level ${isOpen ? "is-open" : "is-locked"}`} key={which}>
+                        <span>{ADMISSION_LEVEL_NAMES[which]}</span>
+                        <Badge tone={isOpen ? "green" : "red"}>{isOpen ? tr("Open") : tr("Closed")}</Badge>
+                        <button
+                          type="button"
+                          className={`btn btn-sm${isOpen ? "" : " btn-gold"}`}
+                          disabled={admBusy !== ""}
+                          onClick={() => void setAdmissionOpen(which, !isOpen)}
+                        >
+                          {admBusy === which ? tr("Saving…") : isOpen ? tr("Close admission") : tr("Open admission")}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </Card>
+
           <Card>
             <CardHead title="Public link" action={<Badge tone={form.published ? "green" : "amber"}>{form.published ? tr("Published") : tr("Not published")}</Badge>} />
             <div className="card-body">
