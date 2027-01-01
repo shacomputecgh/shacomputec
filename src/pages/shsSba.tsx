@@ -1239,7 +1239,7 @@ export function SHSSBA() {
                               disabled={!editable || row.status !== "present"}
                               onChange={(e) => setCatMark(p.id, cat.id, e.target.value, cat.maxScore, cat.name)}
                             >
-                              <option value="">—</option>
+                              <option value="">Select mark</option>
                               {markChoices(cat.maxScore, row.cats?.[cat.id]).map((mark) => (
                                 <option key={mark} value={mark}>{mark}</option>
                               ))}
@@ -1256,7 +1256,7 @@ export function SHSSBA() {
                             disabled={!editable || row.status !== "present"}
                             onChange={(e) => setExamMark(p.id, e.target.value)}
                           >
-                            <option value="">—</option>
+                            <option value="">Select mark</option>
                             {markChoices(config.examMax, row.exam).map((mark) => (
                               <option key={mark} value={mark}>{mark}</option>
                             ))}
