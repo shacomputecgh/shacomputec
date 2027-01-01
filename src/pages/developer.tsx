@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageHead, Card, CardHead, Field, Badge } from "../components/ui";
+import SettingsAI from "../components/SettingsAI";
 import { QuestionUploadModal } from "../components/QuestionUploadModal";
 import { ADMISSION_LEVEL_NAMES, loadDeveloperAdmissions, saveAdmissionsCsv, saveAdmissionsExcel, setDeveloperAdmissionOpen } from "../lib/admissions";
 import type { AdmissionApplication } from "../lib/admissions";
@@ -169,20 +170,22 @@ export function DeveloperConsole() {
     await refreshConfig(false);
   }
 
-  async function loadAdmissions(slug = "", force = false) {
-    if (admBusy && !force) return;
+  async function loadAdmissions(slug = "", force = false): Promise<string> {
+    if (admBusy && !force) return "Admission records are already loading. Please wait.";
     const adminKey = vault.licenseApiKey.trim();
     if (!adminKey) {
-      setAdmMsg({ ok: false, text: "Enter the developer admin key in the Developer API vault below, press Save vault, then try again." });
-      return;
+      const text = "Enter the developer admin key in the Developer API vault below, press Save vault, then try again.";
+      setAdmMsg({ ok: false, text });
+      return text;
     }
     setAdmBusy(true);
     setAdmMsg(null);
     const res = await loadDeveloperAdmissions(adminKey, slug);
     setAdmBusy(false);
     if (!res.ok) {
-      setAdmMsg({ ok: false, text: res.error || "Could not load admission records." });
-      return;
+      const text = res.error || "Could not load admission records.";
+      setAdmMsg({ ok: false, text });
+      return text;
     }
     // A single-school view lists only that school's applications.
     const apps = slug ? (res.applications || []).filter((app) => app.slug === slug) : res.applications || [];
@@ -190,7 +193,9 @@ export function DeveloperConsole() {
     setAdmApps(apps);
     setAdmSlug(slug);
     setAdmLoaded(true);
-    setAdmMsg({ ok: true, text: `${(res.applications || []).length} admission application${(res.applications || []).length === 1 ? "" : "s"} loaded${slug ? ` for ${slug}` : " from all schools"}.` });
+    const text = `${(res.applications || []).length} admission application${(res.applications || []).length === 1 ? "" : "s"} loaded${slug ? ` for ${slug}` : " from all schools"}.`;
+    setAdmMsg({ ok: true, text });
+    return text;
   }
 
   async function toggleAdmission(school: DeveloperAdmissionSchool, level: "basic" | "shs", open: boolean) {
@@ -211,15 +216,17 @@ export function DeveloperConsole() {
     await loadAdmissions(admSlug, true);
   }
 
-  async function setAllAdmissions(open: boolean) {
+  async function setAllAdmissions(open: boolean): Promise<string> {
     const adminKey = vault.licenseApiKey.trim();
     if (!adminKey) {
-      setAdmMsg({ ok: false, text: "Enter the developer admin key in the Developer API vault below, press Save vault, then try again." });
-      return;
+      const text = "Enter the developer admin key in the Developer API vault below, press Save vault, then try again.";
+      setAdmMsg({ ok: false, text });
+      return text;
     }
     if (!admSchools.length) {
-      setAdmMsg({ ok: false, text: "Press Load admission records first, then use this button." });
-      return;
+      const text = "Press Load admission records first, then use this button.";
+      setAdmMsg({ ok: false, text });
+      return text;
     }
     setAdmBusy(true);
     setAdmMsg(null);
@@ -232,14 +239,14 @@ export function DeveloperConsole() {
     }
     setAdmBusy(false);
     if (!done) {
-      setAdmMsg({ ok: false, text: failed || "Could not change the admission status." });
-      return;
+      const text = failed || "Could not change the admission status.";
+      setAdmMsg({ ok: false, text });
+      return text;
     }
-    setAdmMsg({
-      ok: true,
-      text: `${done} school${done === 1 ? "" : "s"}: online admission is now ${open ? "open" : "closed"} for Basic and SHS.${failed ? ` Some schools failed: ${failed}` : ""}`,
-    });
+    const text = `${done} school${done === 1 ? "" : "s"}: online admission is now ${open ? "open" : "closed"} for Basic and SHS.${failed ? ` Some schools failed: ${failed}` : ""}`;
+    setAdmMsg({ ok: true, text });
     await loadAdmissions(admSlug, true);
+    return text;
   }
 
   async function uploadSample(kind: "aptitude" | "scheme", file: File | undefined) {
@@ -485,6 +492,148 @@ export function DeveloperConsole() {
     if (vault.licenseApiKey.trim()) void loadAdmissions("", true);
   }
 
+  /* ---------------- AI settings helper ---------------- */
+
+  async function aiDevSetAll(params: Record<string, unknown>): Promise<string> {
+    const text = await setAllAdmissions(Boolean(params.open));
+    if (/^(Enter the developer|Press Load|Could not)/i.test(text)) throw new Error(text);
+    return text;
+  }
+
+  async function aiDevLoad(): Promise<string> {
+    const text = await loadAdmissions("");
+    if (/^(Enter the developer|Could not)/i.test(text)) throw new Error(text);
+    return text;
+  }
+
+  async function aiDevSetSchool(params: Record<string, unknown>): Promise<string> {
+    const adminKey = vault.licenseApiKey.trim();
+    if (!adminKey) throw new Error("Enter the developer admin key in the helper card below, then press Save vault first.");
+    const name = String(params.school ?? params.slug ?? "").trim().toLowerCase();
+    if (!name) throw new Error("Say which school, by website address or school name.");
+    const match = admSchools.find((s) => s.slug.toLowerCase() === name || s.schoolName.toLowerCase().includes(name));
+    if (!match) throw new Error(`School "${name}" was not found. Load the admission records first or check the name.`);
+    const levelText = String(params.level ?? "all").trim().toLowerCase();
+    const level: "basic" | "shs" | "all" = levelText === "basic" || levelText === "basic school" ? "basic" : levelText === "shs" || levelText === "senior high" || levelText === "senior high school" ? "shs" : "all";
+    const open = Boolean(params.open);
+    setAdmBusy(true);
+    setAdmMsg(null);
+    const res = await setDeveloperAdmissionOpen(adminKey, match.slug, level, open);
+    setAdmBusy(false);
+    if (!res.ok) {
+      const text = res.error || "Could not change the admission status.";
+      setAdmMsg({ ok: false, text });
+      throw new Error(text);
+    }
+    const label = level === "all" ? "Basic and SHS" : level === "shs" ? "Senior High School" : "Basic School";
+    const text = `${match.schoolName}: ${label} online admission is now ${open ? "open" : "closed"}.`;
+    setAdmMsg({ ok: true, text });
+    await loadAdmissions(admSlug || "", true);
+    return text;
+  }
+
+  const VAULT_AI_KEYS = [
+    "supportName", "supportEmail", "supportPhone", "supportWhatsapp", "licenseServerUrl",
+    "emailFrom", "smsSenderId", "whatsappFrom", "updateFeedUrl", "notes",
+  ] as const;
+
+  function aiDevUpdateVault(params: Record<string, unknown>): string {
+    const next = { ...vault };
+    const changed: string[] = [];
+    for (const key of VAULT_AI_KEYS) {
+      if (typeof params[key] === "string") {
+        (next as unknown as Record<string, string>)[key] = String(params[key]).trim();
+        changed.push(key);
+      }
+    }
+    if (!changed.length) throw new Error("No vault field was given to change.");
+    setVault(next);
+    saveVault(next);
+    const text = `Developer vault saved in this browser: ${changed.join(", ")}.`;
+    setVaultMsg(text);
+    if (next.licenseApiKey.trim()) void loadAdmissions("", true);
+    return text;
+  }
+
+  async function aiDevIssueLicense(params: Record<string, unknown>): Promise<string> {
+    const adminKey = vault.licenseApiKey.trim();
+    if (!adminKey) throw new Error("Enter the developer admin key in the helper card below, then press Save vault first.");
+    const scope = String(params.scopeId ?? params.scope ?? "").trim();
+    if (!scope) throw new Error("Say the exact name the key is for.");
+    const planText = String(params.planId ?? params.plan ?? "school").trim().toLowerCase();
+    const chosen = LICENSE_PLANS.find((p) => p.id === planText || p.name.toLowerCase() === planText) ?? LICENSE_PLANS[0];
+    const buyerName = String(params.buyerName ?? "").trim();
+    const buyerContact = String(params.buyerContact ?? params.contact ?? "").trim();
+    setGenBusy(true);
+    const res = await issueLicenseKey(adminKey, { planId: chosen.id, scopeId: scope, buyerName, buyerContact });
+    setGenBusy(false);
+    if (!res.ok || !res.key) throw new Error(res.error || "Could not make the key.");
+    const expiresAt = res.expiresAt || "";
+    const row: IssuedKey = {
+      id: `lk${Date.now().toString(36)}`,
+      key: res.key,
+      planId: chosen.id,
+      scopeId: res.scopeId || scope,
+      buyerName,
+      buyerContact,
+      issuedAt: new Date().toISOString().slice(0, 10),
+      expiresAt,
+      revoked: false,
+    };
+    const nextList = [row, ...issued];
+    setIssued(nextList);
+    saveIssued(nextList);
+    setLastKey(res.key);
+    const text = `New ${res.plan || chosen.name} key signed for ${row.scopeId}. It expires on ${expiresAt}.`;
+    setGenMsg({ ok: true, text });
+    return text;
+  }
+
+  function localDeveloper(text: string): string | Promise<string> | null {
+    const t = text.trim();
+    let m: RegExpMatchArray | null;
+    if ((m = t.match(/^(open|close)\s+(?:online\s+)?admission(?:s)?\s+(?:for\s+)?all\s+schools?$/i))) {
+      return aiDevSetAll({ open: m[1].toLowerCase() === "open" });
+    }
+    if (/^(?:load|refresh)\s+admission(?:\s+records|\s+schools)?$/i.test(t)) return aiDevLoad();
+    if ((m = t.match(/^(open|close)\s+(basic|shs|senior\s+high(?:\s+school)?)\s+admission\s+(?:for|at)\s+(.+)$/i))) {
+      return aiDevSetSchool({ school: m[3], level: m[2], open: m[1].toLowerCase() === "open" });
+    }
+    if ((m = t.match(/^(open|close)\s+admission\s+(?:for|at)\s+(.+)$/i))) {
+      return aiDevSetSchool({ school: m[2], level: "all", open: m[1].toLowerCase() === "open" });
+    }
+    return null;
+  }
+
+  function developerAiContext(): string {
+    return JSON.stringify({
+      schools: admSchools.map((s) => ({ slug: s.slug, schoolName: s.schoolName, basicOpen: s.basicOpen ?? s.open, shsOpen: s.shsOpen ?? s.open })),
+      loadedApplications: admApps.length,
+      vault: {
+        supportName: vault.supportName,
+        supportEmail: vault.supportEmail,
+        supportPhone: vault.supportPhone,
+        supportWhatsapp: vault.supportWhatsapp,
+        licenseServerUrl: vault.licenseServerUrl,
+        emailFrom: vault.emailFrom,
+        smsSenderId: vault.smsSenderId,
+        whatsappFrom: vault.whatsappFrom,
+        updateFeedUrl: vault.updateFeedUrl,
+        notes: vault.notes,
+        hasDeveloperAdminKey: Boolean(vault.licenseApiKey.trim()),
+      },
+      licensePlans: LICENSE_PLANS.map((p) => ({ id: p.id, name: p.name, days: p.days, priceGhs: p.priceGhs })),
+    });
+  }
+
+  const developerAiActions = [
+    { id: "set_all_admissions", description: "Open or close online admission for every school", params: '{"open":boolean}', run: aiDevSetAll },
+    { id: "set_school_admission", description: "Open or close online admission for one school and level", params: '{"school":string,"level"?:"basic"|"shs"|"all","open":boolean}', run: aiDevSetSchool },
+    { id: "load_admissions", description: "Load the admission schools and applications from the server", run: aiDevLoad },
+    { id: "update_vault", description: "Change non-secret developer vault fields and save the vault in this browser", params: '{"supportName"?:string,"supportEmail"?:string,"supportPhone"?:string,"supportWhatsapp"?:string,"licenseServerUrl"?:string,"emailFrom"?:string,"smsSenderId"?:string,"whatsappFrom"?:string,"updateFeedUrl"?:string,"notes"?:string}', run: aiDevUpdateVault },
+    { id: "issue_license", description: "Make a signed offline license key for a buyer", params: '{"planId":"school"|"district"|"region"|string,"scopeId":string,"buyerName"?:string,"buyerContact"?:string}', run: aiDevIssueLicense },
+  ];
+
   const statusText = "Developer · full access";
   const payBadgeTone = payConfig?.ready ? "green" : payConfig ? "amber" : "neutral";
   const payBadgeText = !payConfig ? "Checking…" : payConfig.ready ? (payConfig.liveMode ? "Live · ready" : payConfig.testMode ? "Test mode · ready" : "Ready") : "Not ready";
@@ -504,6 +653,20 @@ export function DeveloperConsole() {
       <div className="alert alert-info">
         <strong>This computer:</strong> {statusText}. Device ID: {getDeviceId()}.
       </div>
+
+      <SettingsAI
+        area="Developer Console"
+        intro="Ask in plain words to open or close admission for schools, load admission records, update developer contact details or make a license key."
+        getContext={developerAiContext}
+        actions={developerAiActions}
+        suggestions={[
+          "Load admission records",
+          "Open admission for all schools",
+          "Close SHS admission for shacomputec-basic-school",
+          "Set developer support email to support@shacomputec.com",
+        ]}
+        local={localDeveloper}
+      />
 
       <div className="grid grid-2">
         <Card>

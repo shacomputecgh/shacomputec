@@ -5,6 +5,7 @@ import { useStore } from "../lib/StoreContext";
 import { readPortalLevel } from "../lib/level";
 import { useI18n } from "../lib/language";
 import { Badge, Card, CardHead, Field, PageHead } from "../components/ui";
+import SettingsAI from "../components/SettingsAI";
 import { SchoolLanding } from "../components/SchoolLanding";
 import { prepareImage } from "../lib/image";
 import {
@@ -184,11 +185,12 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cleanSlug, storedKey]);
 
-  async function setAdmissionOpen(which: AdmissionLevel, open: boolean) {
-    if (admBusy) return;
+  async function setAdmissionOpen(which: AdmissionLevel, open: boolean): Promise<{ ok: boolean; text: string }> {
+    if (admBusy) return { ok: false, text: "Another admission change is still saving. Try again in a moment." };
     if (!storedKey) {
-      setAdmMsg({ ok: false, text: "Publish the website in this browser first. Then you can open or close online admission." });
-      return;
+      const text = "Publish the website in this browser first. Then you can open or close online admission.";
+      setAdmMsg({ ok: false, text });
+      return { ok: false, text };
     }
     setAdmBusy(which);
     setAdmMsg(null);
@@ -197,14 +199,14 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     const res = await adminAdmission<{ settings?: unknown }>(cleanSlug, storedKey, { action: "save-settings", settings: next });
     setAdmBusy("");
     if (!res.ok) {
-      setAdmMsg({ ok: false, text: res.error || "Could not change the admission status. Check your internet connection and try again." });
-      return;
+      const text = res.error || "Could not change the admission status. Check your internet connection and try again.";
+      setAdmMsg({ ok: false, text });
+      return { ok: false, text };
     }
     setAdmSettings(normalizeAdmissionSettings(res.settings) || next);
-    setAdmMsg({
-      ok: true,
-      text: `${ADMISSION_LEVEL_NAMES[which]} online admission is now ${open ? "open" : "closed"}.`,
-    });
+    const text = `${ADMISSION_LEVEL_NAMES[which]} online admission is now ${open ? "open" : "closed"}.`;
+    setAdmMsg({ ok: true, text });
+    return { ok: true, text };
   }
 
   function setSchoolField(key: "name" | "motto" | "logo", value: string) {
@@ -259,15 +261,16 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     });
   }
 
-  async function publishNow() {
-    if (busy) return;
+  async function publishNow(): Promise<string> {
+    if (busy) return "Another website action is still running. Try again in a moment.";
     setBusy("publish");
     setMsg(null);
     const slug = slugify(form.slug);
     if (slug.length < 2) {
       setBusy("");
-      setMsg({ ok: false, text: "Enter a website address with at least 2 letters or numbers." });
-      return;
+      const text = "Enter a website address with at least 2 letters or numbers.";
+      setMsg({ ok: false, text });
+      return text;
     }
     const local: WebsiteSettings = { ...form, slug, published: saved.published && slug === saved.slug };
     const data = buildPublicSite({ ...db, website: { ...local, published: true } });
@@ -276,13 +279,16 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     setBusy("");
     if (!res.ok) {
       storeLocal(local);
-      setMsg({ ok: false, text: res.error || "Could not publish the website. Try again." });
-      return;
+      const text = res.error || "Could not publish the website. Try again.";
+      setMsg({ ok: false, text });
+      return text;
     }
     const published: WebsiteSettings = { ...local, published: true, updatedAt: res.updatedAt || new Date().toISOString() };
     storeLocal(published);
     setKeyTick((n) => n + 1);
-    setMsg({ ok: true, text: `Website published. Anyone with the link can open it now: ${publicSiteUrl(slug)}` });
+    const text = `Website published. Anyone with the link can open it now: ${publicSiteUrl(slug)}`;
+    setMsg({ ok: true, text });
+    return text;
   }
 
   async function removeFromServer() {
@@ -380,6 +386,156 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     set("leaders", leaders);
   }
 
+  /* ---------------- AI settings helper ---------------- */
+
+  const TEXT_WEBSITE_FIELDS = [
+    "tagline", "headline", "welcome", "about", "history", "mission", "vision", "values", "admissions",
+    "email", "phone", "address", "hours", "headName", "headMessage", "facebook", "instagram", "whatsapp",
+  ] as const;
+  const BOOL_WEBSITE_FIELDS = ["showNotices", "showEvents", "showGallery", "showStaff"] as const;
+
+  function aiUpdateWebsite(params: Record<string, unknown>): string {
+    const patch: Partial<WebsiteSettings> = {};
+    const changed: string[] = [];
+    for (const key of TEXT_WEBSITE_FIELDS) {
+      if (typeof params[key] === "string") {
+        (patch as Record<string, unknown>)[key] = String(params[key]).trim();
+        changed.push(key);
+      }
+    }
+    for (const key of BOOL_WEBSITE_FIELDS) {
+      if (typeof params[key] === "boolean") {
+        (patch as Record<string, unknown>)[key] = params[key];
+        changed.push(key);
+      }
+    }
+    if (!changed.length) throw new Error("No website field was given to change.");
+    storeLocal({ ...form, ...patch });
+    const text = `Website saved on this computer: ${changed.join(", ")}. Press Publish website to put the changes on the public link.`;
+    setMsg({ ok: true, text });
+    return text;
+  }
+
+  function aiUpdateIdentity(params: Record<string, unknown>): string {
+    const changed: string[] = [];
+    if (typeof params.name === "string" && params.name.trim()) {
+      setSchoolField("name", params.name.trim());
+      changed.push("school name");
+    }
+    if (typeof params.motto === "string") {
+      setSchoolField("motto", params.motto.trim());
+      changed.push("motto");
+    }
+    if (!changed.length) throw new Error("Say the new school name or motto.");
+    const text = `Saved the ${changed.join(" and ")}.`;
+    setMsg({ ok: true, text });
+    return text;
+  }
+
+  async function aiSetAdmission(params: Record<string, unknown>): Promise<string> {
+    const levelText = String(params.level ?? "").trim().toLowerCase();
+    const which: AdmissionLevel | null = levelText === "basic" || levelText === "basic school" ? "basic" : levelText === "shs" || levelText === "senior high" || levelText === "senior high school" ? "shs" : null;
+    if (!which) throw new Error("Say basic or shs for the admission level.");
+    const outcome = await setAdmissionOpen(which, Boolean(params.open));
+    if (!outcome.ok) throw new Error(outcome.text);
+    return outcome.text;
+  }
+
+  async function aiPublish(): Promise<string> {
+    return publishNow();
+  }
+
+  function localWebsite(text: string): string | Promise<string> | null {
+    const t = text.trim();
+    let m: RegExpMatchArray | null;
+    const fields: Record<string, string> = {
+      "tagline": "tagline",
+      "headline": "headline",
+      "home headline": "headline",
+      "welcome": "welcome",
+      "welcome text": "welcome",
+      "about": "about",
+      "about the school": "about",
+      "history": "history",
+      "school history": "history",
+      "mission": "mission",
+      "vision": "vision",
+      "core values": "values",
+      "values": "values",
+      "admissions message": "admissions",
+      "email": "email",
+      "phone": "phone",
+      "address": "address",
+      "opening hours": "hours",
+      "hours": "hours",
+      "head teacher name": "headName",
+      "headteacher name": "headName",
+      "head teacher message": "headMessage",
+      "headteacher message": "headMessage",
+      "whatsapp number": "whatsapp",
+      "whatsapp": "whatsapp",
+      "facebook link": "facebook",
+      "facebook": "facebook",
+      "instagram link": "instagram",
+      "instagram": "instagram",
+    };
+    const keys = Object.keys(fields)
+      .sort((a, b) => b.length - a.length)
+      .map((k) => k.replace(/\s+/g, "\\s+"))
+      .join("|");
+    if ((m = t.match(new RegExp(`^(?:set\\s+|change\\s+|update\\s+)?(?:the\\s+)?(${keys})\\s+(?:to|is)\\s+([\\s\\S]+)$`, "i")))) {
+      const key = fields[m[1].toLowerCase().replace(/\s+/g, " ")];
+      if (key) return aiUpdateWebsite({ [key]: m[2] });
+    }
+    if ((m = t.match(/^(show|hide|turn\s+(?:on|off))\s+(?:the\s+)?(notices|events|photo\s+gallery|gallery|teachers?\s+list|staff)(?:\s+on\s+the\s+website)?$/i))) {
+      const on = /^(show|turn on)/i.test(m[1]);
+      const what = m[3].toLowerCase();
+      const key = what.startsWith("notice") ? "showNotices" : what.startsWith("event") ? "showEvents" : what.includes("gallery") ? "showGallery" : "showStaff";
+      return aiUpdateWebsite({ [key]: on });
+    }
+    if ((m = t.match(/^(open|close)\s+(basic|shs|senior\s+high(?:\s+school)?)\s+admission$/i))) {
+      return aiSetAdmission({ level: m[2], open: m[1].toLowerCase() === "open" });
+    }
+    if (/^publish(?:\s+the)?\s+website$/i.test(t)) return aiPublish();
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?school\s+name\s+(?:to|is)\s+(.+)$/i))) return aiUpdateIdentity({ name: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?(?:school\s+)?motto\s+(?:to|is)\s+(.+)$/i))) return aiUpdateIdentity({ motto: m[1] });
+    return null;
+  }
+
+  function websiteAiContext(): string {
+    const { gallery: _gallery, heroImage: _hero, leaders: _leaders, ...plain } = form;
+    return JSON.stringify({
+      ...plain,
+      galleryCount: gallery.length,
+      leaderCount: form.leaders.length,
+      savedOnThisComputer: !dirty,
+      admission: { basicOpen: levelConfig(admSettings, "basic").open, shsOpen: levelConfig(admSettings, "shs").open },
+      canChangeAdmission: Boolean(storedKey),
+    });
+  }
+
+  const websiteAiActions = [
+    {
+      id: "update_website",
+      description: "Change website text or visibility switches and save them on this computer",
+      params: '{"tagline"?:string,"headline"?:string,"welcome"?:string,"about"?:string,"history"?:string,"mission"?:string,"vision"?:string,"values"?:string,"admissions"?:string,"email"?:string,"phone"?:string,"address"?:string,"hours"?:string,"headName"?:string,"headMessage"?:string,"facebook"?:string,"instagram"?:string,"whatsapp"?:string,"showNotices"?:boolean,"showEvents"?:boolean,"showGallery"?:boolean,"showStaff"?:boolean}',
+      run: aiUpdateWebsite,
+    },
+    {
+      id: "update_school_identity",
+      description: "Change the school name or motto shown on the website",
+      params: '{"name"?:string,"motto"?:string}',
+      run: aiUpdateIdentity,
+    },
+    {
+      id: "set_admission",
+      description: "Open or close online admission for Basic or SHS",
+      params: '{"level":"basic"|"shs","open":boolean}',
+      run: aiSetAdmission,
+    },
+    { id: "publish_website", description: "Publish the saved website changes to the public link", run: aiPublish },
+  ];
+
   const leaderLines = form.leaders.map((leader) => [leader.name, leader.role, leader.note ?? ""].filter(Boolean).join(" | ")).join("\n");
   const actions = (
     <>
@@ -409,6 +565,20 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
       )}
 
       {msg ? <div className={`alert ${msg.ok ? "alert-info" : "alert-error"}`} style={{ marginBottom: 14 }}>{msg.text}</div> : null}
+
+      <SettingsAI
+        area="School Website settings"
+        intro="Ask in plain words to change website words, contact details, visibility switches or admission open and close. Saved changes go live after you publish."
+        getContext={websiteAiContext}
+        actions={websiteAiActions}
+        suggestions={[
+          "Set headline to Welcome to our school",
+          "Show notices on the website",
+          "Close SHS admission",
+          "Publish website",
+        ]}
+        local={localWebsite}
+      />
 
       <div className="website-admin-grid">
         <Card>

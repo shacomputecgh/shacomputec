@@ -5,6 +5,7 @@ import { draftAdmissionText } from "../lib/workAI";
 import type { DB, User } from "../lib/types";
 import { resolveWatermark } from "../lib/watermark";
 import { Badge, Card, CardHead, PageHead } from "../components/ui";
+import SettingsAI from "../components/SettingsAI";
 import { AdmissionFormSheets, AdmissionRegisterSheets, SheetModal } from "../components/AdmissionSheets";
 import { clearPublishKey, getPublishKey, setPublishKey, slugify, publishWebsite, buildPublicSite, loadPublishedWebsite } from "../lib/website";
 import {
@@ -337,6 +338,10 @@ export function AdmissionAdmin() {
   const [loadError, setLoadError] = useState("");
   const [apps, setApps] = useState<AdmissionSummary[]>([]);
   const [settings, setSettings] = useState<AdmissionSettings | null>(null);
+  const settingsRef = useRef<AdmissionSettings | null>(null);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -771,6 +776,181 @@ export function AdmissionAdmin() {
     setMsg({ ok: true, text: "Admission settings saved on the school server. The public admission portal uses them now." });
   }
 
+  /** Save a full settings object from the AI helper, then show the result. */
+  async function applyAiSettings(nextSettings: AdmissionSettings, successText: string): Promise<string> {
+    const payload = cleanedSettings(nextSettings);
+    for (const [label, list] of [
+      ["Basic School", payload.basic.classes],
+      ["Senior High School", payload.shs.classes],
+    ] as const) {
+      if (!list.length) throw new Error(`${label} needs at least one class.`);
+      const names = list.map((c) => c.name.toLowerCase());
+      if (new Set(names).size !== names.length) throw new Error(`${label} has two classes with the same name. Use a different name for each class.`);
+    }
+    const res = await adminAdmission<{ settings?: unknown }>(slug, key, { action: "save-settings", settings: payload });
+    if (!res.ok) throw new Error(res.error || "Could not save the admission settings.");
+    const savedNext = normalizeAdmissionSettings(res.settings) || payload;
+    settingsRef.current = savedNext;
+    setSettings(savedNext);
+    setSettingsSaved(true);
+    setSettingsDirty(false);
+    saveAdmissionBackup(slug, savedNext, apps);
+    setMsg({ ok: true, text: successText });
+    return successText;
+  }
+
+  function aiLevelName(value: unknown): AdmissionLevel | "all" {
+    const text = String(value ?? "").trim().toLowerCase();
+    if (text === "basic" || text === "basic school") return "basic";
+    if (text === "shs" || text === "senior high" || text === "senior high school") return "shs";
+    if (text === "all" || text === "both") return "all";
+    throw new Error("Say basic, shs or all.");
+  }
+
+  function aiIsoDate(text: string): string {
+    const t = text.trim();
+    if (!t) return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+    const m = t.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    throw new Error("Use a date in the form 2026-12-31.");
+  }
+
+  async function aiSetOpen(params: Record<string, unknown>): Promise<string> {
+    const base = settingsRef.current;
+    if (!base) throw new Error("Admission settings are not loaded yet.");
+    const which = aiLevelName(params.level);
+    const open = Boolean(params.open);
+    const next: AdmissionSettings = { ...base, basic: { ...base.basic }, shs: { ...base.shs } };
+    if (which === "basic" || which === "all") next.basic = { ...next.basic, open };
+    if (which === "shs" || which === "all") next.shs = { ...next.shs, open };
+    const label = which === "all" ? "Basic and SHS" : ADMISSION_LEVEL_NAMES[which];
+    const past = open
+      ? (which === "basic" || which === "all" ? next.basic.deadline : "") && todayISO() > next.basic.deadline
+        ? " The Basic deadline has passed, so parents still cannot apply until it is changed."
+        : ""
+      : "";
+    const pastShs = open && which !== "basic" && next.shs.deadline && todayISO() > next.shs.deadline
+      ? " The SHS deadline has passed, so parents still cannot apply until it is changed."
+      : "";
+    return applyAiSettings(next, `${label} admissions are now ${open ? "open" : "closed"}.${past}${pastShs}`);
+  }
+
+  async function aiUpdateLevel(params: Record<string, unknown>): Promise<string> {
+    const base = settingsRef.current;
+    if (!base) throw new Error("Admission settings are not loaded yet.");
+    const level = aiLevelName(params.level);
+    if (level === "all") throw new Error("Say basic or shs for this change.");
+    const config = { ...base[level] };
+    const changed: string[] = [];
+    const fields = ["academicYear", "deadline", "reportingDate", "reportingTime", "requirements", "instructions", "offerNote"] as const;
+    for (const key of fields) {
+      if (typeof params[key] !== "string") continue;
+      let value = String(params[key]).trim();
+      if (key === "deadline" || key === "reportingDate") value = aiIsoDate(value);
+      (config as unknown as Record<string, string>)[key] = value;
+      changed.push(key);
+    }
+    if (!changed.length) throw new Error("No admission setting was given to change.");
+    const next: AdmissionSettings = { ...base, [level]: config };
+    return applyAiSettings(next, `${ADMISSION_LEVEL_NAMES[level]} settings saved: ${changed.join(", ")}. Changes are live on the admission portal now.`);
+  }
+
+  async function aiSetCapacity(params: Record<string, unknown>): Promise<string> {
+    const base = settingsRef.current;
+    if (!base) throw new Error("Admission settings are not loaded yet.");
+    const level = aiLevelName(params.level);
+    if (level === "all") throw new Error("Say basic or shs for capacity.");
+    const className = String(params.className ?? params.class ?? "").trim();
+    const capacity = Math.max(0, Number(params.capacity) || 0);
+    if (!className) throw new Error("Say the class name.");
+    const match = base[level].classes.find((c) => c.name.toLowerCase() === className.toLowerCase());
+    if (!match) throw new Error(`Class "${className}" was not found in ${ADMISSION_LEVEL_NAMES[level]}.`);
+    const config = { ...base[level], classes: base[level].classes.map((c) => (c.name === match.name ? { ...c, capacity } : c)) };
+    const next: AdmissionSettings = { ...base, [level]: config };
+    return applyAiSettings(next, `${match.name} capacity is now ${capacity}. Vacancies are capacity minus approved applications.`);
+  }
+
+  async function aiSetProgramme(params: Record<string, unknown>): Promise<string> {
+    const base = settingsRef.current;
+    if (!base) throw new Error("Admission settings are not loaded yet.");
+    const name = String(params.programme ?? "").trim();
+    if (!name) throw new Error("Say the programme name.");
+    const match = base.shs.programmes.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!match) throw new Error(`Programme "${name}" was not found.`);
+    const enabled = typeof params.enabled === "boolean" ? params.enabled : true;
+    const next: AdmissionSettings = {
+      ...base,
+      shs: { ...base.shs, programmes: base.shs.programmes.map((p) => (p.name === match.name ? { ...p, enabled } : p)) },
+    };
+    return applyAiSettings(next, `${match.name} programme is now ${enabled ? "offered" : "not offered"} on the SHS admission portal.`);
+  }
+
+  async function aiSetMaxFile(params: Record<string, unknown>): Promise<string> {
+    const base = settingsRef.current;
+    if (!base) throw new Error("Admission settings are not loaded yet.");
+    const mb = Math.min(8, Math.max(1, Number(params.mb ?? params.maxFileMb ?? params.size) || 0));
+    if (!mb) throw new Error("Give a size between 1 and 8 MB.");
+    const next: AdmissionSettings = { ...base, maxFileMb: mb };
+    return applyAiSettings(next, `Upload file size limit is now ${mb} MB per file.`);
+  }
+
+  function localAdmission(text: string): string | Promise<string> | null {
+    const t = text.trim();
+    let m: RegExpMatchArray | null;
+    if ((m = t.match(/^(open|close|lock)\s+(?:the\s+)?(basic|shs|senior high(?: school)?|all)(?:\s+(?:admission|admissions|admission portal))?$/i))) {
+      const levelText = m[2].toLowerCase();
+      const level = levelText === "basic" ? "basic" : levelText === "all" ? "all" : "shs";
+      return aiSetOpen({ level, open: m[1].toLowerCase() === "open" });
+    }
+    if ((m = t.match(/^(?:set\s+|change\s+)?(basic|shs|senior high(?: school)?)\s+(?:admission\s+)?deadline\s+(?:to|is)\s+(.+)$/i))) {
+      return aiUpdateLevel({ level: m[1], deadline: m[2] });
+    }
+    if ((m = t.match(/^(?:set\s+|change\s+)?(basic|shs|senior high(?: school)?)\s+academic year\s+(?:to|is)\s+(.+)$/i))) {
+      return aiUpdateLevel({ level: m[1], academicYear: m[2] });
+    }
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?max(?:imum)?\s+(?:upload\s+)?file\s+size\s+(?:limit\s+)?(?:to|is)?\s*(\d+)\s*mb$/i))) {
+      return aiSetMaxFile({ mb: Number(m[1]) });
+    }
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?capacity\s+(?:for\s+)?(.+?)\s+(?:in|for)\s+(basic|shs|senior high(?: school)?)\s+(?:to|is)\s+(\d+)$/i))) {
+      return aiSetCapacity({ level: m[2], className: m[1], capacity: Number(m[3]) });
+    }
+    if ((m = t.match(/^(offer|enable|add)\s+(?:the\s+)?(.+?)\s+programme$/i))) {
+      return aiSetProgramme({ programme: m[2], enabled: true });
+    }
+    if ((m = t.match(/^(remove|disable|stop)\s+(?:the\s+)?(.+?)\s+programme$/i))) {
+      return aiSetProgramme({ programme: m[2], enabled: false });
+    }
+    return null;
+  }
+
+  function admissionAiContext(): string {
+    const current = settingsRef.current;
+    if (!current) return "{}";
+    const summary = (config: AdmissionLevelSettings) => ({
+      open: config.open,
+      academicYear: config.academicYear,
+      deadline: config.deadline,
+      reportingDate: config.reportingDate,
+      reportingTime: config.reportingTime,
+      classes: config.classes,
+    });
+    return JSON.stringify({
+      maxFileMb: current.maxFileMb,
+      basic: summary(current.basic),
+      shs: { ...summary(current.shs), programmes: current.shs.programmes.map((p) => ({ name: p.name, enabled: p.enabled })) },
+      editableTextFields: ["requirements", "instructions", "offerNote"],
+    });
+  }
+
+  const admissionAiActions = [
+    { id: "set_level_open", description: "Open or close online admission for Basic, SHS or both", params: '{"level":"basic"|"shs"|"all","open":boolean}', run: aiSetOpen },
+    { id: "update_level", description: "Change an admission setting for Basic or SHS (academicYear YYYY/YYYY, deadline YYYY-MM-DD, reportingDate YYYY-MM-DD, reportingTime, requirements text, instructions text, offerNote text)", params: '{"level":"basic"|"shs","academicYear"?:string,"deadline"?:string,"reportingDate"?:string,"reportingTime"?:string,"requirements"?:string,"instructions"?:string,"offerNote"?:string}', run: aiUpdateLevel },
+    { id: "set_capacity", description: "Set the capacity of one admission class", params: '{"level":"basic"|"shs","className":string,"capacity":number}', run: aiSetCapacity },
+    { id: "set_programme", description: "Offer or remove one SHS programme on the admission portal", params: '{"programme":string,"enabled":boolean}', run: aiSetProgramme },
+    { id: "set_max_file_mb", description: "Set the upload file size limit in MB (1 to 8)", params: '{"mb":number}', run: aiSetMaxFile },
+  ];
+
   async function uploadTemplateFile(level: AdmissionLevel, file: File | undefined) {
     if (!file || templateBusy) return;
     setTemplateMsg(null);
@@ -1197,6 +1377,19 @@ export function AdmissionAdmin() {
             {!settingsSaved ? (
               <div className="alert alert-info">This is the first setup. Check the classes, programmes, deadlines and academic year, then press <strong>Save settings</strong>.</div>
             ) : null}
+            <SettingsAI
+              area="Admission settings"
+              intro="Ask in plain words to open or close admission, set deadlines, capacity, programmes or the upload size limit. Changes save on the school server at once."
+              getContext={admissionAiContext}
+              actions={admissionAiActions}
+              suggestions={[
+                "Open SHS admission",
+                "Close all admissions",
+                "Set SHS deadline to 2027-03-31",
+                "Set SHS 1 (Placement) capacity to 120",
+              ]}
+              local={localAdmission}
+            />
             <Card>
               <div className="adm-settings-top">
                 <div>

@@ -64,6 +64,30 @@ export default function ReportCard({
   // A KG class has classwork and exam, each out of 50. It sits no SBA paper.
   const isKg = schoolClass?.level === "KG";
   const isShs = schoolClass?.level === "SHS";
+  // SHS report sheets always name the programme. Older classes may not have it
+  // saved yet, so read it from the class name, stream or elective subjects.
+  const programme = (() => {
+    if (!isShs || !schoolClass) return "";
+    const saved = schoolClass.programme?.trim();
+    if (saved) return saved;
+    const text = schoolClass.name.toLowerCase();
+    const ids = schoolClass.electives ?? [];
+    if (/science/.test(text)) return "Science";
+    if (/business|commerce|account/.test(text)) return "Business";
+    if (/art/.test(text)) return "General Arts";
+    if (/technical|vocational|tvet/.test(text)) return "Technical & Vocational";
+    if (/home/.test(text)) return "Home Economics";
+    if (ids.some((id) => ["phy", "chem", "bio", "emat"].includes(id))) return "Science";
+    if (ids.some((id) => ["acc", "bus", "econ"].includes(id))) return "Business";
+    if (ids.some((id) => ["hist", "liteng", "gov", "geog", "crs"].includes(id))) return "General Arts";
+    if (/^shs\s*\d/i.test(schoolClass.name.trim())) {
+      const letter = schoolClass.stream || schoolClass.name.trim().match(/[A-D]$/)?.[0];
+      if (letter === "A") return "Science";
+      if (letter === "B") return "Business";
+      if (letter === "C") return "General Arts";
+    }
+    return "";
+  })();
   // SHS report sheets use the WAEC WASSCE letters (A1 to F9).
   const gradeOf = (total: number): { grade: number; label: string; remark: string } => {
     if (isShs) return wasceGrade(total);
@@ -255,8 +279,8 @@ export default function ReportCard({
           <div className="sheet-head">
             <h1>Student Performance Report</h1>
             <h2>{school.name}</h2>
-            {isShs && schoolClass?.programme ? (
-              <div className="sheet-place"><span>Programme: <b>{schoolClass.programme}</b></span></div>
+            {isShs ? (
+              <div className="sheet-place"><span>Programme: <b>{programme || "Not set"}</b></span></div>
             ) : null}
             <div className="sheet-place">
               <span>District: <b>{school.district || "—"}</b></span>
@@ -285,9 +309,10 @@ export default function ReportCard({
           <span>NEXT TERM BEGINS <b>{termDates?.nextTermDate || school.nextTermDate || "—"}</b></span>
         </div>
 
-        <div className="sheet-band sheet-three">
+        <div className={`sheet-band sheet-three${isShs ? " sheet-four" : ""}`}>
           <span>STUDENT NAME <b>{student.name}</b></span>
           <span>CLASS <b>{schoolClass ? displayClass(db, schoolClass) : "—"}</b></span>
+          {isShs ? <span>PROGRAMME <b>{programme || "Not set"}</b></span> : null}
           <span>POSITION <b>{position && average > 0 ? `${position.position} of ${classSize}` : "—"}</b></span>
         </div>
 

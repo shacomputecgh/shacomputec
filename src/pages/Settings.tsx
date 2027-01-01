@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useStore } from "../lib/StoreContext";
 import { GRADE_NAMES, SHS_CORE_SUBJECTS, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass, subjectsForClass } from "../lib/store";
 import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
+import SettingsAI from "../components/SettingsAI";
 import { SHS_PROGRAMMES } from "../lib/types";
 import type { ClassLevel, PrintWatermark, School } from "../lib/types";
 
@@ -344,14 +345,178 @@ export default function Settings() {
 
   const previewName = form.stream ? `${baseClassName(form.name.trim())}${form.stream}` : form.name.trim();
 
+  /* ---------------- AI settings helper ---------------- */
+
+  function aiUpdateSchool(params: Record<string, unknown>): string {
+    const next: School = { ...school };
+    const changed: string[] = [];
+    const textKeys = ["name", "motto", "address", "phone", "district", "region", "vacationDate", "nextTermDate", "academicYear"] as const;
+    for (const key of textKeys) {
+      const value = params[key];
+      if (typeof value === "string") {
+        const clean = value.trim();
+        if (key === "name" && !clean) throw new Error("The school name cannot be empty.");
+        (next as unknown as Record<string, unknown>)[key] = clean;
+        changed.push(`${key} = ${clean || "(empty)"}`);
+      }
+    }
+    if (params.term !== undefined) {
+      const term = Number(params.term);
+      if (![1, 2, 3].includes(term)) throw new Error("Term must be 1, 2 or 3.");
+      next.term = term;
+      changed.push(`term = ${term}`);
+    }
+    if (!changed.length) throw new Error("No school detail was given to change.");
+    if (!next.name.trim()) throw new Error("The school name cannot be empty.");
+    setSchool(next);
+    update((current) => ({ ...current, school: { ...current.school, ...next, name: next.name.trim() } }));
+    setSaved(true);
+    setError("");
+    return `School details saved: ${changed.join(", ")}.`;
+  }
+
+  function aiSetFee(params: Record<string, unknown>): string {
+    const name = String(params.className ?? params.class ?? "").trim();
+    const fee = Number(params.fee);
+    if (!name) throw new Error("Say which class gets the new fee.");
+    if (!Number.isFinite(fee) || fee < 0) throw new Error("The term fee must be zero or more.");
+    const match = db.classes.find(
+      (c) => c.id === name || displayClass(db, c).toLowerCase() === name.toLowerCase() || c.name.toLowerCase() === name.toLowerCase()
+    );
+    if (!match) throw new Error(`Class "${name}" was not found.`);
+    update((current) => ({ ...current, classes: current.classes.map((c) => (c.id === match.id ? { ...c, fee } : c)) }));
+    return `Term fee for ${displayClass(db, match)} is now GH₵ ${fee}.`;
+  }
+
+  function aiWatermark(params: Record<string, unknown>): string {
+    const base = resolveWatermark(school);
+    const kind = params.kind === "logo" || params.kind === "picture" || params.kind === "text" ? params.kind : base.kind;
+    const opacity = params.opacity !== undefined ? Math.min(WATERMARK_MAX_OPACITY, Math.max(WATERMARK_MIN_OPACITY, Number(params.opacity) || base.opacity)) : base.opacity;
+    const nextWm: PrintWatermark = {
+      ...base,
+      text: school.watermark?.text ?? base.text,
+      image: school.watermark?.image ?? "",
+      kind,
+      opacity,
+      enabled: typeof params.enabled === "boolean" ? params.enabled : base.enabled,
+    };
+    if (typeof params.text === "string") nextWm.text = params.text;
+    const next: School = { ...school, watermark: nextWm };
+    setSchool(next);
+    update((current) => ({ ...current, school: { ...current.school, watermark: nextWm } }));
+    setSaved(true);
+    setError("");
+    return `Print watermark is now ${nextWm.enabled ? `on (${nextWm.kind}, ${nextWm.opacity}% ink)` : "off"}.`;
+  }
+
+  function localSettings(text: string): string | null {
+    const t = text.trim();
+    let m: RegExpMatchArray | null;
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?school name\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ name: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?motto\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ motto: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?(?:school\s+)?address\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ address: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?(?:school\s+)?phone\s+(?:number\s+)?(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ phone: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?district\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ district: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?region\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ region: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?academic year\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ academicYear: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?current term\s+(?:to|is)\s+([123])\b/i))) return aiUpdateSchool({ term: Number(m[1]) });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?term\s+(?:to|is)\s+([123])\b/i))) return aiUpdateSchool({ term: Number(m[1]) });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?vacation date\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ vacationDate: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?next term(?: begins| starts| date)?\s+(?:to|is)\s+(.+)$/i))) return aiUpdateSchool({ nextTermDate: m[1] });
+    if ((m = t.match(/^(?:set\s+|change\s+)?(?:the\s+)?(?:term\s+)?fee\s+(?:for\s+)?(.+?)\s+(?:to|is|=)\s*(?:gh₵|ghs|₵)?\s*([\d,.]+)$/i))) return aiSetFee({ className: m[1], fee: Number(m[2].replace(/,/g, "")) });
+    if ((m = t.match(/^(?:turn\s+)?(on|off)\s+(?:the\s+)?(?:print\s+)?watermark$/i))) return aiWatermark({ enabled: m[1].toLowerCase() === "on" });
+    if (/^watermark\s+(on|off)$/i.test(t)) return aiWatermark({ enabled: t.toLowerCase().endsWith("on") });
+    if (/^add shs classes$/i.test(t)) {
+      if (!isShs) return "This is the Basic system. Sign in to the SHS system to add SHS classes.";
+      addSeniorClasses();
+      return "SHS 1A to SHS 3C classes were added.";
+    }
+    return null;
+  }
+
+  function aiContext(): string {
+    const { logo: _logo, watermark: _watermark, ...plain } = school;
+    return JSON.stringify({
+      system: isShs ? "Senior High School" : "Basic School",
+      school: plain,
+      watermark: { enabled: wm.enabled, kind: wm.kind, text: wm.text, opacity: wm.opacity },
+      classes: db.classes.map((c) => ({ className: displayClass(db, c), level: c.level, fee: c.fee })),
+    });
+  }
+
+  const aiActions = [
+    {
+      id: "update_school",
+      description: "Change one or more school details and save them",
+      params: '{"name"?:string,"motto"?:string,"address"?:string,"phone"?:string,"district"?:string,"region"?:string,"vacationDate"?:string,"nextTermDate"?:string,"academicYear"?:string,"term"?:1|2|3}',
+      run: aiUpdateSchool,
+    },
+    {
+      id: "set_class_fee",
+      description: "Set the term fee for one class",
+      params: '{"className":string,"fee":number}',
+      run: aiSetFee,
+    },
+    {
+      id: "set_watermark",
+      description: "Turn the print watermark on or off, or change its style, words or ink strength",
+      params: '{"enabled"?:boolean,"kind"?:"logo"|"picture"|"text","text"?:string,"opacity"?:number}',
+      run: aiWatermark,
+    },
+    {
+      id: "add_shs_classes",
+      description: "Add SHS 1A to SHS 3C classes in the SHS system",
+      run: () => {
+        if (!isShs) throw new Error("This is the Basic system. SHS classes can be added only in the SHS system.");
+        addSeniorClasses();
+        return "SHS 1A to SHS 3C classes were added.";
+      },
+    },
+  ];
+
+  const navItems = [
+    { id: "settings-school", label: "School details" },
+    { id: "settings-classes", label: "Classes and fees" },
+    ...(isAdmin ? [{ id: "settings-paystack", label: "Payments" }, { id: "settings-idcards", label: "ID cards" }] : []),
+    { id: "settings-license", label: "License" },
+    ...(isAdmin ? [{ id: "settings-cloud", label: "Cloud save" }] : []),
+    { id: "settings-data", label: "Data" },
+  ];
+  function jumpTo(id: string) {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   return (
     <>
       <PageHead title="Admin Settings" subtitle="School details, classes, fee amounts, license and data." />
 
       {error ? <div className="alert alert-error">{error}</div> : null}
 
+      <SettingsAI
+        area="Admin Settings"
+        intro="Ask in plain words to change school details, term fees or the watermark. Changes are saved at once."
+        getContext={aiContext}
+        actions={aiActions}
+        suggestions={[
+          "Set current term to 2",
+          "Change the school phone to 024 000 0000",
+          "Set the fee for Primary 4A to 350",
+          "Turn the watermark on",
+        ]}
+        local={localSettings}
+      />
+
+      <nav className="settings-nav no-print" aria-label="Settings sections">
+        <span>Jump to</span>
+        {navItems.map((item) => (
+          <button key={item.id} type="button" onClick={() => jumpTo(item.id)}>
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
       <div className="grid grid-2">
-        <Card>
+        <Card id="settings-school">
           <CardHead title="School details" />
           <div className="card-body">
             <Field label="School name">
@@ -545,7 +710,7 @@ export default function Settings() {
         </Card>
 
         {isAdmin ? (
-          <Card style={{ alignSelf: "start" }}>
+          <Card id="settings-paystack" style={{ alignSelf: "start" }}>
             <CardHead
               title="School fees payment · Your Paystack"
               action={
@@ -595,7 +760,7 @@ export default function Settings() {
         ) : null}
 
         {isAdmin ? (
-          <Card style={{ alignSelf: "start" }}>
+          <Card id="settings-idcards" style={{ alignSelf: "start" }}>
             <CardHead title="ID Card Design" />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
@@ -608,7 +773,7 @@ export default function Settings() {
           </Card>
         ) : null}
 
-        <Card style={{ alignSelf: "start" }}>
+        <Card id="settings-data" style={{ alignSelf: "start" }}>
           <CardHead title="Data" />
           <div className="card-body">
             <p className="muted">All records are stored on this computer or browser. Clearing browser data removes them. Use Hybrid cloud save to share records with the website or another computer.</p>
@@ -633,7 +798,7 @@ export default function Settings() {
         </Card>
 
         {isAdmin ? (
-          <Card style={{ alignSelf: "start" }}>
+          <Card id="settings-cloud" style={{ alignSelf: "start" }}>
             <CardHead
               title="Hybrid cloud save · Website and desktop"
               action={<Badge tone={syncNote?.ok ? "green" : syncNote && !syncNote.ok ? "red" : "neutral"}>{syncNote?.ok ? "Synced" : "Offline-first"}</Badge>}
@@ -693,7 +858,7 @@ export default function Settings() {
           </Card>
         ) : null}
 
-        <Card style={{ alignSelf: "start" }}>
+        <Card id="settings-license" style={{ alignSelf: "start" }}>
           <CardHead
             title="License and trial"
             action={
@@ -728,7 +893,7 @@ export default function Settings() {
         </Card>
 
         <div className="col-span-2">
-          <Card>
+          <Card id="settings-classes">
             <CardHead
               title="Classes and fees"
               action={
