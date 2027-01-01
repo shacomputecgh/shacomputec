@@ -112,6 +112,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "HR Management",
     items: [
+      { to: "/teachers", label: "Teachers", icon: P.people, roles: ["admin", "head"] },
       { to: "/teacher-summary", label: "Teacher Summary", icon: P.people },
       { to: "/find-teacher", label: "Find a Teacher", icon: P.students },
       { to: "/hr", label: "HR Management", icon: P.bank, roles: ["admin", "head"] },

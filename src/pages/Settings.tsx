@@ -1,8 +1,18 @@
 import { useState } from "react";
 import { useStore } from "../lib/StoreContext";
-import { GRADE_NAMES, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass } from "../lib/store";
+import { GRADE_NAMES, SHS_CORE_SUBJECTS, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass, subjectsForClass } from "../lib/store";
 import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
+import { SHS_PROGRAMMES } from "../lib/types";
 import type { ClassLevel, PrintWatermark, School } from "../lib/types";
+
+/** Elective subjects offered by each SHS programme. */
+const PROGRAMME_ELECTIVES: Record<string, string[]> = {
+  Science: ["phy", "chem", "bio", "emat"],
+  Business: ["acc", "bus", "econ", "emat"],
+  "General Arts": ["hist", "liteng", "gov", "geog", "crs"],
+  "Technical & Vocational": ["td", "wood", "metal", "elec", "auto"],
+  "Home Economics": ["food", "cloth", "gka", "bio"],
+};
 import { WATERMARK_MAX_OPACITY, WATERMARK_MIN_OPACITY, resolveWatermark } from "../lib/watermark";
 import { activateLicense, readStoredLicense } from "../lib/license";
 import { useLicenseState } from "../lib/useLicense";
@@ -164,13 +174,19 @@ export default function Settings() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const defaultLevel: ClassLevel = isShs ? "SHS" : "Primary";
-  const [form, setForm] = useState<{ name: string; stream: string; level: ClassLevel; fee: string; teacherId: string }>({
+  const [form, setForm] = useState<{ name: string; stream: string; level: ClassLevel; fee: string; teacherId: string; programme: string; electives: string[] }>({
     name: "",
     stream: "",
     level: defaultLevel,
     fee: isShs ? "520" : "300",
     teacherId: db.teachers[0]?.id ?? "",
+    programme: "",
+    electives: [],
   });
+  const shsForm = isShs && /^shs\b/i.test(form.name.trim());
+  const electiveOptions = db.subjects.filter(
+    (s) => s.bands?.includes("SHS") && !SHS_CORE_SUBJECTS.includes(s.id) && !s.id.startsWith("gh-") && s.id !== "fre" && s.id !== "arabic"
+  );
   const [error, setError] = useState("");
   // Picks in the classes table wait here until the user presses Save.
   const [classDraft, setClassDraft] = useState<Record<string, { teacherId?: string; fee?: string }>>({});
@@ -266,23 +282,43 @@ export default function Settings() {
       setError("Enter the term fee as zero or more.");
       return;
     }
+    if (shsForm && !form.programme.trim()) {
+      setError("Choose the SHS programme for this class.");
+      return;
+    }
     const classId = newId("cl");
     // Pick the stream and the name stays in one style: "KG 1" and stream D give "KG 1D".
     const name = form.stream ? `${baseClassName(form.name.trim())}${form.stream}` : form.name.trim();
     const level = classLevelFor(form.name, form.level);
-    update((current) => ({
-      ...current,
-      classes: [
-        ...current.classes,
-        { id: classId, name, stream: form.stream || undefined, level, teacherId: form.teacherId, fee: fee > 0 ? fee : 0 },
-      ],
-      teachers: current.teachers.map((t) =>
-        t.id === form.teacherId ? { ...t, classIds: [...new Set([...t.classIds, classId])] } : t
-      ),
-    }));
+    update((current) => {
+      const nextDb = {
+        ...current,
+        classes: [
+          ...current.classes,
+          {
+            id: classId,
+            name,
+            stream: form.stream || undefined,
+            level,
+            teacherId: form.teacherId,
+            fee: fee > 0 ? fee : 0,
+            programme: shsForm ? form.programme.trim() || undefined : undefined,
+            electives: shsForm && form.electives.length ? form.electives : undefined,
+          },
+        ],
+        teachers: current.teachers.map((t) =>
+          t.id === form.teacherId ? { ...t, classIds: [...new Set([...t.classIds, classId])] } : t
+        ),
+      };
+      // Give the class teacher an assignment for each class subject, so SHS SBA works at once.
+      const assignments = form.teacherId
+        ? subjectsForClass(nextDb, classId).map((subject) => ({ classId, subjectId: subject.id, teacherId: form.teacherId }))
+        : [];
+      return { ...nextDb, assignments: [...(nextDb.assignments ?? []), ...assignments] };
+    });
     setAddOpen(false);
     setError("");
-    setForm({ name: "", stream: "", level: defaultLevel, fee: isShs ? "520" : "300", teacherId: db.teachers[0]?.id ?? "" });
+    setForm({ name: "", stream: "", level: defaultLevel, fee: isShs ? "520" : "300", teacherId: db.teachers[0]?.id ?? "", programme: "", electives: [] });
   }
 
   function removeClass(classId: string) {
@@ -811,6 +847,47 @@ export default function Settings() {
               <option value="D">D</option>
             </select>
           </Field>
+          {shsForm ? (
+            <>
+              <Field label="Programme *" hint="The SHS programme this class runs. The report and SBA pages use it.">
+                <select
+                  value={form.programme}
+                  onChange={(e) => {
+                    const programme = e.target.value;
+                    const defaults = (PROGRAMME_ELECTIVES[programme] ?? []).filter((sid) => db.subjects.some((s) => s.id === sid));
+                    setError("");
+                    setForm({ ...form, programme, electives: defaults });
+                  }}
+                >
+                  <option value="">Choose a programme</option>
+                  {SHS_PROGRAMMES.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Elective subjects" hint="Core subjects are always added. Choose the electives for this class.">
+                <div className="elective-grid">
+                  {electiveOptions.map((subject) => (
+                    <label key={subject.id} className="elective-pick">
+                      <input
+                        type="checkbox"
+                        checked={form.electives.includes(subject.id)}
+                        onChange={() =>
+                          setForm({
+                            ...form,
+                            electives: form.electives.includes(subject.id)
+                              ? form.electives.filter((x) => x !== subject.id)
+                              : [...form.electives, subject.id],
+                          })
+                        }
+                      />
+                      <span>{subject.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </Field>
+            </>
+          ) : null}
           <div className="alert alert-info">
             This class will be named <strong>{previewName || "—"}</strong>.
           </div>

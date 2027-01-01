@@ -18,11 +18,14 @@ function matchesFilter(q: Question, exam: PaperExam, subjectId: string, topics: 
 }
 
 export function ExamBuilder() {
-  const { db } = useStore();
+  const { db, portalLevel } = useStore();
+  const isShs = portalLevel === "shs";
   const [params] = useSearchParams();
   const examParam = params.get("exam");
-  const initExam: PaperExam =
-    examParam === "BECE" || examParam === "WASSCE" || examParam === "Mock" || examParam === "All" ? examParam : "Mock";
+  // Basic School works with BECE papers and SHS works with WASSCE papers.
+  const allowedExam = (value: string | null): value is PaperExam =>
+    value === "Mock" || value === "All" || (isShs ? value === "WASSCE" : value === "BECE");
+  const initExam: PaperExam = allowedExam(examParam) ? examParam : "Mock";
   const initSubjectParam = params.get("subject") ?? "";
   const initTopic = params.get("topic") ?? "";
   const autoAll = params.get("all") === "1";
@@ -267,8 +270,7 @@ export function ExamBuilder() {
               <Field label="Exam">
                 <select value={exam} onChange={(e) => changeExam(e.target.value as PaperExam)}>
                   <option value="Mock">Mock</option>
-                  <option value="BECE">BECE</option>
-                  <option value="WASSCE">WASSCE</option>
+                  {isShs ? <option value="WASSCE">WASSCE</option> : <option value="BECE">BECE</option>}
                   <option value="All">All exams (including school questions)</option>
                 </select>
               </Field>
