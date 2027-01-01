@@ -18,12 +18,12 @@ import type { DiagramPiece } from "../lib/pageDiagrams";
  * CSV and JSON files are not accepted. Only the developer account opens this modal.
  */
 export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
-  const { db, rawDb, update } = useStore();
+  const { db, update } = useStore();
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfText, setPdfText] = useState("");
   const [pdfMsg, setPdfMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pdfExam, setPdfExam] = useState<"BECE" | "WASSCE" | "Mock">("Mock");
-  const [pdfSubject, setPdfSubject] = useState(() => (rawDb.subjects.some((s) => s.id === "ict") ? "ict" : rawDb.subjects[0]?.id ?? ""));
+  const [pdfSubject, setPdfSubject] = useState(() => (db.subjects.some((s) => s.id === "ict") ? "ict" : db.subjects[0]?.id ?? ""));
   const [pdfLevel, setPdfLevel] = useState<"KG" | "Primary" | "Basic" | "SHS">("Basic");
   const [pdfYear, setPdfYear] = useState(() => new Date().getFullYear().toString());
   const [pdfTopic, setPdfTopic] = useState("");
@@ -46,9 +46,9 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
           writtenType: pdfWrittenType,
           writtenMarks: Number(pdfMarks) || 5,
         },
-        rawDb.subjects
+        db.subjects
       ),
-    [pdfText, pdfExam, pdfSubject, pdfLevel, pdfYear, pdfTopic, pdfWrittenType, pdfMarks, rawDb.subjects]
+    [pdfText, pdfExam, pdfSubject, pdfLevel, pdfYear, pdfTopic, pdfWrittenType, pdfMarks, db.subjects]
   );
   const pdfObjectives = pdfPreview.questions.filter((q) => q.type === "Objective").length;
   const pdfPracticals = pdfPreview.questions.filter((q) => q.type === "Practical").length;
@@ -203,7 +203,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
       });
       return;
     }
-    const subject = rawDb.subjects.find((s) => s.id === pdfSubject);
+    const subject = db.subjects.find((s) => s.id === pdfSubject);
     if (!subject) {
       setPdfMsg({ ok: false, text: "Choose the subject first." });
       return;
@@ -307,7 +307,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
         </Field>
         <Field label="Subject">
           <select value={pdfSubject} onChange={(e) => setPdfSubject(e.target.value)}>
-            {rawDb.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {db.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </Field>
         <Field label="Level">

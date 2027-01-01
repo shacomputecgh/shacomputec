@@ -18,7 +18,7 @@ function matchesFilter(q: Question, exam: PaperExam, subjectId: string, topics: 
 }
 
 export function ExamBuilder() {
-  const { rawDb } = useStore();
+  const { db } = useStore();
   const [params] = useSearchParams();
   const examParam = params.get("exam");
   const initExam: PaperExam =
@@ -29,18 +29,18 @@ export function ExamBuilder() {
   const autoRan = useRef(false);
 
   const subjectsWithQuestions = useMemo(() => {
-    const ids = new Set(rawDb.questions.map((q) => q.subjectId));
-    return rawDb.subjects.filter((subject) => ids.has(subject.id));
-  }, [rawDb.questions, rawDb.subjects]);
+    const ids = new Set(db.questions.map((q) => q.subjectId));
+    return db.subjects.filter((subject) => ids.has(subject.id));
+  }, [db.questions, db.subjects]);
 
   const [exam, setExam] = useState<PaperExam>(initExam);
   const [subjectId, setSubjectId] = useState(() => {
     if (initSubjectParam === "All") return "All";
     if (initSubjectParam && subjectsWithQuestions.some((s) => s.id === initSubjectParam)) return initSubjectParam;
-    const match = rawDb.questions.find(
+    const match = db.questions.find(
       (q) => (initExam === "All" || q.exam === initExam) && subjectsWithQuestions.some((s) => s.id === q.subjectId)
     );
-    return match?.subjectId ?? subjectsWithQuestions[0]?.id ?? rawDb.subjects[0]?.id ?? "";
+    return match?.subjectId ?? subjectsWithQuestions[0]?.id ?? db.subjects[0]?.id ?? "";
   });
   const [topics, setTopics] = useState<string[]>(() => (initTopic && initTopic !== "All" ? [initTopic] : []));
   const [customTopics, setCustomTopics] = useState<string[]>(() => (initTopic && initTopic !== "All" ? [initTopic] : []));
@@ -48,7 +48,7 @@ export function ExamBuilder() {
   const initialPool = useMemo(
     () =>
       autoAll
-        ? rawDb.questions.filter((q) =>
+        ? db.questions.filter((q) =>
             matchesFilter(q, initExam, initSubjectParam === "All" ? "All" : initSubjectParam || "", initTopic && initTopic !== "All" ? [initTopic] : [])
           )
         : [],
@@ -57,7 +57,7 @@ export function ExamBuilder() {
   const [objectives, setObjectives] = useState(() =>
     autoAll
       ? String(initialPool.filter((q) => q.type === "Objective").length)
-      : String(Math.min(20, rawDb.questions.filter((q) => q.type === "Objective").length) || 20)
+      : String(Math.min(20, db.questions.filter((q) => q.type === "Objective").length) || 20)
   );
   const [written, setWritten] = useState(() =>
     autoAll ? String(initialPool.filter((q) => q.type !== "Objective").length) : "3"
@@ -72,14 +72,14 @@ export function ExamBuilder() {
 
   const topicOptions = useMemo(() => {
     const set = new Set<string>();
-    for (const q of rawDb.questions) {
+    for (const q of db.questions) {
       if (subjectId !== "All" && q.subjectId !== subjectId) continue;
       if (exam !== "All" && q.exam !== exam) continue;
       set.add(q.topic?.trim() || "General");
     }
     for (const topic of customTopics) set.add(topic);
     return [...set].sort((a, b) => a.localeCompare(b));
-  }, [rawDb.questions, exam, subjectId, customTopics]);
+  }, [db.questions, exam, subjectId, customTopics]);
 
   useEffect(() => {
     setPaper((current) => (current ? { ...current, includeAnswers } : current));
@@ -95,8 +95,8 @@ export function ExamBuilder() {
 
   const { live: aiReady, server: aiServer, trial: aiTrial } = useAIStatus();
   const subjectName =
-    subjectId === "All" ? "All Subjects" : rawDb.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
-  const subject = rawDb.subjects.find((s) => s.id === subjectId);
+    subjectId === "All" ? "All Subjects" : db.subjects.find((s) => s.id === subjectId)?.name ?? "Subject";
+  const subject = db.subjects.find((s) => s.id === subjectId);
   const level =
     exam === "WASSCE"
       ? "SHS"
@@ -178,7 +178,7 @@ export function ExamBuilder() {
         if (result.duration) paperDuration = result.duration;
         note = `The AI wrote ${questions.length} question${questions.length === 1 ? "" : "s"}. Check the paper before you print it.`;
       } else {
-        const selection = selectBankQuestions(rawDb, {
+        const selection = selectBankQuestions(db, {
           exam,
           subjectId,
           topics,
@@ -211,7 +211,7 @@ export function ExamBuilder() {
         level,
         year: year.trim(),
         duration: paperDuration,
-        schoolName: rawDb.school.name,
+        schoolName: db.school.name,
         includeAnswers,
         title,
       });

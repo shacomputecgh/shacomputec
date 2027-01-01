@@ -56,6 +56,13 @@ export function scopeDb(db: DB, level: SchoolLevel): DB {
   });
   const subjectIds = new Set(subjects.map((s) => s.id));
   const inLevel = (id: string) => subjectInLevel(db, level, id);
+  const scopedTeachers = db.teachers.filter((t) => {
+    const hasClass = t.classIds.some((id) => classIds.has(id));
+    const hasSubject = t.subjectIds.some((id) => subjectIds.has(id));
+    const unassigned = t.classIds.length === 0 && t.subjectIds.length === 0;
+    return hasClass || hasSubject || unassigned;
+  });
+  const teacherIds = new Set(scopedTeachers.map((t) => t.id));
 
   return {
     ...db,
@@ -84,12 +91,9 @@ export function scopeDb(db: DB, level: SchoolLevel): DB {
               (classIds.has(r.classId) && subjectIds.has(r.subjectId))
           )
         : [],
-    teachers: db.teachers.filter((t) => {
-      const hasClass = t.classIds.some((id) => classIds.has(id));
-      const hasSubject = t.subjectIds.some((id) => subjectIds.has(id));
-      const unassigned = t.classIds.length === 0 && t.subjectIds.length === 0;
-      return hasClass || hasSubject || unassigned;
-    }),
+    teachers: scopedTeachers,
+    teacherAttendance: (db.teacherAttendance ?? []).filter((r) => teacherIds.has(r.teacherId)),
+    appraisals: (db.appraisals ?? []).filter((r) => teacherIds.has(r.teacherId)),
     questions: db.questions.filter((q) => subjectIds.has(q.subjectId)),
     attendance: db.attendance.filter((r) => studentIds.has(r.studentId)),
     payments: db.payments.filter((r) => studentIds.has(r.studentId)),
