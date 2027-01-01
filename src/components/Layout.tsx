@@ -68,6 +68,18 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     ],
   },
   {
+    title: "Teacher Links",
+    items: [
+      { to: "https://ges-mis.org/dashboard/admin/login.php", label: "GESMIS (GES)", icon: P.globe },
+      { to: "https://tpg.ntc.gov.gh/account/login/teacher", label: "NTC Teacher's Portal", icon: P.grad },
+      { to: "https://census.moegh.com", label: "Emis Census (MoE)", icon: P.file },
+      { to: "https://gogepayservices.com", label: "Payslip", icon: P.money },
+      { to: "https://gogepv.com", label: "GoG PV Validation", icon: P.file },
+      { to: "https://www.gespensions.com.gh/crm/member/login.php", label: "GESOPS", icon: P.bank },
+      { to: "https://portal.ssnit.org.gh/login", label: "SSNIT", icon: P.bank },
+    ],
+  },
+  {
     title: "Student & Academic",
     items: [
       { to: "/students", label: "Student Management", icon: P.students },
@@ -353,17 +365,37 @@ export default function Layout() {
   const title = isShs && pathname === "/real-bece-grading" ? "WASSCE Grading" : isShs && pathname === "/bece-readiness" ? "WASSCE Readiness (AI)" : isShs && pathname === "/sba" ? "SHS SBA" : baseTitle;
   const linked = (pathname.startsWith("/students/") ? "/students" : pathname.startsWith("/classes/") ? "/classes" : pathname);
 
-  const navLink = (item: NavItem) => (
-    <NavLink
-      key={item.to + item.label}
-      to={item.to}
-      end={item.end}
-      className={`nav-link${item.to === linked ? " active" : ""}`}
-    >
-      {icon(item.icon)}
-      <span>{tr(itemLabel(item))}</span>
-    </NavLink>
-  );
+  const navLink = (item: NavItem) => {
+    if (item.to.startsWith("http")) {
+      return (
+        <a
+          key={item.to + item.label}
+          href={item.to}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="nav-link"
+          title={`Open ${item.label} in a new tab`}
+        >
+          {icon(item.icon)}
+          <span>{tr(itemLabel(item))}</span>
+          <span aria-hidden="true" style={{ marginLeft: "auto", fontSize: 11, opacity: 0.65 }}>
+            ↗
+          </span>
+        </a>
+      );
+    }
+    return (
+      <NavLink
+        key={item.to + item.label}
+        to={item.to}
+        end={item.end}
+        className={`nav-link${item.to === linked ? " active" : ""}`}
+      >
+        {icon(item.icon)}
+        <span>{tr(itemLabel(item))}</span>
+      </NavLink>
+    );
+  };
 
   return (
     <div className={`shell${hidden ? " nav-hidden" : ""}${mobileOpen ? " mobile-open" : ""}`}>
