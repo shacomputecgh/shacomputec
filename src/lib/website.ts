@@ -107,6 +107,15 @@ const LEVEL_BANDS: Record<ClassLevel, SubjectBand[]> = {
   SHS: ["SHS"],
 };
 
+/** Old website data can use JHS for Basic 7-9. */
+function publicClassLevel(value: unknown): ClassLevel {
+  if (value === "KG") return "KG";
+  if (value === "Primary") return "Primary";
+  if (value === "Basic" || value === "JHS") return "Basic";
+  if (value === "SHS") return "SHS";
+  return "Primary";
+}
+
 /** A photo URL that is safe to show: a data URL or a web link. */
 function photoUrl(value: unknown): string {
   const src = typeof value === "string" ? value.trim() : "";
@@ -215,7 +224,7 @@ export function parsePublicSite(raw: unknown): PublicSiteData | null {
   const levels = levelsRaw
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
     .map((item) => ({
-      level: (item.level === "KG" || item.level === "Primary" || item.level === "Basic" || item.level === "SHS" ? item.level : "Primary") as ClassLevel,
+      level: publicClassLevel(item.level),
       label: text(item.label, "Classes"),
       classes: Array.isArray(item.classes) ? item.classes.filter((x): x is string => typeof x === "string") : [],
       subjects: Array.isArray(item.subjects) ? item.subjects.filter((x): x is string => typeof x === "string") : [],

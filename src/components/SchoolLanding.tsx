@@ -390,8 +390,8 @@ export function SchoolLanding({
                 <>
                   <h3 className="site-subhead" style={{ marginTop: 18 }}>{tr("Core values")}</h3>
                   <div className="site-chips site-values">
-                    {values.map((value) => (
-                      <span key={value}>{value}</span>
+                    {values.map((value, i) => (
+                      <span key={`${value}-${i}`}>{value}</span>
                     ))}
                   </div>
                 </>
@@ -485,15 +485,15 @@ export function SchoolLanding({
           </div>
           {showLevelCards.length ? (
             <div className="site-levels" style={{ marginTop: 24 }}>
-              {showLevelCards.map((item) => (
-                <div className="site-card" key={item.level}>
+              {showLevelCards.map((item, i) => (
+                <div className="site-card" key={`${item.level}-${i}`}>
                   <h3>{tr(item.label)}</h3>
                   {item.classes.length ? (
                     <>
                       <div className="site-label">{tr("Classes")}</div>
                       <div className="site-chips">
-                        {item.classes.map((c) => (
-                          <span key={c}>{c}</span>
+                        {item.classes.map((c, i) => (
+                          <span key={`${c}-${i}`}>{c}</span>
                         ))}
                       </div>
                     </>
@@ -502,8 +502,8 @@ export function SchoolLanding({
                     <>
                       <div className="site-label">{tr("Subjects")}</div>
                       <div className="site-chips site-chips-plain">
-                        {item.subjects.map((sub) => (
-                          <span key={sub}>{sub}</span>
+                        {item.subjects.map((sub, i) => (
+                          <span key={`${sub}-${i}`}>{sub}</span>
                         ))}
                       </div>
                     </>
@@ -556,8 +556,8 @@ export function SchoolLanding({
             <>
               <h3 className="site-subhead" style={{ marginTop: 22 }}>{tr("Clubs and societies")}</h3>
               <div className="site-chips site-chips-plain">
-                {site.clubs.map((club) => (
-                  <span key={club}>{club}</span>
+                {site.clubs.map((club, clubIndex) => (
+                  <span key={`${club}-${clubIndex}`}>{club}</span>
                 ))}
               </div>
             </>
