@@ -130,3 +130,4 @@ export function hasLevelClasses(db: DB, level: SchoolLevel): boolean {
 }
 // auto-deploy test
 // hook test 2
+// hook test 3
