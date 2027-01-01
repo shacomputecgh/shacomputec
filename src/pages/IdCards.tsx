@@ -194,7 +194,7 @@ export default function IdCards() {
               ))}
             </select>
           </Field>
-          {portalLevel === "shs" || levelFilter === "SHS" || levelFilter === "all" ? (
+          {portalLevel === "shs" || levelFilter === "SHS" ? (
             <Field label="Programme">
               <select
                 value={programmeFilter}
