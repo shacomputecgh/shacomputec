@@ -267,11 +267,9 @@ export function SmsCenter() {
               />
               <div className="card-body">
                 <p className="muted" style={{ marginTop: 0 }}>
-                  Enter your own accounts and keys for this school. They are saved in this browser on this computer
-                  only. They are not the developer's keys, and the developer's vault is never used here. After you
-                  deploy the message gateway (the <code>/api/send-message</code> function in this project) on your
-                  own hosting, put that address in Gateway URL. The same keys can also be set in the hosting
-                  environment.
+                  After you buy the system, enter your school's own accounts and keys here. They are saved in this browser on this computer
+                  only. They are not the developer's keys, and the developer's keys are never used for school messages. The app's own
+                  message gateway (<code>/api/send-message</code>) is used when Gateway URL is empty.
                 </p>
                 {apiMsg ? <div className="alert alert-info">{apiMsg}</div> : null}
                 {settings.updatedAt ? (
@@ -295,9 +293,9 @@ export function SmsCenter() {
                 </div>
                 <Field label="Email API key"><input type="password" value={draft.email.apiKey} onChange={(e) => setDraft({ ...draft, email: { ...draft.email, apiKey: e.target.value } })} placeholder="re_..." /></Field>
 
-                <h4 className="form-section-title">SMS (BulkSMSGH or your SMS gateway)</h4>
+                <h4 className="form-section-title">SMS (your own SMS gateway)</h4>
                 <div className="form-row">
-                  <Field label="SMS endpoint"><input value={draft.sms.endpoint} onChange={(e) => setDraft({ ...draft, sms: { ...draft.sms, endpoint: e.target.value } })} placeholder="https://sms.bulksmsgh.com/api/sms/send" /></Field>
+                  <Field label="SMS endpoint" hint="Get this address from your SMS provider. Example: https://your-sms-provider.com/api/send"><input value={draft.sms.endpoint} onChange={(e) => setDraft({ ...draft, sms: { ...draft.sms, endpoint: e.target.value } })} placeholder="https://your-sms-provider.com/api/send" /></Field>
                   <Field label="Sender ID"><input value={draft.sms.senderId} onChange={(e) => setDraft({ ...draft, sms: { ...draft.sms, senderId: e.target.value } })} placeholder="School name" /></Field>
                 </div>
                 <Field label="SMS API key"><input type="password" value={draft.sms.apiKey} onChange={(e) => setDraft({ ...draft, sms: { ...draft.sms, apiKey: e.target.value } })} /></Field>
@@ -309,12 +307,6 @@ export function SmsCenter() {
                   <Field label="WhatsApp from"><input value={draft.whatsapp.from} onChange={(e) => setDraft({ ...draft, whatsapp: { ...draft.whatsapp, from: e.target.value } })} placeholder="whatsapp:+14155238886" /></Field>
                 </div>
 
-                <h4 className="form-section-title">License server (developer use only)</h4>
-                <div className="form-row">
-                  <Field label="License server URL" hint="For the developer's license server only. Leave empty for a normal school.">
-                    <input value={draft.licenseServerUrl} onChange={(e) => setDraft({ ...draft, licenseServerUrl: e.target.value })} placeholder="https://..." />
-                  </Field>
-                </div>
                 <p className="muted">Paystack for school fees is set by an admin in Admin Settings → School fees payment · Your Paystack. Each school uses its own Paystack keys, never the developer's license-sales keys.</p>
                 <div className="actions">
                   <button className="btn btn-primary" onClick={saveApi}>Save API settings</button>

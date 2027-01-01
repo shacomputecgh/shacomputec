@@ -9,17 +9,20 @@ function setCors(res) {
 
 /**
  * GET /api/send-message
- * Tells the app which channels have server keys. It never returns a key.
+ * Tells the app if the gateway is reachable. It never returns a key.
+ * School messages use only the keys the school admin enters for the school.
+ * The hosting environment keys belong to the developer (license sales), so
+ * they are never reported here and never used for school messages.
  */
 function serverReadiness() {
   const env = process.env || {};
   return {
     gatewayKeyRequired: Boolean(env.SEND_GATEWAY_KEY),
-    email: Boolean(env.RESEND_API_KEY && (env.EMAIL_FROM || env.LICENSE_FROM_EMAIL)),
-    sms: Boolean(env.BULKSMSGH_API_KEY || env.SMS_API_KEY),
-    whatsappTwilio: Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_WHATSAPP_FROM),
-    whatsappCloud: Boolean(env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_ACCESS_TOKEN),
-    whatsappTemplate: Boolean(env.WHATSAPP_TEMPLATE_NAME),
+    email: false,
+    sms: false,
+    whatsappTwilio: false,
+    whatsappCloud: false,
+    whatsappTemplate: false,
   };
 }
 
@@ -33,8 +36,8 @@ function serverReadiness() {
  *   whatsapp: {mode: "twilio" | "cloud", accountSid, authToken, from,
  *              phoneNumberId, accessToken, templateName, templateLang}
  * }
- * A school enters its OWN keys in Communication Settings (or API Settings). They are sent here
- * for that school's messages. Server environment keys are used when a credential is not in the request.
+ * A school admin enters their OWN keys in Communication Settings (or API Settings). They are sent here
+ * for that school's messages. The developer's server keys are never used for school messages.
  * If SEND_GATEWAY_KEY is set on the server, the request must send the same x-gateway-key header.
  */
 export default async function handler(req, res) {
@@ -75,9 +78,9 @@ export default async function handler(req, res) {
   if (channel === "Email") {
     const from = creds.email?.fromEmail
       ? `${creds.email.fromName || "School"} <${creds.email.fromEmail}>`
-      : process.env.EMAIL_FROM || process.env.LICENSE_FROM_EMAIL || "";
+      : "";
     result = await sendEmail({
-      apiKey: creds.email?.apiKey || process.env.RESEND_API_KEY,
+      apiKey: creds.email?.apiKey,
       from,
       to,
       subject: subject || "Message from your school",
@@ -86,37 +89,33 @@ export default async function handler(req, res) {
     });
   } else if (channel === "SMS") {
     result = await sendSms({
-      endpoint: creds.sms?.endpoint || process.env.SMS_ENDPOINT,
-      apiKey: creds.sms?.apiKey || process.env.BULKSMSGH_API_KEY || process.env.SMS_API_KEY,
-      senderId: creds.sms?.senderId || process.env.SMS_SENDER_ID,
+      endpoint: creds.sms?.endpoint,
+      apiKey: creds.sms?.apiKey,
+      senderId: creds.sms?.senderId,
       to,
       message,
     });
   } else if (channel === "WhatsApp") {
     const wa = creds.whatsapp || {};
-    const cloud = wa.mode === "cloud" || (!wa.accountSid && Boolean(wa.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID));
+    const cloud = wa.mode === "cloud" || (!wa.accountSid && Boolean(wa.phoneNumberId));
     if (cloud) {
-      if (attachments.length && wa.mode !== "cloud" && !wa.phoneNumberId && !process.env.WHATSAPP_PHONE_NUMBER_ID) {
-        result = { ok: false, detail: "A WhatsApp PDF needs the WhatsApp Cloud API. Set it in Communication Settings." };
-      } else {
-        result = await sendWhatsAppCloud({
-          phoneNumberId: wa.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID,
-          accessToken: wa.accessToken || process.env.WHATSAPP_ACCESS_TOKEN,
-          to,
-          message,
-          pdf: attachments[0],
-          templateName: wa.templateName || process.env.WHATSAPP_TEMPLATE_NAME || "",
-          templateLang: wa.templateLang || process.env.WHATSAPP_TEMPLATE_LANG || "en",
-        });
-      }
+      result = await sendWhatsAppCloud({
+        phoneNumberId: wa.phoneNumberId,
+        accessToken: wa.accessToken,
+        to,
+        message,
+        pdf: attachments[0],
+        templateName: wa.templateName || "",
+        templateLang: wa.templateLang || "en",
+      });
     } else {
       if (attachments.length) {
         result = { ok: false, detail: "Twilio WhatsApp cannot attach a file from this app. Use WhatsApp Cloud API for report PDFs, or send the document by email." };
       } else {
         result = await sendWhatsApp({
-          accountSid: wa.accountSid || process.env.TWILIO_ACCOUNT_SID,
-          authToken: wa.authToken || process.env.TWILIO_AUTH_TOKEN,
-          from: wa.from || process.env.TWILIO_WHATSAPP_FROM,
+          accountSid: wa.accountSid,
+          authToken: wa.authToken,
+          from: wa.from,
           to,
           message,
         });

@@ -1013,35 +1013,28 @@ export function CommunicationCenter() {
     const s = settings;
     if (channel === "Email") {
       const own = Boolean(s.email.apiKey && s.email.fromEmail);
-      const server = Boolean(readiness?.server?.email);
-      return own || server
-        ? { label: "Ready", ok: true, hint: own ? "Uses the email key saved on this computer." : "Uses the server key." }
-        : { label: "Not set", ok: false, hint: "Add a Resend key and from address in Settings." };
+      return own
+        ? { label: "Ready", ok: true, hint: "Uses your email key saved on this computer." }
+        : { label: "Not set", ok: false, hint: "Add your own Resend key and from address in Settings." };
     }
     if (channel === "SMS") {
-      const own = Boolean(s.sms.apiKey);
-      const server = Boolean(readiness?.server?.sms);
-      return own || server
-        ? { label: "Ready", ok: true, hint: own ? "Uses the SMS gateway saved on this computer." : "Uses the server SMS key." }
-        : { label: "Not set", ok: false, hint: "Add a BulkSMSGH (or other Ghana SMS) key in Settings." };
+      const own = Boolean(s.sms.endpoint && s.sms.apiKey);
+      return own
+        ? { label: "Ready", ok: true, hint: "Uses your SMS gateway saved on this computer." }
+        : { label: "Not set", ok: false, hint: "Add your own SMS endpoint and API key in Settings." };
     }
     const wa = s.whatsapp;
     const ownTwilio = wa.mode === "twilio" && wa.accountSid && wa.authToken && wa.from;
     const ownCloud = wa.mode === "cloud" && wa.phoneNumberId && wa.accessToken;
-    const serverTwilio = Boolean(readiness?.server?.whatsappTwilio);
-    const serverCloud = Boolean(readiness?.server?.whatsappCloud);
-    // The chosen provider must have keys. A server key for the other provider does not count.
-    const server = wa.mode === "cloud" ? serverCloud : serverTwilio || serverCloud;
-    const cloudInUse = wa.mode === "cloud" || (!ownTwilio && serverCloud);
-    return ownTwilio || ownCloud || server
+    return ownTwilio || ownCloud
       ? {
           label: "Ready",
           ok: true,
-          hint: cloudInUse
+          hint: wa.mode === "cloud"
             ? "WhatsApp Cloud API: text and PDF documents."
             : "Twilio WhatsApp: text only. Use Cloud API for report PDFs.",
         }
-      : { label: "Not set", ok: false, hint: wa.mode === "cloud" ? "Add the WhatsApp Cloud API phone number ID and access token in Settings." : "Add Twilio or WhatsApp Cloud API details in Settings." };
+      : { label: "Not set", ok: false, hint: wa.mode === "cloud" ? "Add your own WhatsApp Cloud API phone number ID and access token in Settings." : "Add your own Twilio or WhatsApp Cloud API details in Settings." };
   }
 
   if (!allowed) {
@@ -1096,7 +1089,7 @@ export function CommunicationCenter() {
               <div className="card-body">
                 {readiness ? (
                   readiness.reachable ? (
-                    <div className="alert alert-info">Gateway is reachable. Server keys: {readiness.server?.email ? "Email " : ""}{readiness.server?.sms ? "SMS " : ""}{readiness.server?.whatsappTwilio || readiness.server?.whatsappCloud ? "WhatsApp " : ""}{!readiness.server?.email && !readiness.server?.sms && !readiness.server?.whatsappTwilio && !readiness.server?.whatsappCloud ? "none set on the server" : ""}.</div>
+                    <div className="alert alert-info">Gateway is reachable. Sending uses the school's own keys from Settings.</div>
                   ) : (
                     <div className="alert alert-error">Gateway check failed: {readiness.error}</div>
                   )
@@ -1119,7 +1112,7 @@ export function CommunicationCenter() {
                   </table>
                 </div>
                 <p className="muted" style={{ marginBottom: 0 }}>
-                  Provider keys are saved on this computer only, or set once on the server. A developer, admin, head teacher or super admin can configure them in Settings.
+                  Provider keys are saved on this computer only. The school admin enters the school's own keys in Settings. The developer's keys are never used for school messages.
                 </p>
               </div>
             </Card>
@@ -1704,11 +1697,11 @@ export function CommunicationCenter() {
             <CardHead title="Message gateway & provider keys" action={<button className="btn btn-primary" onClick={saveSettings}>Save keys</button>} />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                These keys are saved on this computer only. The same keys can also be set once on the server (Vercel environment variables). The app's own <code>/api/send-message</code> gateway is used when Gateway URL is empty.
+                Enter the school's own accounts and keys. They are saved on this computer only. The developer's server keys are never used for school messages. The app's own <code>/api/send-message</code> gateway is used when Gateway URL is empty.
               </p>
               {readiness ? (
                 readiness.reachable ? (
-                  <div className="alert alert-info">Gateway reachable. Server keys: {readiness.server?.email ? "Email " : ""}{readiness.server?.sms ? "SMS " : ""}{readiness.server?.whatsappTwilio || readiness.server?.whatsappCloud ? "WhatsApp " : ""}{!readiness.server?.email && !readiness.server?.sms && !readiness.server?.whatsappTwilio && !readiness.server?.whatsappCloud ? "none set" : ""}.</div>
+                  <div className="alert alert-info">Gateway reachable. Add your own keys below to send messages.</div>
                 ) : (
                   <div className="alert alert-error">Gateway check failed: {readiness.error}</div>
                 )
@@ -1729,9 +1722,9 @@ export function CommunicationCenter() {
               </div>
               <Field label="Email API key"><input type="password" value={draftSettings.email.apiKey} onChange={(e) => setDraftSettings({ ...draftSettings, email: { ...draftSettings.email, apiKey: e.target.value } })} placeholder="re_..." /></Field>
 
-              <h4 className="form-section-title">SMS (BulkSMSGH or another Ghana SMS gateway)</h4>
+              <h4 className="form-section-title">SMS (your own SMS gateway)</h4>
               <div className="form-row">
-                <Field label="SMS endpoint"><input value={draftSettings.sms.endpoint} onChange={(e) => setDraftSettings({ ...draftSettings, sms: { ...draftSettings.sms, endpoint: e.target.value } })} placeholder="https://sms.bulksmsgh.com/api/sms/send" /></Field>
+                <Field label="SMS endpoint" hint="Get this address from your SMS provider. Example: https://your-sms-provider.com/api/send"><input value={draftSettings.sms.endpoint} onChange={(e) => setDraftSettings({ ...draftSettings, sms: { ...draftSettings.sms, endpoint: e.target.value } })} placeholder="https://your-sms-provider.com/api/send" /></Field>
                 <Field label="Sender ID"><input value={draftSettings.sms.senderId} onChange={(e) => setDraftSettings({ ...draftSettings, sms: { ...draftSettings.sms, senderId: e.target.value } })} placeholder="School name" /></Field>
               </div>
               <Field label="SMS API key"><input type="password" value={draftSettings.sms.apiKey} onChange={(e) => setDraftSettings({ ...draftSettings, sms: { ...draftSettings.sms, apiKey: e.target.value } })} /></Field>
@@ -1764,9 +1757,7 @@ export function CommunicationCenter() {
               <div className="actions">
                 <button className="btn btn-primary" onClick={saveSettings}>Save keys</button>
               </div>
-              <p className="muted" style={{ marginBottom: 0 }}>
-                Server environment variables (optional): RESEND_API_KEY, EMAIL_FROM, BULKSMSGH_API_KEY, SMS_SENDER_ID, SMS_ENDPOINT, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_TEMPLATE_NAME, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM, SEND_GATEWAY_KEY.
-              </p>
+
             </div>
           </Card>
 

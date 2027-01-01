@@ -1,5 +1,6 @@
-// Message helpers for the serverless endpoints. Keys come from the request
-// (school's own keys) or from the hosting environment (developer's keys).
+// Message helpers for the serverless endpoints. School message keys come only
+// from the request (the school admin's own keys). The hosting environment keys
+// belong to the developer and are used only for license sales.
 // No keys are stored in this file.
 //
 // Channels:
@@ -39,9 +40,10 @@ export async function sendEmail({ apiKey, from, to, subject, text, html, attachm
 }
 
 export async function sendSms({ endpoint, apiKey, senderId, to, message }) {
-  if (!apiKey) return { ok: false, detail: "No SMS API key set." };
+  if (!endpoint) return { ok: false, detail: "No SMS gateway endpoint set. Add your own SMS endpoint in API settings." };
+  if (!apiKey) return { ok: false, detail: "No SMS API key set. Add your own SMS API key in API settings." };
   if (!to) return { ok: false, detail: "No recipient phone number." };
-  const url = endpoint || "https://sms.bulksmsgh.com/api/sms/send";
+  const url = endpoint;
   try {
     const form = new URLSearchParams({ key: apiKey, to, msg: message, sender_id: senderId || "" });
     const response = await fetch(url, {

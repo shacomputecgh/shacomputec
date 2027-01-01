@@ -164,9 +164,10 @@ async function sendEmail({ apiKey, from, to, subject, text }) {
 }
 
 async function sendSms({ endpoint, apiKey, senderId, to, message }) {
-  if (!apiKey) return { ok: false, detail: "No SMS API key set." };
+  if (!endpoint) return { ok: false, detail: "No SMS gateway endpoint set. Add your own SMS endpoint in API settings." };
+  if (!apiKey) return { ok: false, detail: "No SMS API key set. Add your own SMS API key in API settings." };
   if (!to) return { ok: false, detail: "No recipient phone number." };
-  const url = endpoint || "https://sms.bulksmsgh.com/api/sms/send";
+  const url = endpoint;
   try {
     const form = new URLSearchParams({ key: apiKey, to, msg: message, sender_id: senderId || "" });
     const response = await fetch(url, {
@@ -498,9 +499,9 @@ async function handleSendMessage(request, env) {
   if (channel === "Email") {
     const from = creds.email?.fromEmail
       ? `${creds.email.fromName || "School"} <${creds.email.fromEmail}>`
-      : env.EMAIL_FROM || "";
+      : "";
     result = await sendEmail({
-      apiKey: creds.email?.apiKey || env.RESEND_API_KEY,
+      apiKey: creds.email?.apiKey,
       from,
       to,
       subject: subject || "Message from your school",
@@ -508,17 +509,17 @@ async function handleSendMessage(request, env) {
     });
   } else if (channel === "SMS") {
     result = await sendSms({
-      endpoint: creds.sms?.endpoint || env.SMS_ENDPOINT,
-      apiKey: creds.sms?.apiKey || env.BULKSMSGH_API_KEY,
-      senderId: creds.sms?.senderId || env.SMS_SENDER_ID,
+      endpoint: creds.sms?.endpoint,
+      apiKey: creds.sms?.apiKey,
+      senderId: creds.sms?.senderId,
       to,
       message,
     });
   } else if (channel === "WhatsApp") {
     result = await sendWhatsApp({
-      accountSid: creds.whatsapp?.accountSid || env.TWILIO_ACCOUNT_SID,
-      authToken: creds.whatsapp?.authToken || env.TWILIO_AUTH_TOKEN,
-      from: creds.whatsapp?.from || env.TWILIO_WHATSAPP_FROM,
+      accountSid: creds.whatsapp?.accountSid,
+      authToken: creds.whatsapp?.authToken,
+      from: creds.whatsapp?.from,
       to,
       message,
     });
