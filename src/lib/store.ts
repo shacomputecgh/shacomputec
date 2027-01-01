@@ -384,6 +384,12 @@ export function loadDB(seed: DB): DB {
       else if (ids.some((id) => ["phy", "chem", "bio", "emat"].includes(id))) programme = "Science";
       else if (ids.some((id) => ["acc", "bus", "econ"].includes(id))) programme = "Business";
       else if (ids.some((id) => ["hist", "liteng", "gov", "geog", "crs"].includes(id))) programme = "General Arts";
+      if (!programme && /^shs\s*\d/i.test(c.name.trim())) {
+        const letter = c.stream || c.name.trim().match(/[A-D]$/)?.[0];
+        if (letter === "A") programme = "Science";
+        else if (letter === "B") programme = "Business";
+        else if (letter === "C") programme = "General Arts";
+      }
       if (!programme) return c;
       fixedShsProgramme = true;
       return { ...c, programme };
