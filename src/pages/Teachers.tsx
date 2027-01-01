@@ -5,6 +5,14 @@ import { Avatar, Badge, Card, CardHead, Empty, Field, Modal, PageHead, SearchIco
 
 const blank = { name: "", email: "", phone: "", password: "" };
 
+/** A ready password when the admin leaves the password box empty. */
+function tempPassword(): string {
+  const letters = "abcdefghjkmnpqrstuvwxyz23456789";
+  let out = "";
+  for (let i = 0; i < 8; i += 1) out += letters[Math.floor(Math.random() * letters.length)];
+  return out;
+}
+
 export default function Teachers() {
   const { db, update } = useStore();
   const [open, setOpen] = useState(false);
@@ -36,24 +44,23 @@ export default function Teachers() {
       setError("This email is already used by another member of staff or login.");
       return;
     }
-    const password = form.password.trim();
-    if (password && password.length < 6) {
+    const typedPassword = form.password.trim();
+    if (typedPassword && typedPassword.length < 6) {
       setError("The password needs at least 6 characters.");
       return;
     }
+    const password = typedPassword || tempPassword();
     const teacher = makeTeacher({ name: form.name.trim(), email, phone: form.phone.trim() });
     update((current) => ({
       ...current,
       teachers: [...current.teachers, teacher],
-      // A password makes a sign-in for the teacher at the same time.
-      users: password
-        ? [
-            ...current.users,
-            { id: newId("u"), name: teacher.name, email, password, role: "teacher", title: "Subject Teacher", teacherId: teacher.id },
-          ]
-        : current.users,
+      // Every teacher gets a saved login with this email and password.
+      users: [
+        ...current.users,
+        { id: newId("u"), name: teacher.name, email, password, role: "teacher", title: "Subject Teacher", teacherId: teacher.id },
+      ],
     }));
-    setNote(password ? `${teacher.name} was added with a login. Password: ${password}. Give it to the teacher.` : `${teacher.name} was added. To give a login later, open System Administration and add the same email as staff.`);
+    setNote(`${teacher.name} was added with a login. Email: ${email} — password: ${password}. Give it to the teacher.`);
     setOpen(false);
     setForm(blank);
     setError("");
@@ -201,7 +208,7 @@ export default function Teachers() {
           <Field label="Phone">
             <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </Field>
-          <Field label="Login password (optional)" hint="Type a password of 6 or more characters to give a sign-in now. Leave it empty to add a login later in System Administration.">
+          <Field label="Login password" hint="6 characters or more. Leave it empty and the system will make a ready password for you.">
             <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" />
           </Field>
         </Modal>
