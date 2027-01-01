@@ -809,6 +809,7 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .sba-table select { max-width: 58px; }
 .sba-table select.sba-status { max-width: 104px; width: auto; }
 .sba-table input.sba-input { width: 68px; padding: 5px 4px; text-align: right; font-size: 12px; }
+.sba-table select.sba-input { width: 68px; padding: 5px 4px; font-size: 12px; }
 .sba-cat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
 .sba-cat-grid .sba-table th, .sba-cat-grid .sba-table td { padding: 4px 5px; font-size: 11.5px; }
 @media print { .shs-sba-sheet { border: 0; box-shadow: none; border-radius: 0; } }

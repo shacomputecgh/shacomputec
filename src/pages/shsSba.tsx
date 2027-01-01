@@ -45,6 +45,16 @@ interface RowDraft {
 
 const BANDS = ["SHS 1", "SHS 2", "SHS 3"];
 
+/** Marks from 0 to the maximum, as text for a dropdown. Half marks are used when the maximum is not whole. */
+function markChoices(max: number, current?: string): string[] {
+  const top = Math.max(0, Number(max) || 0);
+  const step = Number.isInteger(top) ? 1 : 0.5;
+  const list: string[] = [];
+  for (let i = 0; i * step <= top + 1e-9; i += 1) list.push(String(Number((i * step).toFixed(2))));
+  if (current && current !== "" && !list.includes(current)) list.push(current);
+  return list;
+}
+
 function classBand(name: string): string {
   return [...BANDS].reverse().find((band) => name.startsWith(band)) ?? "SHS 1";
 }
@@ -1222,35 +1232,35 @@ export function SHSSBA() {
                         </td>
                         {config.cats.map((cat) => (
                           <td key={cat.id} className="num">
-                            <input
+                            <select
                               className="sba-input"
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              max={cat.maxScore}
-                              step="0.01"
+                              aria-label={`${cat.name} for ${p.name}`}
                               value={row.cats?.[cat.id] ?? ""}
                               disabled={!editable || row.status !== "present"}
-                              placeholder={row.status === "present" ? `0–${cat.maxScore}` : row.status}
                               onChange={(e) => setCatMark(p.id, cat.id, e.target.value, cat.maxScore, cat.name)}
-                            />
+                            >
+                              <option value="">—</option>
+                              {markChoices(cat.maxScore, row.cats?.[cat.id]).map((mark) => (
+                                <option key={mark} value={mark}>{mark}</option>
+                              ))}
+                            </select>
                           </td>
                         ))}
                         <td className="num">{fmtShort(calc.rawCatTotal, config.rounding)}</td>
                         <td className="num">{fmtShort(calc.ias, config.rounding)}</td>
                         <td className="num">
-                          <input
+                          <select
                             className="sba-input"
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            max={config.examMax}
-                            step="0.01"
+                            aria-label={`Examination score for ${p.name}`}
                             value={row.exam}
                             disabled={!editable || row.status !== "present"}
-                            placeholder={row.status === "present" ? `0–${config.examMax}` : row.status}
                             onChange={(e) => setExamMark(p.id, e.target.value)}
-                          />
+                          >
+                            <option value="">—</option>
+                            {markChoices(config.examMax, row.exam).map((mark) => (
+                              <option key={mark} value={mark}>{mark}</option>
+                            ))}
+                          </select>
                         </td>
                         <td className="num">{fmtShort(calc.examContribution, config.rounding)}</td>
                         <td className="num">

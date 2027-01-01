@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { addShsClasses, defaultClassId, studentsInClass, teacherClasses } from "../lib/store";
-import { DEFAULT_ID_CARD_DESIGN } from "../lib/types";
+import { DEFAULT_ID_CARD_DESIGN, SHS_PROGRAMMES } from "../lib/types";
 import type { IdCardDesign, Student } from "../lib/types";
 import { Card, CardHead, Empty, Field, PageHead } from "../components/ui";
 import DeveloperFooter from "../components/DeveloperFooter";
@@ -107,18 +107,36 @@ export default function IdCards() {
   }, [portalLevel, db.classes.length, db.students.length, update]);
   const [classId, setClassId] = useState(defaultClassId(db, classes));
   const [allClasses, setAllClasses] = useState(false);
+  const [levelFilter, setLevelFilter] = useState("all");
+  const [programmeFilter, setProgrammeFilter] = useState("all");
   const [design, setDesign] = useState<IdCardDesign>(() => ({ ...DEFAULT_ID_CARD_DESIGN, ...db.idCardDesign }));
   const [saved, setSaved] = useState(false);
 
   const canDesign = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
 
+  const levels = useMemo(() => [...new Set(classes.map((c) => c.level))], [classes]);
+  const programmes = useMemo(
+    () => [...new Set([...SHS_PROGRAMMES, ...classes.map((c) => c.programme || "").filter(Boolean)])],
+    [classes]
+  );
+  const filteredClasses = useMemo(
+    () =>
+      classes.filter(
+        (c) =>
+          (levelFilter === "all" || c.level === levelFilter) &&
+          (programmeFilter === "all" || (c.programme || "") === programmeFilter)
+      ),
+    [classes, levelFilter, programmeFilter]
+  );
+  const activeClassId = filteredClasses.some((c) => c.id === classId) ? classId : filteredClasses[0]?.id ?? "";
+
   const rows = useMemo(() => {
     if (allClasses) {
-      const ids = new Set(classes.map((c) => c.id));
+      const ids = new Set(filteredClasses.map((c) => c.id));
       return db.students.filter((s) => s.active && ids.has(s.classId)).sort((a, b) => a.name.localeCompare(b.name));
     }
-    return classId ? studentsInClass(db, classId) : [];
-  }, [db, classId, allClasses, classes]);
+    return activeClassId ? studentsInClass(db, activeClassId) : [];
+  }, [db, activeClassId, allClasses, filteredClasses]);
 
   const classById = new Map(db.classes.map((c) => [c.id, c]));
 
@@ -155,6 +173,70 @@ export default function IdCards() {
           </>
         }
       />
+
+      <Card className="no-print">
+        <CardHead title="Choose pupils" />
+        <div className="form-row" style={{ alignItems: "end" }}>
+          <Field label="Class level">
+            <select
+              value={levelFilter}
+              onChange={(e) => {
+                const next = e.target.value;
+                setLevelFilter(next);
+                if (next !== "SHS") setProgrammeFilter("all");
+                setAllClasses(false);
+                setClassId("");
+              }}
+            >
+              <option value="all">All levels</option>
+              {levels.map((l) => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+          </Field>
+          {portalLevel === "shs" || levelFilter === "SHS" || levelFilter === "all" ? (
+            <Field label="Programme">
+              <select
+                value={programmeFilter}
+                onChange={(e) => {
+                  setProgrammeFilter(e.target.value);
+                  setAllClasses(false);
+                  setClassId("");
+                }}
+              >
+                <option value="all">All programmes</option>
+                {programmes.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
+          <Field label="Class">
+            <select
+              value={allClasses ? "all" : activeClassId}
+              onChange={(e) => {
+                if (e.target.value === "all") {
+                  setAllClasses(true);
+                } else {
+                  setAllClasses(false);
+                  setClassId(e.target.value);
+                }
+              }}
+            >
+              <option value="all">All classes</option>
+              {filteredClasses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.programme ? ` — ${c.programme}` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="muted" style={{ paddingBottom: 6 }}>
+            {rows.length} card{rows.length === 1 ? "" : "s"} ready to print.
+          </div>
+        </div>
+      </Card>
 
       {canDesign ? (
         <Card className="no-print">
@@ -230,25 +312,6 @@ export default function IdCards() {
           </div>
         </Card>
       ) : null}
-
-      <Card>
-        <div className="form-row" style={{ alignItems: "end" }}>
-          <Field label="Class">
-            <select value={allClasses ? "all" : classId} onChange={(e) => {
-              if (e.target.value === "all") { setAllClasses(true); }
-              else { setAllClasses(false); setClassId(e.target.value); }
-            }}>
-              <option value="all">All classes</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-          </Field>
-          <div className="muted" style={{ paddingBottom: 6 }}>
-            {rows.length} card{rows.length === 1 ? "" : "s"} ready to print.
-          </div>
-        </div>
-      </Card>
 
       {rows.length ? (
         <div className={`id-card-grid${design.orientation === "landscape" ? " id-card-grid-landscape" : ""}`}>
