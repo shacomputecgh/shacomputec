@@ -1,5 +1,6 @@
 // Public payment configuration for the Buy License page and Developer Console.
 // This endpoint never returns a secret key. It only says if each server key is set.
+import { readPaystackKeys } from "./_devKeys.js";
 
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -15,8 +16,9 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: "Use GET." });
   }
 
-  const publicKey = String(process.env.PAYSTACK_PUBLIC_KEY || process.env.VITE_PAYSTACK_PUBLIC_KEY || "").trim();
-  const secretKey = String(process.env.PAYSTACK_SECRET_KEY || "").trim();
+  const keys = await readPaystackKeys();
+  const publicKey = keys.publicKey;
+  const secretKey = keys.secretKey;
   const adminKey = String(process.env.DEVELOPER_ADMIN_KEY || "").trim();
   const signingKey = String(process.env.LICENSE_SIGNING_PRIVATE_KEY || "").trim();
   const keyLooksRight = /^pk_(test|live)_[A-Za-z0-9]+$/.test(publicKey);
@@ -33,5 +35,7 @@ export default async function handler(req, res) {
     ready: Boolean(keyLooksRight && secretKey && signingKey),
     liveMode,
     testMode: publicKey.startsWith("pk_test_") || secretKey.startsWith("sk_test_"),
+    publicKeySource: keys.publicKeySource,
+    secretKeySource: keys.secretKeySource,
   });
 }

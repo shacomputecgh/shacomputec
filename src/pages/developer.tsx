@@ -9,7 +9,7 @@ import { SchoolWebsiteAdmin } from "./website";
 import { extractFileText, loadCustomAptitude, loadSamples, parseAptitudeText, parseSchemeText, saveCustomAptitude, saveSamples } from "../lib/learningBank";
 import { APTITUDE_CATEGORIES } from "../lib/aptitudeQuestions";
 import type { AptitudeCategory } from "../lib/aptitudeQuestions";
-import { activateLicense, LICENSE_PLANS, scopeLabel } from "../lib/license";
+import { activateLicense, getDeviceId, LICENSE_PLANS, scopeLabel } from "../lib/license";
 import type { LicenseScope } from "../lib/license";
 import { emptyVault, loadVault, saveVault } from "../lib/integrations";
 import type { DeveloperVault } from "../lib/integrations";
@@ -460,7 +460,7 @@ export function DeveloperConsole() {
       />
 
       <div className="alert alert-info">
-        <strong>This computer:</strong> {statusText}. Device ID: {localStorage.getItem("sunrise.device.v1") ?? "not made yet"}.
+        <strong>This computer:</strong> {statusText}. Device ID: {getDeviceId()}.
       </div>
 
       <div className="grid grid-2">

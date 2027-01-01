@@ -1,5 +1,6 @@
 import { LICENSE_PLANS, readPaystackMetadata, referenceNonce, signLicenseKey } from "./_license.js";
 import { deliverLicense } from "./_notify.js";
+import { readPaystackKeys } from "./_devKeys.js";
 
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -23,7 +24,7 @@ export default async function handler(req, res) {
   if (req.method === "OPTIONS") return res.status(204).end();
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Use POST." });
 
-  const secret = process.env.PAYSTACK_SECRET_KEY;
+  const { secretKey: secret } = await readPaystackKeys();
   if (!secret) return res.status(500).json({ ok: false, error: "PAYSTACK_SECRET_KEY is not set on the server." });
   const signingKey = process.env.LICENSE_SIGNING_PRIVATE_KEY;
   if (!signingKey) return res.status(500).json({ ok: false, error: "LICENSE_SIGNING_PRIVATE_KEY is not set on the server." });

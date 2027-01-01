@@ -1,4 +1,5 @@
 import { LICENSE_PLANS, readPaystackMetadata, saleBuyerName, sameSecret } from "./_license.js";
+import { readPaystackKeys } from "./_devKeys.js";
 
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -27,7 +28,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const secret = String(process.env.PAYSTACK_SECRET_KEY || "").trim();
+  const { secretKey: secret } = await readPaystackKeys();
   if (!secret) {
     return res.status(500).json({ ok: false, error: "PAYSTACK_SECRET_KEY is not set on the server." });
   }

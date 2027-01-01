@@ -1242,7 +1242,7 @@ export function GESHub() {
     { title: "Feedback: one next step", body: "Do not only tick or cross. Write one clear step for the pupil to do next, and give time in class to do it.", tag: "Assessment" },
     { title: "SHS: quick revision quiz", body: "Start the lesson with five short questions from the last lesson. Mark together and explain the two hardest.", tag: "SHS" },
   ];
-  const tags = ["All", ...Array.from(new Set(topics.map((t) => t.tag)))];
+  const tags = Array.from(new Set(["All", ...topics.map((t) => t.tag)]));
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("All");
   const [form, setForm] = useState({ className: db.classes[0]?.name ?? "", subject: db.subjects[0]?.name ?? "", topic: "" });
