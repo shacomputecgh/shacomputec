@@ -218,14 +218,14 @@ export function SHSSBA() {
 
   const firstClass = allClasses[0];
   const [level, setLevel] = useState(firstClass ? classBand(firstClass.name) : "SHS 1");
-  const [programme, setProgramme] = useState(firstClass ? firstClass.programme || "General" : "General");
+  const [programme, setProgramme] = useState(firstClass ? firstClass.programme || "Not set" : "Not set");
   const [classId, setClassId] = useState(firstClass?.id ?? "");
   const [subjectId, setSubjectId] = useState("");
 
   const levelClasses = allClasses.filter((c) => classBand(c.name) === level);
-  const programmes = [...new Set(levelClasses.map((c) => c.programme || "General"))];
-  const activeProgramme = programmes.includes(programme) ? programme : programmes[0] ?? "General";
-  const programmeClasses = levelClasses.filter((c) => (c.programme || "General") === activeProgramme);
+  const programmes = [...new Set(levelClasses.map((c) => c.programme || "Not set"))];
+  const activeProgramme = programmes.includes(programme) ? programme : programmes[0] ?? "Not set";
+  const programmeClasses = levelClasses.filter((c) => (c.programme || "Not set") === activeProgramme);
   const activeClassId = programmeClasses.some((c) => c.id === classId) ? classId : programmeClasses[0]?.id ?? "";
   const activeClass = db.classes.find((c) => c.id === activeClassId);
   const subjects = useMemo(
@@ -308,15 +308,15 @@ export function SHSSBA() {
   function chooseLevel(value: string) {
     setLevel(value);
     const list = allClasses.filter((c) => classBand(c.name) === value);
-    const prog = list[0]?.programme || "General";
+    const prog = list[0]?.programme || "Not set";
     setProgramme(prog);
-    setClassId(list.find((c) => (c.programme || "General") === prog)?.id ?? "");
+    setClassId(list.find((c) => (c.programme || "Not set") === prog)?.id ?? "");
     setSubjectId("");
   }
 
   function chooseProgramme(value: string) {
     setProgramme(value);
-    const list = levelClasses.filter((c) => (c.programme || "General") === value);
+    const list = levelClasses.filter((c) => (c.programme || "Not set") === value);
     setClassId(list[0]?.id ?? "");
     setSubjectId("");
   }
@@ -1065,7 +1065,7 @@ export function SHSSBA() {
             </Field>
             <Field label="Programme">
               <select value={activeProgramme} onChange={(e) => chooseProgramme(e.target.value)}>
-                {(programmes.length ? programmes : ["General"]).map((p) => (
+                {(programmes.length ? programmes : ["Not set"]).map((p) => (
                   <option key={p} value={p}>
                     {p}
                   </option>

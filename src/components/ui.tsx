@@ -110,7 +110,9 @@ export function ClassOptions({ classes }: { classes: SchoolClass[] }) {
       {sortClasses(classes).map((c) => {
         const base = baseClassName(c.name, c.stream);
         const many = (streamCount.get(base) ?? 1) > 1;
-        return <option key={c.id} value={c.id}>{many ? c.name : base}</option>;
+        const label = many ? c.name : base;
+        const programme = c.level === "SHS" && c.programme ? ` — ${c.programme}` : "";
+        return <option key={c.id} value={c.id}>{label}{programme}</option>;
       })}
     </>
   );

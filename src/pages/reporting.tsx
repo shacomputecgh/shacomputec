@@ -17,8 +17,10 @@ import {
   newId,
   rankedClass,
   SHS_CORE_SUBJECTS,
+  hasSubjectRecord,
   sbaParts,
   shortSubject,
+  subjectDisplayMark,
   sortClasses,
   studentsInClass,
   studentTotal,
@@ -190,8 +192,8 @@ export function Broadsheet() {
   function rowGrades(studentId: string): { id: string; g: number }[] {
     return listed
       .map((s) => {
-        const mark = sbaParts(db, studentId, s.id, term).total;
-        if (!(mark > 0)) return null;
+        const mark = subjectDisplayMark(sbaParts(db, studentId, s.id, term));
+        if (mark === null || !(mark > 0)) return null;
         const isShs = db.classes.find((c) => c.id === db.students.find((st) => st.id === studentId)?.classId)?.level === "SHS";
         return { id: s.id, g: isShs ? wasceGrade(mark).grade : grade(mark).grade };
       })
@@ -272,8 +274,8 @@ export function Broadsheet() {
                   <td>{r.position}</td>
                   <td>{r.student.name}</td>
                   {listed.map((s) => {
-                    const mark = sbaParts(db, r.student.id, s.id, term).total;
-                    return <td key={s.id} className="num">{mark > 0 ? mark.toFixed(1) : "—"}</td>;
+                    const mark = subjectDisplayMark(sbaParts(db, r.student.id, s.id, term));
+                    return <td key={s.id} className="num">{mark === null ? "—" : mark.toFixed(1)}</td>;
                   })}
                   <td className="num">{studentTotal(db, r.student.id, term).total}</td>
                   <td className="num">{r.average.toFixed(1)}</td>
@@ -315,20 +317,26 @@ function masterRowsFor(db: DB, pupils: Student[], listed: Subject[], term: numbe
       const isShs = shsOf(student);
       const cells = listed.map((s) => {
         const parts = sbaParts(db, student.id, s.id, term);
-        const recorded = isShs ? parts.shsFinalScore !== null && parts.shsFinalScore !== undefined : parts.total > 0;
-        if (!recorded) return { s, mark: "—", grade: "—", gradeNum: null as number | null, total: 0, recorded: false };
-        const displayTotal = isShs && parts.shsFinalScore !== null && parts.shsFinalScore !== undefined ? parts.shsFinalScore : parts.total;
-        const g = isShs ? wasceGrade(displayTotal) : grade(parts.total);
+        const present = hasSubjectRecord(parts);
+        if (!present) return { s, mark: "—", grade: "—", gradeNum: null as number | null, total: 0, recorded: false, complete: false };
+        const complete = isShs ? parts.shsStatus === "complete" : parts.total > 0;
+        const shown = subjectDisplayMark(parts);
+        if (shown === null) {
+          const special = isShs && (parts.shsStatus === "absent" || parts.shsStatus === "missing") ? parts.shsStatus : "—";
+          return { s, mark: special === "—" ? "—" : special, grade: "—", gradeNum: null as number | null, total: 0, recorded: true, complete: false };
+        }
+        const g = isShs ? wasceGrade(shown) : grade(shown);
         return {
           s,
-          mark: displayTotal.toFixed(1),
-          grade: isShs ? wasceGrade(parts.total).label : String(g.grade),
-          gradeNum: g.grade,
-          total: displayTotal,
+          mark: shown.toFixed(1),
+          grade: complete ? (isShs ? wasceGrade(shown).label : String(g.grade)) : "—",
+          gradeNum: complete ? g.grade : null,
+          total: shown,
           recorded: true,
+          complete,
         };
       });
-      const done = cells.filter((c) => c.recorded);
+      const done = cells.filter((c) => c.recorded && c.complete);
       const total = done.reduce((sum, c) => sum + c.total, 0);
       // Aggregate: like the report sheet. SHS takes the best three core grades
       // plus the best three elective grades. Basic takes the six best grades.
@@ -362,10 +370,7 @@ export function ClassMasterSheet() {
   // mark in it. Each active subject gets one column pair: mark, then grade.
   const electives = classroom?.level === "SHS" ? classroom.electives ?? [] : [];
   const classHasMark = (subjectId: string) =>
-    pupils.some((p) => {
-      const parts = sbaParts(db, p.id, subjectId, term);
-      return isShs ? parts.shsFinalScore !== null && parts.shsFinalScore !== undefined : parts.total > 0;
-    });
+    pupils.some((p) => hasSubjectRecord(sbaParts(db, p.id, subjectId, term)));
   const listed = (classId ? subjectsForClass(db, classId) : []).filter((s) => {
     if (isLanguageSubject(s.id)) return classHasMark(s.id);
     if (!isShs || SHS_CORE_SUBJECTS.includes(s.id)) return true;
@@ -506,7 +511,7 @@ export function GradeMasterSheet() {
   const gradeHasMark = (subjectId: string) =>
     pupils.some((p) => {
       const parts = sbaParts(db, p.id, subjectId, term);
-      return levelOf(p) === "SHS" ? parts.shsFinalScore !== null && parts.shsFinalScore !== undefined : parts.total > 0;
+      return levelOf(p) === "SHS" ? parts.shsStatus !== undefined : parts.total > 0;
     });
 
   // Every subject studied by any class in the grade, in subject order.

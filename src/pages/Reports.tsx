@@ -19,8 +19,24 @@ export default function Reports() {
   const requestedTerm = Number(params.get("term"));
   const firstTerm = [1, 2, 3].includes(requestedTerm) ? requestedTerm : db.school.term;
   const firstRows = firstClass ? rankedClass(db, firstClass, firstTerm) : [];
+  const shsClasses = classes.filter((c) => c.level === "SHS");
+  const programmes = [...new Set(shsClasses.map((c) => c.programme || "Not set"))];
+  const [programme, setProgramme] = useState(() => {
+    const chosen = classes.find((c) => c.id === firstClass);
+    return chosen?.programme || programmes[0] || "";
+  });
+  const activeProgramme = programmes.includes(programme) ? programme : programmes[0] ?? "";
+  const visibleClasses =
+    isShs && programmes.length > 1
+      ? classes.filter((c) => (c.programme || "Not set") === activeProgramme)
+      : classes;
   const [classId, setClassId] = useState(firstClass);
   const [term, setTerm] = useState(firstTerm);
+  function chooseProgramme(value: string) {
+    setProgramme(value);
+    const next = classes.find((c) => (c.programme || "Not set") === value && c.level === "SHS");
+    if (next) setClassId(next.id);
+  }
   const rows = classId ? rankedClass(db, classId, term) : [];
   const [studentId, setStudentId] = useState(() => {
     const wanted = params.get("student");
@@ -78,10 +94,20 @@ export default function Reports() {
       <div className="grid" style={{ gridTemplateColumns: "280px 1fr", alignItems: "start" }}>
         <Card className="no-print">
           <div className="card-body">
+            {isShs && programmes.length > 1 ? (
+              <div className="field">
+                <label>Programme</label>
+                <select value={activeProgramme} onChange={(e) => chooseProgramme(e.target.value)}>
+                  {programmes.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div className="field">
               <label>Class</label>
               <select value={classId} onChange={(e) => setClassId(e.target.value)}>
-                <ClassOptions classes={classes} />
+                <ClassOptions classes={visibleClasses} />
               </select>
             </div>
             <div className="field">

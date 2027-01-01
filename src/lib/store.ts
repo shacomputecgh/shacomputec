@@ -368,6 +368,41 @@ export function loadDB(seed: DB): DB {
       }
     }
     if (filledAssignments) saveDB(parsed);
+    // Older SHS classes may not have a programme saved. Infer it from the class name
+    // or the elective subjects so the programme selector and report sheet work.
+    let fixedShsProgramme = false;
+    parsed.classes = parsed.classes.map((c) => {
+      if (c.level !== "SHS" || c.programme) return c;
+      const text = c.name.toLowerCase();
+      const ids = c.electives ?? [];
+      let programme = "";
+      if (/science/.test(text)) programme = "Science";
+      else if (/business|commerce|account/.test(text)) programme = "Business";
+      else if (/art/.test(text)) programme = "General Arts";
+      else if (/technical|vocational|tvet/.test(text)) programme = "Technical & Vocational";
+      else if (/home/.test(text)) programme = "Home Economics";
+      else if (ids.some((id) => ["phy", "chem", "bio", "emat"].includes(id))) programme = "Science";
+      else if (ids.some((id) => ["acc", "bus", "econ"].includes(id))) programme = "Business";
+      else if (ids.some((id) => ["hist", "liteng", "gov", "geog", "crs"].includes(id))) programme = "General Arts";
+      if (!programme) return c;
+      fixedShsProgramme = true;
+      return { ...c, programme };
+    });
+    if (fixedShsProgramme) saveDB(parsed);
+    // An SHS class teacher can record SBA for every subject of that class, including
+    // the electives of Science, Business and other programmes. Fill the empty slots so
+    // a teacher is not locked out of a programme's subjects.
+    let filledShsAssignments = false;
+    for (const c of parsed.classes.filter((x) => x.level === "SHS")) {
+      if (!c.teacherId) continue;
+      for (const s of subjectsForClass(parsed, c.id)) {
+        if (!parsed.assignments.some((a) => a.classId === c.id && a.subjectId === s.id)) {
+          parsed.assignments.push({ classId: c.id, subjectId: s.id, teacherId: c.teacherId });
+          filledShsAssignments = true;
+        }
+      }
+    }
+    if (filledShsAssignments) saveDB(parsed);
     // A KG class sits no written paper. Drop any exam paper saved for one.
     const kgClasses = new Set(parsed.classes.filter((c) => c.level === "KG").map((c) => c.id));
     if (parsed.exams.some((e) => kgClasses.has(e.classId))) {
@@ -1041,6 +1076,30 @@ export interface SBAParts {
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, Number.isFinite(n) ? n : 0));
 
+/** True when a subject has a saved mark that should appear on the sheets. */
+export function hasSubjectRecord(parts: SBAParts): boolean {
+  if (parts.shsMode) return parts.shsStatus !== undefined;
+  return parts.total > 0;
+}
+
+/**
+ * The mark to show for a subject out of 100. SHS full records use the final score.
+ * An SHS record that is not complete yet shows the parts entered so far, so
+ * saved draft marks still appear on the report, master and grading sheets.
+ */
+export function subjectDisplayMark(parts: SBAParts): number | null {
+  if (parts.shsMode) {
+    if (parts.shsFinalScore !== null && parts.shsFinalScore !== undefined) return parts.shsFinalScore;
+    const ias = parts.shsIas;
+    const exam = parts.shsExamContribution;
+    const hasIas = ias !== null && ias !== undefined;
+    const hasExam = exam !== null && exam !== undefined;
+    if (!hasIas && !hasExam) return null;
+    return (hasIas ? ias : 0) + (hasExam ? exam : 0);
+  }
+  return parts.total > 0 ? parts.total : null;
+}
+
 /** The five SBA components and the final mark for one pupil and subject. */
 export function sbaParts(db: DB, studentId: string, subjectId: string, term: number): SBAParts {
   // SHS uses the configured termly CAT + examination policy only. The old
@@ -1331,7 +1390,7 @@ export function addShsClasses(db: DB): DB {
       studentIndex += 1;
     }
   }
-  return {
+  const nextDb = {
     ...db,
     classes: [...db.classes, ...newClasses],
     students: [...db.students, ...newStudents],
@@ -1339,6 +1398,19 @@ export function addShsClasses(db: DB): DB {
       extraClassIds.has(t.id) ? { ...t, classIds: [...new Set([...t.classIds, ...(extraClassIds.get(t.id) ?? [])])] } : t
     ),
     timetable: [...db.timetable, ...timetable],
+  };
+  // Give each new SHS class teacher an assignment for every subject of the class,
+  // so SHS SBA works for every programme, not just General Arts.
+  const newAssignments = [];
+  for (const classroom of newClasses) {
+    if (!classroom.teacherId) continue;
+    for (const subject of subjectsForClass(nextDb, classroom.id)) {
+      newAssignments.push({ classId: classroom.id, subjectId: subject.id, teacherId: classroom.teacherId });
+    }
+  }
+  return {
+    ...nextDb,
+    assignments: [...(nextDb.assignments ?? db.assignments ?? []), ...newAssignments],
   };
 }
 
