@@ -151,6 +151,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
   const [admSettings, setAdmSettings] = useState<AdmissionSettings>(() => defaultAdmissionSettings(db));
   const [admBusy, setAdmBusy] = useState<"" | AdmissionLevel | "load">("");
   const [admMsg, setAdmMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [admKey, setAdmKey] = useState("");
 
   const cleanSlug = slugify(form.slug);
   const link = publicSiteUrl(cleanSlug || "school");
@@ -188,7 +189,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
   async function setAdmissionOpen(which: AdmissionLevel, open: boolean): Promise<{ ok: boolean; text: string }> {
     if (admBusy) return { ok: false, text: "Another admission change is still saving. Try again in a moment." };
     if (!storedKey) {
-      const text = "Publish the website in this browser first. Then you can open or close online admission.";
+      const text = "This browser does not have the website publish key yet. Paste the key in the box below, or publish the website from this browser, then try again.";
       setAdmMsg({ ok: false, text });
       return { ok: false, text };
     }
@@ -207,6 +208,16 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     const text = `${ADMISSION_LEVEL_NAMES[which]} online admission is now ${open ? "open" : "closed"}.`;
     setAdmMsg({ ok: true, text });
     return { ok: true, text };
+  }
+
+  function connectAdmissionKey() {
+    if (!setPublishKey(cleanSlug, admKey)) {
+      setAdmMsg({ ok: false, text: "That key is not right. Paste the full publish key copied from the browser that published the website." });
+      return;
+    }
+    setAdmKey("");
+    setKeyTick((n) => n + 1);
+    setAdmMsg({ ok: true, text: "Publish key saved in this browser. You can now open or close admission." });
   }
 
   function setSchoolField(key: "name" | "motto" | "logo", value: string) {
@@ -740,9 +751,24 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
               </p>
               {admMsg ? <div className={`alert ${admMsg.ok ? "alert-info" : "alert-error"}`}>{admMsg.text}</div> : null}
               {!storedKey ? (
-                <p className="muted" style={{ marginBottom: 8 }}>
-                  {tr("Publish the website in this browser to change admission. The buttons work after the website is published here.")}
-                </p>
+                <>
+                  <p className="muted" style={{ marginBottom: 8 }}>
+                    {tr("This browser does not have the website publish key yet. Publish the website from this browser, or paste the key from the browser that published it. Then these buttons work.")}
+                  </p>
+                  <div className="website-key-row" style={{ marginBottom: 10 }}>
+                    <input
+                      type="password"
+                      value={admKey}
+                      onChange={(e) => setAdmKey(e.target.value)}
+                      placeholder={tr("Paste the publish key here")}
+                      aria-label={tr("Paste the publish key for online admission")}
+                      autoComplete="off"
+                    />
+                    <button type="button" className="btn btn-sm" onClick={connectAdmissionKey} disabled={!admKey.trim()}>
+                      {tr("Save key")}
+                    </button>
+                  </div>
+                </>
               ) : admBusy === "load" ? (
                 <p className="muted" style={{ marginBottom: 8 }}>{tr("Loading admission status…")}</p>
               ) : null}

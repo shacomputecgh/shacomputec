@@ -1073,13 +1073,23 @@ const ADMIN_URL = apiUrl("admission-admin");
 
 const NO_SERVER = "Cannot reach the school server. Check your internet connection and try again.";
 
+async function fetchTimed(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function postJson<T extends { ok?: boolean; error?: string }>(url: string, payload: unknown): Promise<T> {
   try {
-    const response = await fetch(url, {
+    const response = await fetchTimed(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(payload),
-    });
+    }, 15000);
     const data = (await response.json().catch(() => null)) as T | null;
     if (!data) return { ok: false, error: "The school server did not answer. Try again in a moment." } as T;
     if (!response.ok && data.ok !== false) return { ...data, ok: false, error: data.error || `The server answered ${response.status}.` };
@@ -1114,7 +1124,7 @@ export async function loadAdmissionSettings(
   slug: string
 ): Promise<{ ok: boolean; settings?: AdmissionSettings; counts?: AdmissionCounts; updatedAt?: string; error?: string }> {
   try {
-    const response = await fetch(`${SETTINGS_URL}?slug=${encodeURIComponent(slug)}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const response = await fetchTimed(`${SETTINGS_URL}?slug=${encodeURIComponent(slug)}`, { headers: { Accept: "application/json" }, cache: "no-store" }, 8000);
     const data = (await response.json().catch(() => null)) as { ok?: boolean; settings?: unknown; counts?: unknown; updatedAt?: string; error?: string } | null;
     if (!data) return { ok: false, error: "The school server did not answer. Try again in a moment." };
     if (!response.ok || !data.ok) return { ok: false, error: data.error || `The server answered ${response.status}.` };

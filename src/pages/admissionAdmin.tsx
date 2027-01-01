@@ -402,8 +402,9 @@ export function AdmissionAdmin() {
       const backup = loadAdmissionBackup(slug);
       if (backup && (backup.settings || backup.applications.length)) {
         setApps(backup.applications);
-        if (includeSettings && backup.settings) {
-          setSettings(backup.settings);
+        const backupSettings = backup.settings ? normalizeAdmissionSettings(backup.settings) : null;
+        if (includeSettings && backupSettings) {
+          setSettings(backupSettings);
           setSettingsSaved(true);
           setSettingsDirty(false);
         }
@@ -710,70 +711,78 @@ export function AdmissionAdmin() {
     if (!settings || openBusy || saving) return;
     setMsg(null);
     setOpenBusy(level);
-    const nextSettings = cleanedSettings(settings);
-    nextSettings[level] = { ...nextSettings[level], open };
-    const res = await adminAdmission<{ settings?: unknown }>(slug, key, { action: "save-settings", settings: nextSettings });
-    setOpenBusy("");
-    if (!res.ok) {
-      setMsg({ ok: false, text: res.error || "Could not change the admission status. Check your internet connection and try again." });
-      return;
+    try {
+      const nextSettings = cleanedSettings(settings);
+      nextSettings[level] = { ...nextSettings[level], open };
+      const res = await adminAdmission<{ settings?: unknown }>(slug, key, { action: "save-settings", settings: nextSettings });
+      if (!res.ok) {
+        setMsg({ ok: false, text: res.error || "Could not change the admission status. Check your internet connection and try again." });
+        return;
+      }
+      const next = normalizeAdmissionSettings(res.settings) || nextSettings;
+      setSettings(next);
+      setSettingsSaved(true);
+      setSettingsDirty(false);
+      saveAdmissionBackup(slug, next, apps);
+      const config = levelConfig(next, level);
+      if (!open) {
+        setMsg({
+          ok: true,
+          text: `${ADMISSION_LEVEL_NAMES[level]} admissions are locked (closed). New online applications are stopped at once. Existing applications are not changed.`,
+        });
+        return;
+      }
+      if (config.deadline && todayISO() > config.deadline) {
+        setMsg({
+          ok: false,
+          text: `${ADMISSION_LEVEL_NAMES[level]} admissions are switched on, but the deadline (${formatAdmissionDate(config.deadline)}) has passed. Parents still cannot apply. Change or remove the deadline in Settings.`,
+        });
+        return;
+      }
+      setMsg({ ok: true, text: `${ADMISSION_LEVEL_NAMES[level]} admissions are open. Parents can send new applications now.` });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Could not change the admission status. Try again." });
+    } finally {
+      setOpenBusy("");
     }
-    const next = normalizeAdmissionSettings(res.settings) || nextSettings;
-    setSettings(next);
-    setSettingsSaved(true);
-    setSettingsDirty(false);
-    saveAdmissionBackup(slug, next, apps);
-    const config = levelConfig(next, level);
-    if (!open) {
-      setMsg({
-        ok: true,
-        text: `${ADMISSION_LEVEL_NAMES[level]} admissions are locked (closed). New online applications are stopped at once. Existing applications are not changed.`,
-      });
-      return;
-    }
-    if (config.deadline && todayISO() > config.deadline) {
-      setMsg({
-        ok: false,
-        text: `${ADMISSION_LEVEL_NAMES[level]} admissions are switched on, but the deadline (${formatAdmissionDate(config.deadline)}) has passed. Parents still cannot apply. Change or remove the deadline in Settings.`,
-      });
-      return;
-    }
-    setMsg({ ok: true, text: `${ADMISSION_LEVEL_NAMES[level]} admissions are open. Parents can send new applications now.` });
   }
 
   async function saveSettings() {
     if (!settings || saving) return;
     setMsg(null);
     setSaving(true);
-    const payload = cleanedSettings(settings);
-    for (const [label, list] of [
-      ["Basic School", payload.basic.classes],
-      ["Senior High School", payload.shs.classes],
-    ] as const) {
-      if (!list.length) {
-        setSaving(false);
-        setMsg({ ok: false, text: `${label} needs at least one class.` });
+    try {
+      const payload = cleanedSettings(settings);
+      for (const [label, list] of [
+        ["Basic School", payload.basic.classes],
+        ["Senior High School", payload.shs.classes],
+      ] as const) {
+        if (!list.length) {
+          setMsg({ ok: false, text: `${label} needs at least one class.` });
+          return;
+        }
+        const names = list.map((c) => c.name.toLowerCase());
+        if (new Set(names).size !== names.length) {
+          setMsg({ ok: false, text: `${label} has two classes with the same name. Use a different name for each class.` });
+          return;
+        }
+      }
+      const res = await adminAdmission<{ settings?: unknown }>(slug, key, { action: "save-settings", settings: payload });
+      if (!res.ok) {
+        setMsg({ ok: false, text: res.error || "Could not save the admission settings." });
         return;
       }
-      const names = list.map((c) => c.name.toLowerCase());
-      if (new Set(names).size !== names.length) {
-        setSaving(false);
-        setMsg({ ok: false, text: `${label} has two classes with the same name. Use a different name for each class.` });
-        return;
-      }
+      const next = normalizeAdmissionSettings(res.settings) || payload;
+      setSettings(next);
+      setSettingsSaved(true);
+      setSettingsDirty(false);
+      saveAdmissionBackup(slug, next, apps);
+      setMsg({ ok: true, text: "Admission settings saved on the school server. The public admission portal uses them now." });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Could not save the admission settings." });
+    } finally {
+      setSaving(false);
     }
-    const res = await adminAdmission<{ settings?: unknown }>(slug, key, { action: "save-settings", settings: payload });
-    setSaving(false);
-    if (!res.ok) {
-      setMsg({ ok: false, text: res.error || "Could not save the admission settings." });
-      return;
-    }
-    const next = normalizeAdmissionSettings(res.settings) || payload;
-    setSettings(next);
-    setSettingsSaved(true);
-    setSettingsDirty(false);
-    saveAdmissionBackup(slug, next, apps);
-    setMsg({ ok: true, text: "Admission settings saved on the school server. The public admission portal uses them now." });
   }
 
   /** Save a full settings object from the AI helper, then show the result. */
@@ -1168,7 +1177,7 @@ export function AdmissionAdmin() {
           <div className="adm-open-levels">
             {(["basic", "shs"] as AdmissionLevel[]).map((level) => {
               const config = levelConfig(settings, level);
-              const isOpen = settingsSaved && config.open;
+              const isOpen = config.open;
               const deadlinePassed = Boolean(isOpen && config.deadline && todayISO() > config.deadline);
               const levelState = deadlinePassed ? "is-expired" : isOpen ? "is-open" : "is-locked";
               return (
