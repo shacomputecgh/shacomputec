@@ -279,9 +279,6 @@ export default function ReportCard({
           <div className="sheet-head">
             <h1>Student Performance Report</h1>
             <h2>{school.name}</h2>
-            {isShs ? (
-              <div className="sheet-place"><span>Programme: <b>{programme || "Not set"}</b></span></div>
-            ) : null}
             <div className="sheet-place">
               <span>District: <b>{school.district || "—"}</b></span>
               <span>Region: <b>{school.region || "—"}</b></span>
@@ -291,6 +288,9 @@ export default function ReportCard({
               <span>Year: <b>{school.academicYear}</b></span>
               <span>Roll: <b>{roll}</b></span>
             </div>
+            {isShs ? (
+              <div className="sheet-place"><span>Programme: <b>{programme || "Not set"}</b></span></div>
+            ) : null}
           </div>
           <div className="sheet-photo">
             {student.photo ? (
