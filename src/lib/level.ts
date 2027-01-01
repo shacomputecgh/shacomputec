@@ -129,3 +129,4 @@ export function hasLevelClasses(db: DB, level: SchoolLevel): boolean {
   return db.classes.some((c) => (level === "shs" ? c.level === "SHS" : c.level !== "SHS"));
 }
 // auto-deploy test
+// hook test 2
