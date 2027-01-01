@@ -84,6 +84,13 @@ export function scopeDb(db: DB, level: SchoolLevel): DB {
               (classIds.has(r.classId) && subjectIds.has(r.subjectId))
           )
         : [],
+    teachers: db.teachers.filter((t) => {
+      const hasClass = t.classIds.some((id) => classIds.has(id));
+      const hasSubject = t.subjectIds.some((id) => subjectIds.has(id));
+      const unassigned = t.classIds.length === 0 && t.subjectIds.length === 0;
+      return hasClass || hasSubject || unassigned;
+    }),
+    questions: db.questions.filter((q) => subjectIds.has(q.subjectId)),
     attendance: db.attendance.filter((r) => studentIds.has(r.studentId)),
     payments: db.payments.filter((r) => studentIds.has(r.studentId)),
     conduct: db.conduct.filter((r) => studentIds.has(r.studentId)),
