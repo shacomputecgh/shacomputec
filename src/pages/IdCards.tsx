@@ -94,7 +94,9 @@ const SWITCHES: { key: keyof IdCardDesign; label: string }[] = [
 export default function IdCards() {
   const { db, user, update, portalLevel } = useStore();
   const assignedClasses = teacherClasses(db, user!);
-  const classes = assignedClasses.length ? assignedClasses : db.classes;
+  const pool = assignedClasses.length ? assignedClasses : db.classes;
+  // SHS shows SHS classes only. Basic shows KG, Primary and Basic classes only.
+  const classes = pool.filter((c) => (portalLevel === "shs" ? c.level === "SHS" : c.level !== "SHS"));
 
   // In SHS, add the standard SHS classes on first use so the builder is not empty.
   useEffect(() => {
