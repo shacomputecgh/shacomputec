@@ -147,7 +147,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
   const [keyTick, setKeyTick] = useState(0);
   const [keyCopied, setKeyCopied] = useState(false);
   const [pastedKey, setPastedKey] = useState("");
-  const [admSettings, setAdmSettings] = useState<AdmissionSettings | null>(null);
+  const [admSettings, setAdmSettings] = useState<AdmissionSettings>(() => defaultAdmissionSettings(db));
   const [admBusy, setAdmBusy] = useState<"" | AdmissionLevel | "load">("");
   const [admMsg, setAdmMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -161,11 +161,12 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
 
   // Read the online admission status for this website address.
   useEffect(() => {
+    let live = true;
     if (!storedKey) {
-      setAdmSettings(null);
+      setAdmSettings(defaultAdmissionSettings(db));
+      setAdmBusy("");
       return;
     }
-    let live = true;
     setAdmBusy("load");
     void loadAdmissionSettings(cleanSlug).then((res) => {
       if (!live) return;
@@ -180,10 +181,15 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     return () => {
       live = false;
     };
-  }, [cleanSlug, storedKey, db]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanSlug, storedKey]);
 
   async function setAdmissionOpen(which: AdmissionLevel, open: boolean) {
-    if (!storedKey || !admSettings || admBusy) return;
+    if (admBusy) return;
+    if (!storedKey) {
+      setAdmMsg({ ok: false, text: "Publish the website in this browser first. Then you can open or close online admission." });
+      return;
+    }
     setAdmBusy(which);
     setAdmMsg(null);
     const base = normalizeAdmissionSettings(admSettings) ?? admSettings;
@@ -553,8 +559,8 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
             <CardHead
               title={tr("Online admission")}
               action={
-                <Badge tone={admSettings && (levelConfig(admSettings, level).open) ? "green" : "amber"}>
-                  {admSettings && levelConfig(admSettings, level).open ? tr("Open") : tr("Closed")}
+                <Badge tone={levelConfig(admSettings, level).open ? "green" : "amber"}>
+                  {levelConfig(admSettings, level).open ? tr("Open") : tr("Closed")}
                 </Badge>
               }
             />
@@ -564,32 +570,31 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
               </p>
               {admMsg ? <div className={`alert ${admMsg.ok ? "alert-info" : "alert-error"}`}>{admMsg.text}</div> : null}
               {!storedKey ? (
-                <p className="muted" style={{ marginBottom: 0 }}>
-                  {tr("Publish the website in this browser first. Then the open and close buttons show here. Only a browser with the publish key can change admission.")}
+                <p className="muted" style={{ marginBottom: 8 }}>
+                  {tr("Publish the website in this browser to change admission. The buttons work after the website is published here.")}
                 </p>
-              ) : !admSettings || admBusy === "load" ? (
-                <p className="muted" style={{ marginBottom: 0 }}>{tr("Loading admission status…")}</p>
-              ) : (
-                <div className="adm-open-levels">
-                  {(["basic", "shs"] as AdmissionLevel[]).map((which) => {
-                    const isOpen = levelConfig(admSettings, which).open;
-                    return (
-                      <div className={`adm-open-level ${isOpen ? "is-open" : "is-locked"}`} key={which}>
-                        <span>{ADMISSION_LEVEL_NAMES[which]}</span>
-                        <Badge tone={isOpen ? "green" : "red"}>{isOpen ? tr("Open") : tr("Closed")}</Badge>
-                        <button
-                          type="button"
-                          className={`btn btn-sm${isOpen ? "" : " btn-gold"}`}
-                          disabled={admBusy !== ""}
-                          onClick={() => void setAdmissionOpen(which, !isOpen)}
-                        >
-                          {admBusy === which ? tr("Saving…") : isOpen ? tr("Close admission") : tr("Open admission")}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              ) : admBusy === "load" ? (
+                <p className="muted" style={{ marginBottom: 8 }}>{tr("Loading admission status…")}</p>
+              ) : null}
+              <div className="adm-open-levels">
+                {(["basic", "shs"] as AdmissionLevel[]).map((which) => {
+                  const isOpen = levelConfig(admSettings, which).open;
+                  return (
+                    <div className={`adm-open-level ${isOpen ? "is-open" : "is-locked"}`} key={which}>
+                      <span>{ADMISSION_LEVEL_NAMES[which]}</span>
+                      <Badge tone={isOpen ? "green" : "red"}>{isOpen ? tr("Open") : tr("Closed")}</Badge>
+                      <button
+                        type="button"
+                        className={`btn btn-sm${isOpen ? "" : " btn-gold"}`}
+                        disabled={admBusy !== ""}
+                        onClick={() => void setAdmissionOpen(which, !isOpen)}
+                      >
+                        {admBusy === which ? tr("Saving…") : isOpen ? tr("Close admission") : tr("Open admission")}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </Card>
 

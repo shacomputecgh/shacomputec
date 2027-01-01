@@ -1234,7 +1234,7 @@ export function AdmissionAdmin() {
                 <div className="adm-open-levels">
                   {(["basic", "shs"] as AdmissionLevel[]).map((level) => {
                     const config = levelConfig(settings, level);
-                    const isOpen = settingsSaved && config.open;
+                    const isOpen = config.open;
                     const deadlinePassed = Boolean(isOpen && config.deadline && todayISO() > config.deadline);
                     const levelState = deadlinePassed ? "is-expired" : isOpen ? "is-open" : "is-locked";
                     return (
