@@ -1,11 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { buildSeed } from "./seed";
 import { loadDB, newId, resetDB, saveDB } from "./store";
 import { readPortalLevel, scopeDb, writePortalLevel } from "./level";
 import { DEVELOPER_ID, DEVELOPER_USER, isDeveloperLogin } from "./developer";
 import { probeServerAI, setDeveloperAI } from "./shacomputec";
-import { checkSyncInputs, loadAutoSync, pushCloud, saveAutoSync } from "./cloudSync";
+import { loadAutoSync, mergeDBs, runAutoSync, saveAutoSync } from "./cloudSync";
 import type { DB, SchoolLevel, Student, Teacher, User } from "./types";
 
 interface StoreValue {
@@ -22,6 +22,10 @@ interface StoreValue {
   update: (fn: (db: DB) => DB) => void;
   replace: (db: DB) => void;
   reset: () => void;
+  /** Apply records that came from the online copy, so they are not sent back as local edits. */
+  applyRemote: (db: DB) => void;
+  /** Check the online copy now: upload waiting changes and download newer records. */
+  syncNow: () => Promise<void>;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -35,8 +39,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => readPortalLevel() ?? (db.school.level === "shs" ? "shs" : "basic")
   );
 
+  const dbRef = useRef(db);
+  dbRef.current = db;
+  const lastDbRef = useRef(db);
+  const skipDirtyRef = useRef(false);
+  const editSeqRef = useRef(0);
+  const syncInFlightRef = useRef(false);
+  const syncQueuedRef = useRef(false);
+  const syncTimerRef = useRef<number | null>(null);
+  const syncNowRef = useRef<() => Promise<void>>(async () => undefined);
+
   useEffect(() => {
     saveDB(db);
+    if (lastDbRef.current === db) return;
+    lastDbRef.current = db;
+    if (skipDirtyRef.current) {
+      skipDirtyRef.current = false;
+      return;
+    }
+    // A real local change: keep it on this computer at once and mark it for upload.
+    editSeqRef.current += 1;
+    const cfg = loadAutoSync();
+    if (cfg.enabled && cfg.passphrase) {
+      const latest = loadAutoSync();
+      if (!latest.pending) saveAutoSync({ ...latest, pending: true });
+      // Upload a change shortly after it is made when internet is available.
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = window.setTimeout(() => {
+        syncTimerRef.current = null;
+        void syncNowRef.current();
+      }, 1800);
+    }
   }, [db]);
 
   useEffect(() => {
@@ -52,33 +85,89 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (userId === DEVELOPER_ID) return DEVELOPER_USER;
     return db.users.find((u) => u.id === userId) ?? null;
   }, [db.users, userId]);
+  const userRef = useRef(user);
+  userRef.current = user;
 
   // The developer account uses live AI without a daily time limit.
   useEffect(() => {
     setDeveloperAI(user?.role === "developer");
   }, [user]);
 
-  // Auto cloud save: after a change, upload the encrypted records to the online save.
+  const syncNow = useCallback(async () => {
+    if (!userRef.current) return;
+    const cfg = loadAutoSync();
+    if (!cfg.enabled || !cfg.passphrase) return;
+    if (syncInFlightRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+    syncInFlightRef.current = true;
+    try {
+      const seq = editSeqRef.current;
+      const outcome = await runAutoSync(dbRef.current, cfg);
+      const latest = loadAutoSync();
+      if (!latest.enabled || latest.code.trim() !== cfg.code.trim() || latest.passphrase !== cfg.passphrase) return;
+      const localChanged = editSeqRef.current !== seq;
+      let nextPending = outcome.state.pending;
+      if (outcome.db) {
+        if (localChanged) {
+          // The user saved something else while the online copy was loading.
+          const merged = mergeDBs(dbRef.current, outcome.db);
+          skipDirtyRef.current = true;
+          dbRef.current = merged;
+          setDb(merged);
+          nextPending = true;
+          editSeqRef.current += 1;
+        } else {
+          skipDirtyRef.current = true;
+          dbRef.current = outcome.db;
+          setDb(outcome.db);
+        }
+      }
+      if (outcome.action === "offline" || outcome.action === "error") nextPending = true;
+      saveAutoSync({ ...outcome.state, pending: nextPending });
+      if (nextPending && outcome.action !== "offline" && outcome.action !== "error") {
+        // More local edits arrived during this pass: send them on the next pass.
+        syncQueuedRef.current = true;
+      }
+    } finally {
+      syncInFlightRef.current = false;
+      window.dispatchEvent(new Event("skulflow-sync-updated"));
+      if (syncQueuedRef.current) {
+        syncQueuedRef.current = false;
+        window.setTimeout(() => void syncNowRef.current(), 900);
+      }
+    }
+  }, []);
+  syncNowRef.current = syncNow;
+
+  const applyRemote = useCallback((next: DB) => {
+    skipDirtyRef.current = true;
+    dbRef.current = next;
+    setDb(next);
+  }, []);
+
+  // Automatic sync: on sign-in, when internet returns, and on a short timer.
+  // Any signed-in staff member can sync when auto sync was turned on on this computer.
   useEffect(() => {
-    if (!user || (user.role !== "admin" && user.role !== "developer")) return;
+    if (!user) return;
     const initial = loadAutoSync();
     if (!initial.enabled || !initial.passphrase) return;
-    const timer = window.setTimeout(() => {
-      const cfg = loadAutoSync();
-      if (!cfg.enabled || !cfg.passphrase || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
-      if (checkSyncInputs(cfg.code, cfg.passphrase)) return;
-      void pushCloud(db, cfg.code, cfg.passphrase, cfg.version, false).then((res) => {
-        const latest = loadAutoSync();
-        if (!latest.enabled) return;
-        if (res.ok) {
-          saveAutoSync({ ...latest, version: res.version ?? latest.version + 1, updatedAt: res.updatedAt ?? "", lastError: "" });
-        } else {
-          saveAutoSync({ ...latest, version: res.version ?? latest.version, lastError: res.error ?? "The online save failed." });
-        }
-      });
-    }, 3500);
-    return () => window.clearTimeout(timer);
-  }, [db, user]);
+    const startTimer = window.setTimeout(() => void syncNow(), 1200);
+    const onOnline = () => void syncNow();
+    const onSyncAsked = () => void syncNow();
+    window.addEventListener("online", onOnline);
+    window.addEventListener("skulflow-sync-now", onSyncAsked);
+    const every = window.setInterval(() => {
+      if (typeof navigator === "undefined" || navigator.onLine !== false) void syncNow();
+    }, 45000);
+    return () => {
+      window.clearTimeout(startTimer);
+      window.clearInterval(every);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("skulflow-sync-now", onSyncAsked);
+    };
+  }, [user, syncNow]);
 
   const setPortalLevel = useCallback((level: SchoolLevel) => {
     setPortalLevelState(level);
@@ -119,8 +208,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<StoreValue>(
-    () => ({ db, rawDb: db, portalLevel, setPortalLevel, user, login, logout, update, replace, reset }),
-    [db, portalLevel, setPortalLevel, user, login, logout, update, replace, reset]
+    () => ({ db, rawDb: db, portalLevel, setPortalLevel, user, login, logout, update, replace, reset, applyRemote, syncNow }),
+    [db, portalLevel, setPortalLevel, user, login, logout, update, replace, reset, applyRemote, syncNow]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

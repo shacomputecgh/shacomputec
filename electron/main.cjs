@@ -7,6 +7,7 @@ const http = require("node:http");
 const path = require("node:path");
 
 const distDir = path.join(__dirname, "..", "dist");
+app.setAppUserModelId("com.shacomputec.sunriseschool");
 const mime = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",

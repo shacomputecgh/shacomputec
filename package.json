@@ -59,8 +59,17 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "SkulFlow by shacomputec"
+      "shortcutName": "SkulFlow by shacomputec",
+      "installerIcon": "electron/developer-icon.ico",
+      "uninstallerIcon": "electron/developer-icon.ico",
+      "include": "build/installer.nsh"
     },
+    "extraResources": [
+      {
+        "from": "electron/developer-icon.ico",
+        "to": "developer-icon.ico"
+      }
+    ],
     "electronDist": "node_modules/electron/dist",
     "files": [
       "dist/**/*",

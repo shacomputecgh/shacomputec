@@ -996,6 +996,9 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { tran
 .site-card h4 { margin: 4px 0 6px; font-size: 15px; color: var(--navy-800); }
 .site-head-avatar { width: 46px; height: 46px; border-radius: 50%; background: linear-gradient(145deg, #f0cf6e, var(--gold-500)); display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #26310f; margin-bottom: 10px; }
 .site-role { font-size: 12px; color: var(--ink-soft); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
+.sync-manual { margin: 12px 0; border-top: 1px solid var(--line); padding-top: 10px; }
+.sync-manual summary { cursor: pointer; font-weight: 600; color: var(--navy-800); font-size: 13px; }
+.sync-manual[open] summary { margin-bottom: 6px; }
 .site-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .site-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-soft); margin: 12px 0 6px; }
 .site-chips { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "../lib/StoreContext";
 import { GRADE_NAMES, SHS_CORE_SUBJECTS, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass, subjectsForClass } from "../lib/store";
 import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
@@ -23,7 +23,7 @@ import { prepareImage } from "../lib/image";
 import { checkSyncInputs, formatCloudTime, loadAutoSync, loadSyncCode, pullCloud, pushCloud, saveAutoSync } from "../lib/cloudSync";
 
 export default function Settings() {
-  const { db, rawDb, update, replace, reset, user, portalLevel } = useStore();
+  const { db, rawDb, update, applyRemote, reset, user, portalLevel, syncNow } = useStore();
   const isAdmin = user?.role === "admin" || user?.role === "developer";
   const isShs = portalLevel === "shs";
   const gradeOptions = GRADE_NAMES.filter((grade) => (isShs ? grade.startsWith("SHS") : !grade.startsWith("SHS")));
@@ -34,6 +34,37 @@ export default function Settings() {
   const [syncVersion, setSyncVersion] = useState(() => loadAutoSync().version);
   const [syncConflict, setSyncConflict] = useState(false);
   const [syncNote, setSyncNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
+
+  useEffect(() => {
+    const refresh = () => {
+      const latest = loadAutoSync();
+      setAutoState(latest);
+      setSyncVersion(latest.version);
+    };
+    const onNetwork = () => {
+      setOnline(typeof navigator === "undefined" || navigator.onLine !== false);
+      refresh();
+    };
+    window.addEventListener("skulflow-sync-updated", refresh);
+    window.addEventListener("online", onNetwork);
+    window.addEventListener("offline", onNetwork);
+    return () => {
+      window.removeEventListener("skulflow-sync-updated", refresh);
+      window.removeEventListener("online", onNetwork);
+      window.removeEventListener("offline", onNetwork);
+    };
+  }, []);
+
+  const syncStatus = !online
+    ? { tone: "gold" as const, text: autoState.enabled && autoState.pending ? "Offline · waiting to sync" : "Offline · saved here" }
+    : autoState.lastError
+      ? { tone: "red" as const, text: "Sync problem" }
+      : autoState.enabled && autoState.pending
+        ? { tone: "gold" as const, text: "Waiting to sync" }
+        : autoState.enabled
+          ? { tone: "green" as const, text: "Synced" }
+          : { tone: "neutral" as const, text: "Auto sync off" };
 
   async function uploadCloud(force = false) {
     const problem = checkSyncInputs(syncCode, syncPass);
@@ -49,12 +80,13 @@ export default function Settings() {
       const nextVersion = res.version ?? syncVersion + 1;
       setSyncVersion(nextVersion);
       setSyncConflict(false);
-      if (autoState.enabled) {
-        const nextAuto = { ...autoState, code: syncCode.trim(), passphrase: syncPass, version: nextVersion, updatedAt: res.updatedAt ?? "", lastError: "" };
+      const latestAuto = loadAutoSync();
+      if (latestAuto.enabled) {
+        const nextAuto = { ...latestAuto, code: syncCode.trim(), passphrase: syncPass, version: nextVersion, updatedAt: res.updatedAt ?? "", lastError: "", pending: false, lastSyncAt: new Date().toISOString() };
         saveAutoSync(nextAuto);
         setAutoState(nextAuto);
       }
-      setSyncNote({ ok: true, text: `Uploaded. The online save is version ${res.version ?? "?"} (${formatCloudTime(res.updatedAt)}). Open the website or another computer and download it there.` });
+      setSyncNote({ ok: true, text: `Uploaded. The online save is version ${res.version ?? "?"} (${formatCloudTime(res.updatedAt)}). Other computers and the website will get it on their next sync.` });
       return;
     }
     if (typeof res.version === "number") setSyncVersion(res.version);
@@ -79,11 +111,12 @@ export default function Settings() {
     const res = await pullCloud(syncCode, syncPass);
     setSyncBusy(false);
     if (res.ok && res.db) {
-      replace(res.db);
+      applyRemote(res.db);
       const nextVersion = res.version ?? 0;
       setSyncVersion(nextVersion);
-      if (autoState.enabled) {
-        const nextAuto = { ...autoState, code: syncCode.trim(), passphrase: syncPass, version: nextVersion, updatedAt: res.updatedAt ?? "", lastError: "" };
+      const latestAuto = loadAutoSync();
+      if (latestAuto.enabled) {
+        const nextAuto = { ...latestAuto, code: syncCode.trim(), passphrase: syncPass, version: nextVersion, updatedAt: res.updatedAt ?? "", lastError: "", pending: false, lastSyncAt: new Date().toISOString() };
         saveAutoSync(nextAuto);
         setAutoState(nextAuto);
       }
@@ -99,17 +132,18 @@ export default function Settings() {
       setSyncNote({ ok: false, text: problem });
       return;
     }
-    const nextAuto = { enabled: true, code: syncCode.trim(), passphrase: syncPass, version: syncVersion, updatedAt: autoState.updatedAt, lastError: "" };
+    const nextAuto = { enabled: true, code: syncCode.trim(), passphrase: syncPass, version: syncVersion, updatedAt: autoState.updatedAt, lastError: "", pending: true, lastSyncAt: "" };
     saveAutoSync(nextAuto);
     setAutoState(nextAuto);
-    setSyncNote({ ok: true, text: "Auto save is on. After each change, this device saves the records to the online copy. Press Upload to cloud once now to make the first online copy." });
+    setSyncNote({ ok: true, text: "Auto sync is on. Every change saves on this computer at once and uploads to the online copy when internet is available. A newer online copy also comes to this computer." });
+    window.setTimeout(() => void syncNow(), 50);
   }
 
   function turnOffAutoSync() {
     const nextAuto = { ...autoState, enabled: false, lastError: "" };
     saveAutoSync(nextAuto);
     setAutoState(nextAuto);
-    setSyncNote({ ok: true, text: "Auto save is off. You can still upload and download by hand." });
+    setSyncNote({ ok: true, text: "Auto sync is off. Records still save on this computer. You can upload and download by hand." });
   }
 
   const [paystackKey, setPaystackKey] = useState(() => loadSchoolIntegrations().paystackPublicKey);
@@ -801,12 +835,12 @@ export default function Settings() {
         {isAdmin ? (
           <Card id="settings-cloud" style={{ alignSelf: "start" }}>
             <CardHead
-              title="Hybrid cloud save · Website and desktop"
-              action={<Badge tone={syncNote?.ok ? "green" : syncNote && !syncNote.ok ? "red" : "neutral"}>{syncNote?.ok ? "Synced" : "Offline-first"}</Badge>}
+              title="Online save and auto sync · Desktop and website"
+              action={<Badge tone={syncStatus.tone}>{syncStatus.text}</Badge>}
             />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                Share one school file between the website and the desktop app. Records are locked with your passphrase on this device before upload. The server stores only locked text and cannot read it. Use the same sync code and passphrase on every computer and on the website.
+                The online copy is the main school file for the website and the desktop app. Each computer also keeps a full copy so it works without internet. Records are locked with your passphrase on this device before upload. The server stores only locked text and cannot read it. Use the same sync code and passphrase on every computer. Works the same for Basic School and SHS.
               </p>
               <Field label="Sync code" hint="At least 6 letters or numbers. It names your school's online save. Keep it the same everywhere.">
                 <input
@@ -826,34 +860,46 @@ export default function Settings() {
                 />
               </Field>
               {syncNote ? <div className={`alert ${syncNote.ok ? "alert-info" : "alert-error"}`}>{syncNote.text}</div> : null}
-              {autoState.enabled && autoState.lastError ? <div className="alert alert-error">Auto save problem: {autoState.lastError} Download the online copy if it is newer, or press Replace online copy.</div> : null}
-              {autoState.enabled && autoState.updatedAt ? <p className="muted">Last auto save: version {autoState.version} ({formatCloudTime(autoState.updatedAt)}).</p> : null}
+              {autoState.enabled && autoState.lastError ? <div className="alert alert-error">Sync problem: {autoState.lastError} The records stay safe on this computer. The app tries again when internet returns, or press Sync now.</div> : null}
+              {autoState.enabled && autoState.pending && !autoState.lastError ? <div className="alert alert-info">{online ? "This computer has changes waiting to upload. Syncing now…" : "You are offline. Changes are saved on this computer and will upload automatically when internet returns."}</div> : null}
+              {autoState.enabled && (autoState.lastSyncAt || autoState.updatedAt) ? (
+                <p className="muted">Online copy: version {autoState.version}{autoState.updatedAt ? ` (${formatCloudTime(autoState.updatedAt)})` : ""}. {autoState.lastSyncAt ? `Last checked: ${formatCloudTime(autoState.lastSyncAt)}.` : ""}</p>
+              ) : null}
               <div className="actions" style={{ marginTop: 0 }}>
                 {autoState.enabled ? (
-                  <button className="btn" type="button" disabled={syncBusy} onClick={turnOffAutoSync}>Turn off auto save</button>
+                  <>
+                    <button className="btn btn-primary" type="button" disabled={syncBusy} onClick={() => { setSyncBusy(true); setSyncNote(null); void syncNow().finally(() => setSyncBusy(false)); }}>
+                      {syncBusy ? "Syncing…" : "Sync now"}
+                    </button>
+                    <button className="btn" type="button" disabled={syncBusy} onClick={turnOffAutoSync}>Turn off auto sync</button>
+                  </>
                 ) : (
-                  <button className="btn" type="button" disabled={syncBusy} onClick={turnOnAutoSync}>Turn on auto save</button>
+                  <button className="btn" type="button" disabled={syncBusy} onClick={turnOnAutoSync}>Turn on auto sync</button>
                 )}
-                <Badge tone={autoState.enabled ? "green" : "neutral"}>{autoState.enabled ? "Auto save on" : "Auto save off"}</Badge>
+                <Badge tone={autoState.enabled ? "green" : "neutral"}>{autoState.enabled ? "Auto sync on" : "Auto sync off"}</Badge>
               </div>
               {syncConflict ? (
                 <div className="alert alert-error">Uploading anyway will replace the online save with the records on this computer.</div>
               ) : null}
-              <div className="actions">
-                <button className="btn btn-primary" disabled={syncBusy} onClick={() => uploadCloud(false)}>
-                  {syncBusy ? "Working…" : "Upload to cloud"}
-                </button>
-                <button className="btn" disabled={syncBusy} onClick={downloadCloud}>
-                  Download and replace
-                </button>
-                {syncConflict ? (
-                  <button className="btn btn-danger" disabled={syncBusy} onClick={() => uploadCloud(true)}>
-                    Replace online copy
+              <details className="sync-manual">
+                <summary>Manual upload and download (only when needed)</summary>
+                <p className="muted">With auto sync on you do not need these buttons. Upload sends this computer's records to the online copy. Download replaces the records on this computer with the online copy.</p>
+                <div className="actions">
+                  <button className="btn" disabled={syncBusy} onClick={() => uploadCloud(false)}>
+                    Upload to cloud
                   </button>
-                ) : null}
-              </div>
+                  <button className="btn" disabled={syncBusy} onClick={downloadCloud}>
+                    Download and replace
+                  </button>
+                  {syncConflict ? (
+                    <button className="btn btn-danger" disabled={syncBusy} onClick={() => uploadCloud(true)}>
+                      Replace online copy
+                    </button>
+                  ) : null}
+                </div>
+              </details>
               <p className="muted" style={{ marginBottom: 0 }}>
-                Upload from the computer that has the newest records. Download on the other computer or on the website. Download replaces the records on the device you use. With auto save on, this device uploads every change to the online copy after a few seconds. If another device made a newer online copy, download it first.
+                <strong>Offline and online guide:</strong> keep working when internet is off. The app saves every change on this computer. When internet returns, it uploads waiting changes and downloads newer online records. If another computer also saved while this one was offline, the app keeps both sets of records and this computer's changes win for the same record. The same steps apply in Basic School and SHS. See System Tutorials for the full guide.
               </p>
             </div>
           </Card>

@@ -6,7 +6,7 @@ This guide is for the developer (Shacomputec) and for school administrators.
 - Keys and passwords that were sent in chat are now exposed. Change them in each provider dashboard (Paystack, Resend, Twilio, BulkSMSGH, hosting/FTP) before you go live.
 - Never put a secret key in `src/`, in `VITE_*` variables, or in a Git commit. `VITE_*` values are built into the app and every user can read them.
 - Developer keys belong only to the developer. A school enters its own keys in **SMS Center & API Settings**. The developer vault is never copied into school settings.
-- The app keeps school data in the browser (localStorage) on each computer. It does not sync between computers. Clearing browser data removes the records. Export reports to PDF and keep backups.
+- The app keeps a full local copy of school data on each computer so it works without internet. With **Online save and auto sync** turned on (section 6), changes upload automatically when internet is available, and newer online records come down to the desktop app, the website and other school computers. Clearing browser data removes the local copy, so keep auto sync on and export reports or backups as well.
 
 ---
 
@@ -120,9 +120,9 @@ Go to **Administration → SMS Center & API Settings** as an admin or head teach
 - The gateway allows 180 requests per 10 minutes for each computer. A school with many computers can change `RATE_LIMIT` in `api/ai.js` if needed.
 - Choose a language in the top bar, the login screen or the Shacomputec AI header: English (default), Twi, Fante, Ewe, Ga, Dagbani, Dagaare, Gonja, Kasem, Nzema or Hausa. The whole app text changes to that language and the choice is kept on this browser. Choose English to go back. Some sentences are translated word by word, so a few words stay in English. A native speaker should check the translations.
 
-## 6. Windows desktop app (offline and online)
+## 6. Windows desktop app (offline and online) and automatic sync
 
-The desktop shell is in `electron/`. It serves the built `dist/` folder from a local `127.0.0.1` address, so every page works with no internet. Online features (live AI through the website's `/api/ai`, Paystack, SMS gateway) need internet.
+The desktop shell is in `electron/`. It serves the built `dist/` folder from a local `localhost` address, so every page works with no internet. Online features (live AI through the website's `/api/ai`, Paystack, SMS gateway, online sync) need internet.
 
 Commands (in the project folder on Windows):
 ```
@@ -132,10 +132,21 @@ bun run build
 bun run desktop:start        # test the desktop window
 bun run desktop:build        # makes the Windows installer in release/
 ```
-- The installer is an NSIS setup file. Users can pick the install folder (for example on drive C:). It makes a desktop shortcut. All app files are inside the installer; users install no extra plugins.
-- The desktop app uses the same browser storage as the app window. It still needs sign-in and a trial or license on that computer.
+- The installer is an NSIS setup file. Users can pick the install folder (for example on drive C:). It makes a desktop and Start Menu shortcut with the Shacomputec developer icon (`electron/developer-icon.ico`). All app files are inside the installer; users install no extra plugins.
+- The desktop app stores its local copy in its own app data folder, so it stays after app updates. It still needs sign-in and a trial or license on that computer.
+
+### Offline and online sync guide (Basic School and SHS)
+
+1. **Turn on auto sync on each computer.** Sign in as admin or developer. Open **Admin Settings → Online save and auto sync**. Enter the school sync code and secret passphrase, then press **Turn on auto sync**. Use the same code and passphrase on every computer and on the website. One code covers both Basic School and SHS in the same school file.
+2. **Work offline normally.** With no internet, open the installed desktop app and use every module (attendance, scores, SHS SBA, WASSCE results, fees, reports and so on). Every change saves on that computer at once. The card shows **Offline · waiting to sync** (or **Waiting to sync**).
+3. **Internet returns.** Keep the app open, or open it again. The app uploads waiting changes automatically and checks the online copy every 45 seconds. Press **Sync now** to check at once. The badge changes to **Synced**.
+4. **Use another computer or the website.** With auto sync on, that device downloads a newer online copy automatically. If both copies changed, they are joined: this computer's changes win for the same record, and records added online are kept. No record is dropped because a device was offline.
+5. **Who can sync.** Auto sync is configured by an admin or the developer once on that computer. After that, any signed-in staff member on that computer uploads changes automatically. Staff cannot see the sync passphrase in the app.
+6. **What is saved online.** The online copy is the main school file for sync between the desktop app, the website and other computers. Records are encrypted on the device with AES-GCM and a key derived from the passphrase (PBKDF2). The server stores only encrypted text and cannot read it. The passphrase never travels to the server. If the passphrase is lost, the online copy cannot be opened again.
+7. **Reset warning.** Do not press **Reset all data** while changes are waiting to upload. Press **Sync now** and check for **Synced** first. Use the manual **Upload to cloud** and **Download and replace** buttons only for repairs; auto sync handles normal daily work.
+- The same guide is inside the app at **System Tutorials → Offline and online sync**.
 - **Staff fingerprint attendance:** a teacher opens **My Attendance (Fingerprint)** in HR Management. They set up a fingerprint on each device, then touch the sensor to record reporting, movement and leaving times. It uses the device's built-in fingerprint, face or screen-lock check (WebAuthn). The app stores only a credential link on that device and the times, never fingerprint data. Admin and head teachers see the times in **Teacher Attendance**. On that page, admin or head can click **Edit times** to correct a reporting time, leaving time, or movement time. A device needs a fingerprint sensor or screen lock, and the page must be opened on the https site or the installed desktop app.
-- Status: the installer is built at `release/SkulFlow by shacomputec Setup 1.0.0.exe`. The unpacked app starts and loads its local page. The installer file itself was not run. The installer is **not signed**, so Windows SmartScreen may show a warning.
+- Status: the installer is built at `release/SkulFlow by shacomputec Setup 1.0.0.exe`. The unpacked app starts and loads its local page. The shortcuts use the bundled Shacomputec developer icon. The installer is **not signed**, so Windows SmartScreen may show a warning.
 - `bun run desktop:build` uses `scripts/desktop-build.cjs` and `scripts/desktop-pack.cjs`. They run electron-builder with Electron's own Node because Bun crashes electron-builder and this computer has no Node.js. Exe signing and edit is off (`signAndEditExecutable: false`) because the signing tool download fails without admin rights.
 - Automatic updates: the shell does not yet include `electron-updater`. To add it, add a publish provider, use `electron-builder` update files, and call `autoUpdater.checkForUpdatesAndNotify()` when online. `updateFeedUrl` in the developer vault is ready for this.
 
