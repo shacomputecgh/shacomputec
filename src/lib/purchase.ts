@@ -43,8 +43,9 @@ export function liveApiUrl(name: string): string {
   return `${origin}/api/${name}`;
 }
 
-export const LICENSE_DEVICE_URL = liveApiUrl("license-device");
-export const DEVELOPER_AUTH_URL = liveApiUrl("developer-auth");
+const DEVELOPER_API_URL = liveApiUrl("developer");
+export const LICENSE_DEVICE_URL = DEVELOPER_API_URL;
+export const DEVELOPER_AUTH_URL = DEVELOPER_API_URL;
 
 interface PaystackSetup {
   key: string;
@@ -364,7 +365,7 @@ export async function registerLicenseDevice(
     const response = await fetch(LICENSE_DEVICE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ action: "activate", key, deviceId }),
+      body: JSON.stringify({ kind: "device", action: "activate", key, deviceId }),
     });
     const data = parseJson(await response.text());
     if (!data) return { ok: false, error: "The license server did not answer. Check your internet connection and try again." };
@@ -401,7 +402,7 @@ export async function developerRegister(email: string, password: string): Promis
     const response = await fetch(DEVELOPER_AUTH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ action: "register", email, password }),
+      body: JSON.stringify({ kind: "auth", action: "register", email, password }),
     });
     const data = parseJson(await response.text());
     if (!data) return { ok: false, error: "The server did not answer. Try again in a moment." };
@@ -418,7 +419,7 @@ export async function developerLogin(email: string, password: string): Promise<{
     const response = await fetch(DEVELOPER_AUTH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ action: "login", email, password }),
+      body: JSON.stringify({ kind: "auth", action: "login", email, password }),
     });
     const data = parseJson(await response.text());
     if (!data) return { ok: false, error: "The server did not answer. Try again in a moment." };

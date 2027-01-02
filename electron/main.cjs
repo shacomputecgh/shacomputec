@@ -8,7 +8,7 @@ const http = require("node:http");
 const path = require("node:path");
 
 const distDir = path.join(__dirname, "..", "dist");
-const DEVELOPER_AUTH_URL = "https://shacomputec-skulflow.vercel.app/api/developer-auth";
+const DEVELOPER_AUTH_URL = "https://shacomputec-skulflow.vercel.app/api/developer";
 app.setAppUserModelId("com.shacomputec.sunriseschool");
 const mime = {
   ".html": "text/html; charset=utf-8",
@@ -105,7 +105,7 @@ function promptDeveloperLogin() {
         const response = await fetch(DEVELOPER_AUTH_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ action: "login", email, password }),
+          body: JSON.stringify({ kind: "auth", action: "login", email, password }),
         });
         const data = await response.json().catch(() => null);
         if (!response.ok || !data || !data.ok) {
