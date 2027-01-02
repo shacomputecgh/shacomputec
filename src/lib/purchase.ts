@@ -188,6 +188,34 @@ export interface SaveKeysResult {
   error?: string;
 }
 
+export interface DeliveryTestResult {
+  ok: boolean;
+  results?: Record<string, { ok: boolean; detail: string }>;
+  error?: string;
+}
+
+/** Send a test message from the server keys. Developer admin key only. */
+export async function testDelivery(
+  adminKey: string,
+  payload: { email?: string; phone?: string },
+): Promise<DeliveryTestResult> {
+  try {
+    const response = await fetch(LICENSE_CONFIG_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminKey}` },
+      body: JSON.stringify({ action: "test-delivery", ...payload }),
+    });
+    const data = parseJson(await response.text()) as DeliveryTestResult | null;
+    if (!data) return { ok: false, error: "The license server did not answer. Check your internet connection and try again." };
+    if (!response.ok || !data.ok) {
+      return { ok: false, error: data.error || `The server answered ${response.status}.` };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: "Cannot reach the license server. Check your internet connection and try again." };
+  }
+}
+
 /** Save the developer's own Paystack keys on the server. Authorised by the developer admin key. */
 export async function saveDeveloperKeys(
   adminKey: string,

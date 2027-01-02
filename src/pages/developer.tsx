@@ -14,8 +14,9 @@ import { activateLicense, getDeviceId, LICENSE_PLANS, scopeLabel } from "../lib/
 import type { LicenseScope } from "../lib/license";
 import { emptyVault, loadVault, saveVault } from "../lib/integrations";
 import type { DeveloperVault } from "../lib/integrations";
-import { developerAuthStatus, developerLogin, developerRegister, issueLicenseKey, liveSiteOrigin, loadPaystackConfig, loadPaystackSales, saveDeveloperKeys } from "../lib/purchase";
+import { developerAuthStatus, developerLogin, developerRegister, issueLicenseKey, liveSiteOrigin, loadPaystackConfig, loadPaystackSales, saveDeveloperKeys, testDelivery } from "../lib/purchase";
 import type { PaystackConfig, PaystackSale } from "../lib/purchase";
+import { DEVELOPER_INFO } from "../lib/developerInfo";
 
 interface IssuedKey {
   id: string;
@@ -113,6 +114,10 @@ export function DeveloperConsole() {
   const [signedEmail, setSignedEmail] = useState("");
   const [adminKeyRequired, setAdminKeyRequired] = useState(false);
   const [adminKeyInput, setAdminKeyInput] = useState(() => loadVault().licenseApiKey);
+  const [testEmail, setTestEmail] = useState("");
+  const [testPhone, setTestPhone] = useState("");
+  const [testBusy, setTestBusy] = useState(false);
+  const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const hereBuild = currentBuildFile();
   const desktop = runningInDesktop();
   const website = onWebsite();
@@ -387,6 +392,38 @@ export function DeveloperConsole() {
       // A normal reload still gets the newest files in most cases.
     }
     window.location.reload();
+  }
+
+  async function runDeliveryTest() {
+    if (testBusy) return;
+    const adminKey = vault.licenseApiKey.trim();
+    if (!adminKey) {
+      setTestMsg({ ok: false, text: "Enter the developer admin key in the Developer API vault below, press Save vault, then try again." });
+      return;
+    }
+    if (!testEmail.trim() && !testPhone.trim()) {
+      setTestMsg({ ok: false, text: "Enter an email address or a phone number for the test." });
+      return;
+    }
+    setTestBusy(true);
+    setTestMsg(null);
+    const res = await testDelivery(adminKey, { email: testEmail.trim(), phone: testPhone.trim() });
+    setTestBusy(false);
+    if (!res.ok) {
+      setTestMsg({ ok: false, text: res.error || "Could not run the delivery test." });
+      return;
+    }
+    const labels: Record<string, string> = { email: "Email", sms: "SMS", whatsapp: "WhatsApp" };
+    const parts: string[] = [];
+    let anyOk = false;
+    for (const key of ["email", "sms", "whatsapp"]) {
+      const item = res.results?.[key];
+      if (!item) continue;
+      if (item.ok) anyOk = true;
+      parts.push(`${labels[key]}: ${item.detail}`);
+    }
+    setTestMsg({ ok: anyOk, text: parts.join(" · ") || "No channel answered." });
+    void refreshConfig(false);
   }
 
   async function refreshConfig(showMsg: boolean) {
@@ -934,7 +971,10 @@ export function DeveloperConsole() {
                   <div className="muted" style={{ fontSize: 12 }}>
                     {payConfig?.delivery?.whatsappSender === "sandbox"
                       ? "Twilio sandbox sender. Recipients must join the sandbox first."
-                      : "Sends the license key by WhatsApp."}
+                      : `From: ${DEVELOPER_INFO.phone}`}{" "}
+                    <a href={DEVELOPER_INFO.whatsappChannel} target="_blank" rel="noreferrer">
+                      Join the WhatsApp channel
+                    </a>
                   </div>
                 </div>
                 <Badge tone={payConfig?.delivery?.whatsapp ? (payConfig.delivery.whatsappSender === "sandbox" ? "amber" : "green") : "amber"}>
@@ -953,7 +993,10 @@ export function DeveloperConsole() {
                   <div className="muted" style={{ fontSize: 12 }}>
                     {payConfig?.delivery?.sms
                       ? `Sender: ${payConfig.delivery.smsSender || "Shacomputec"}`
-                      : "SMS key is not set. The key still goes by email or WhatsApp."}
+                      : "SMS key is not set. The key still goes by email or WhatsApp."}{" "}
+                    <a href={DEVELOPER_INFO.bulkSmsUrl} target="_blank" rel="noreferrer">
+                      Create a BulkSMSGH account or log in
+                    </a>
                   </div>
                 </div>
                 <Badge tone={payConfig?.delivery?.sms ? "green" : "amber"}>
@@ -969,6 +1012,21 @@ export function DeveloperConsole() {
                   {payConfig ? (payConfig.delivery?.mtnKey ? "Saved" : "Not set") : "…"}
                 </Badge>
               </div>
+            </div>
+            <h4 className="form-section-title">Delivery test</h4>
+            <div className="form-row">
+              <Field label="Test email">
+                <input value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="you@example.com" />
+              </Field>
+              <Field label="Test phone (SMS and WhatsApp)">
+                <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="+233530941750" />
+              </Field>
+            </div>
+            {testMsg ? <div className={`alert ${testMsg.ok ? "alert-info" : "alert-error"}`}>{testMsg.text}</div> : null}
+            <div className="actions">
+              <button className="btn btn-primary" type="button" onClick={() => void runDeliveryTest()} disabled={testBusy}>
+                {testBusy ? "Sending test…" : "Send delivery test"}
+              </button>
             </div>
             <p className="muted">
               To check or change the Paystack keys, use the server status list and text boxes in the Developer API vault card below.
