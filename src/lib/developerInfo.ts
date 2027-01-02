@@ -7,5 +7,6 @@ export const DEVELOPER_INFO = {
   email: "shacomputecgh@gmail.com",
   whatsappChannel: "https://www.whatsapp.com/channel/shacomputec",
   bulkSmsUrl: "https://clientlogin.bulksmsgh.com/bundles",
+  resendDomainsUrl: "https://resend.com/domains",
   systemId: "SKF-SHACOMPUTEC-001",
 };

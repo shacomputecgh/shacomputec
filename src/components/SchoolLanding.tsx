@@ -141,7 +141,10 @@ export function SchoolLanding({
   const applyForAdmissionHref = `${baseAdmissionsHref.replace(/\/+$/, "")}/${admissionsLevel}/apply`;
   const info = LEVEL_INFO[shown];
   const s = site.website;
-  const name = site.school.name;
+  // A Basic School name on the SHS page (and the other way round) must not show the wrong level.
+  const name = shown === "shs"
+    ? site.school.name.replace(/basic school/i, "Senior High School")
+    : site.school.name.replace(/senior high school/i, "Basic School");
   const year = new Date().getFullYear();
   const [menuOpen, setMenuOpen] = useState(false);
   const [legal, setLegal] = useState<"" | "privacy" | "terms">("");
@@ -165,6 +168,8 @@ export function SchoolLanding({
   const starter = starterCopyForLevel(shown, name);
   const otherStarter = starterCopyForLevel(shown === "shs" ? "basic" : "shs", name);
   const levelCopy = (key: "headline" | "welcome" | "about" | "admissions"): string => {
+    // Saved words belong to the level saved for this website. Show the starter words for the other level.
+    if (s.level && s.level !== shown) return starter[key];
     const value = s[key].trim();
     if (!value || value === otherStarter[key]) return starter[key];
     return s[key];

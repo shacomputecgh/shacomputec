@@ -958,7 +958,10 @@ export function DeveloperConsole() {
                 <div>
                   <strong>Email (Resend)</strong>
                   <div className="muted" style={{ fontSize: 12 }}>
-                    {payConfig?.delivery?.emailFrom || "Sends the license key by email."}
+                    {payConfig?.delivery?.emailFrom || "Sends the license key by email."}{" "}
+                    <a href={DEVELOPER_INFO.resendDomainsUrl} target="_blank" rel="noreferrer">
+                      Set up a Resend domain
+                    </a>
                   </div>
                 </div>
                 <Badge tone={payConfig?.delivery?.email ? "green" : "amber"}>
@@ -969,9 +972,11 @@ export function DeveloperConsole() {
                 <div>
                   <strong>WhatsApp (Twilio)</strong>
                   <div className="muted" style={{ fontSize: 12 }}>
-                    {payConfig?.delivery?.whatsappSender === "sandbox"
-                      ? "Twilio sandbox sender. Recipients must join the sandbox first."
-                      : `From: ${DEVELOPER_INFO.phone}`}{" "}
+                    {!payConfig?.delivery?.whatsapp
+                      ? "WhatsApp sender is not set."
+                      : payConfig.delivery.whatsappSender === "sandbox"
+                        ? "Twilio sandbox sender. Recipients must join the sandbox first."
+                        : `Sends from ${DEVELOPER_INFO.phone}.`}{" "}
                     <a href={DEVELOPER_INFO.whatsappChannel} target="_blank" rel="noreferrer">
                       Join the WhatsApp channel
                     </a>
