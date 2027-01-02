@@ -1065,6 +1065,44 @@ export const DEFAULT_ID_CARD_DESIGN: IdCardDesign = {
   showWatermark: true,
 };
 
+/** One saved ID card design for each level. Basic and SHS keep their own look. */
+export type IdCardDesigns = Partial<Record<SchoolLevel, IdCardDesign>>;
+
+/** The starter ID card design for a level. */
+export function defaultIdCardDesign(level: SchoolLevel): IdCardDesign {
+  const shs = level === "shs";
+  return {
+    ...DEFAULT_ID_CARD_DESIGN,
+    cardTitle: shs ? "Senior High School Student ID Card" : "Basic School Student ID Card",
+    showProgramme: shs,
+  };
+}
+
+/** The saved ID card design for one level, with the starter design for missing parts. */
+export function idCardDesignForLevel(
+  db: Pick<DB, "idCardDesign" | "idCardDesigns" | "school">,
+  level: SchoolLevel
+): IdCardDesign {
+  const base = defaultIdCardDesign(level);
+  const saved = db.idCardDesigns?.[level];
+  if (saved && typeof saved === "object") {
+    return { ...base, ...saved, showProgramme: level === "shs" ? Boolean(saved.showProgramme) : false };
+  }
+  const legacy = db.idCardDesign;
+  if (!legacy || typeof legacy !== "object") return base;
+  // Older files have one design for the whole school. Keep its look on both
+  // levels, but keep its words only on the level the school is set to.
+  const ownLevel: SchoolLevel = db.school?.level === "shs" ? "shs" : "basic";
+  const design: IdCardDesign = {
+    ...base,
+    ...legacy,
+    cardTitle: ownLevel === level && legacy.cardTitle ? legacy.cardTitle : base.cardTitle,
+    footerNote: ownLevel === level && legacy.footerNote ? legacy.footerNote : base.footerNote,
+    showProgramme: ownLevel === level || level === "shs" ? Boolean(legacy.showProgramme) : false,
+  };
+  return design;
+}
+
 /** One channel of the School Communication & Report Distribution Center. */
 export type CommChannel = "SMS" | "Email" | "WhatsApp" | "InApp";
 
@@ -1192,8 +1230,10 @@ export interface DB {
   communicationLogs?: CommLog[];
   resultApprovals?: ResultApproval[];
   communicationSettings?: CommSettings;
-  /** The saved look of the student ID cards. */
+  /** The saved look of the student ID cards. Older files hold one design for both levels. */
   idCardDesign?: IdCardDesign;
+  /** The saved ID card design for Basic School and for SHS. */
+  idCardDesigns?: IdCardDesigns;
   /** Public school website content. */
   website?: WebsiteSettings;
   dropouts: Dropout[];

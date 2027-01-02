@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { addShsClasses, defaultClassId, studentsInClass, teacherClasses } from "../lib/store";
-import { DEFAULT_ID_CARD_DESIGN, SHS_PROGRAMMES } from "../lib/types";
+import { SHS_PROGRAMMES, defaultIdCardDesign, idCardDesignForLevel } from "../lib/types";
 import type { IdCardDesign, Student } from "../lib/types";
 import { Card, CardHead, Empty, Field, PageHead } from "../components/ui";
 import DeveloperFooter from "../components/DeveloperFooter";
@@ -17,7 +17,7 @@ function IdCardRow({ label, value }: { label: string; value: string }) {
 }
 
 /** One printable student ID card, drawn from the admin's design. */
-function IdCard({ student, className, programme, schoolName, motto, logo, design }: {
+function IdCard({ student, className, programme, schoolName, motto, logo, design, isShs }: {
   student: Student;
   className: string;
   programme?: string;
@@ -25,6 +25,7 @@ function IdCard({ student, className, programme, schoolName, motto, logo, design
   motto: string;
   logo?: string;
   design: IdCardDesign;
+  isShs: boolean;
 }) {
   const style = {
     borderColor: design.primaryColor,
@@ -61,7 +62,7 @@ function IdCard({ student, className, programme, schoolName, motto, logo, design
           <div className="id-card-name">{student.name}</div>
           {design.showAdmissionNo ? <IdCardRow label="Admission No." value={student.admissionNo} /> : null}
           {design.showClass ? <IdCardRow label="Class" value={className} /> : null}
-          {design.showProgramme && programme ? <IdCardRow label="Programme" value={programme} /> : null}
+          {isShs && design.showProgramme && programme ? <IdCardRow label="Programme" value={programme} /> : null}
           {design.showGender ? <IdCardRow label="Gender" value={student.gender === "M" ? "Male" : "Female"} /> : null}
           {design.showDob && student.dob ? <IdCardRow label="Date of birth" value={student.dob} /> : null}
           {design.showGuardian && student.guardianPhone ? <IdCardRow label="Guardian phone" value={student.guardianPhone} /> : null}
@@ -85,33 +86,32 @@ const SWITCHES: { key: keyof IdCardDesign; label: string }[] = [
   { key: "showValidity", label: "Show the footer note" },
   { key: "showAdmissionNo", label: "Show Admission No." },
   { key: "showClass", label: "Show Class" },
-  { key: "showProgramme", label: "Show Programme (SHS classes)" },
+  { key: "showProgramme", label: "Show Programme" },
   { key: "showGender", label: "Show Gender" },
   { key: "showDob", label: "Show Date of birth" },
   { key: "showGuardian", label: "Show Guardian phone" },
 ];
 
 export default function IdCards() {
-  const { db, user, update, portalLevel } = useStore();
+  const { db, rawDb, user, update, portalLevel } = useStore();
+  const isShs = portalLevel === "shs";
   const assignedClasses = teacherClasses(db, user!);
   const pool = assignedClasses.length ? assignedClasses : db.classes;
   // SHS shows SHS classes only. Basic shows KG, Primary and Basic classes only.
   const classes = pool.filter((c) => (portalLevel === "shs" ? c.level === "SHS" : c.level !== "SHS"));
 
-  // In SHS, add the standard SHS classes on first use so the builder is not empty.
+  // In SHS, add the standard SHS classes on first use when the school has none.
   useEffect(() => {
-    const hasShsStudents = db.students.some(
-      (s) => s.active && db.classes.some((c) => c.id === s.classId && c.level === "SHS")
-    );
-    if (portalLevel === "shs" && (db.classes.length === 0 || !hasShsStudents)) {
+    if (portalLevel === "shs" && db.classes.length === 0) {
       update((current) => addShsClasses(current));
     }
-  }, [portalLevel, db.classes.length, db.students.length, update]);
+  }, [portalLevel, db.classes.length, update]);
   const [classId, setClassId] = useState(defaultClassId(db, classes));
   const [allClasses, setAllClasses] = useState(false);
   const [levelFilter, setLevelFilter] = useState("all");
   const [programmeFilter, setProgrammeFilter] = useState("all");
-  const [design, setDesign] = useState<IdCardDesign>(() => ({ ...DEFAULT_ID_CARD_DESIGN, ...db.idCardDesign }));
+  // Each level keeps its own card design, so editing SHS never changes Basic cards.
+  const [design, setDesign] = useState<IdCardDesign>(() => idCardDesignForLevel(rawDb, portalLevel));
   const [saved, setSaved] = useState(false);
 
   const canDesign = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
@@ -147,16 +147,29 @@ export default function IdCards() {
     setSaved(false);
   }
 
-  function saveDesign() {
-    update((current) => ({ ...current, idCardDesign: { ...design } }));
+  function saveLevelDesign(next: IdCardDesign) {
+    update((current) => ({
+      ...current,
+      idCardDesigns: { ...(current.idCardDesigns ?? {}), [portalLevel]: { ...next } },
+    }));
     setSaved(true);
   }
 
-  function resetDesign() {
-    setDesign({ ...DEFAULT_ID_CARD_DESIGN });
-    update((current) => ({ ...current, idCardDesign: { ...DEFAULT_ID_CARD_DESIGN } }));
-    setSaved(true);
+  function saveDesign() {
+    saveLevelDesign(design);
   }
+
+  function resetDesign() {
+    const fresh = defaultIdCardDesign(portalLevel);
+    setDesign(fresh);
+    saveLevelDesign(fresh);
+  }
+
+  // The card shows the level in use. A school name for the other level is changed for display.
+  const cardSchoolName = isShs
+    ? rawDb.school.name.replace(/basic school/i, "Senior High School")
+    : rawDb.school.name.replace(/senior high school/i, "Basic School");
+  const designSwitches = SWITCHES.filter((item) => isShs || item.key !== "showProgramme");
 
   function printCards() {
     window.print();
@@ -166,7 +179,7 @@ export default function IdCards() {
     <>
       <PageHead
         title="ID Card Builder"
-        subtitle="Build and print student ID cards for Basic School or SHS."
+        subtitle={isShs ? "Design and print SHS student ID cards." : "Design and print Basic School pupil ID cards."}
         actions={
           <>
             <button type="button" className="btn btn-gold" onClick={printCards} disabled={!rows.length}>
@@ -243,7 +256,7 @@ export default function IdCards() {
       {canDesign ? (
         <Card className="no-print">
           <CardHead
-            title="Card design"
+            title={isShs ? "SHS card design" : "Basic School card design"}
             action={
               <div className="actions">
                 {saved ? <span className="badge badge-green">Design saved</span> : null}
@@ -252,6 +265,9 @@ export default function IdCards() {
               </div>
             }
           />
+          <p className="muted" style={{ marginTop: 0 }}>
+            You are designing the ID card for {isShs ? "Senior High School (SHS)" : "Basic School"}. The other level keeps its own design.
+          </p>
           <div className="form-row" style={{ alignItems: "end" }}>
             <Field label="Template">
               <select value={design.template} onChange={(e) => setDesignValue("template", e.target.value as IdCardDesign["template"])}>
@@ -301,7 +317,7 @@ export default function IdCards() {
             </Field>
           </div>
           <div className="website-checks">
-            {SWITCHES.map((item) => (
+            {designSwitches.map((item) => (
               <label key={item.key} className="website-check">
                 <input
                   type="checkbox"
@@ -323,10 +339,11 @@ export default function IdCards() {
               student={student}
               className={classById.get(student.classId)?.name || "—"}
               programme={classById.get(student.classId)?.programme}
-              schoolName={db.school.name}
-              motto={db.school.motto}
-              logo={db.school.logo}
+              schoolName={cardSchoolName}
+              motto={rawDb.school.motto}
+              logo={rawDb.school.logo}
               design={design}
+              isShs={isShs}
             />
           ))}
         </div>

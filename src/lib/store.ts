@@ -1,4 +1,4 @@
-import { DAYS, PERIODS, DEFAULT_ID_CARD_DESIGN, grade, waecGrade } from "./types";
+import { DAYS, PERIODS, DEFAULT_ID_CARD_DESIGN, defaultIdCardDesign, grade, waecGrade } from "./types";
 import { calcShsSbaRow, getShsSbaConfig } from "./shsSba";
 import { fixTimetableClashes } from "./schedule";
 import { PAST_QUESTIONS } from "./pastQuestions";
@@ -98,6 +98,20 @@ export function loadDB(seed: DB): DB {
       parsed.idCardDesign = { ...DEFAULT_ID_CARD_DESIGN, ...parsed.idCardDesign };
       const scale = Number(parsed.idCardDesign.scale);
       parsed.idCardDesign.scale = Number.isFinite(scale) && scale >= 50 && scale <= 150 ? scale : 100;
+    }
+    // Each level has its own ID card design. Fill missing parts from that level's starter design.
+    if (parsed.idCardDesigns && typeof parsed.idCardDesigns === "object") {
+      const savedDesigns = parsed.idCardDesigns as Record<string, unknown>;
+      const cleanDesigns: NonNullable<DB["idCardDesigns"]> = {};
+      for (const level of ["basic", "shs"] as const) {
+        const saved = savedDesigns[level];
+        if (!saved || typeof saved !== "object") continue;
+        const design = { ...defaultIdCardDesign(level), ...(saved as Record<string, unknown>) };
+        const scale = Number(design.scale);
+        design.scale = Number.isFinite(scale) && scale >= 50 && scale <= 150 ? scale : 100;
+        cleanDesigns[level] = design as NonNullable<DB["idCardDesigns"]>["basic"];
+      }
+      parsed.idCardDesigns = cleanDesigns;
     }
     // Add the public website settings to older saved data, and fill any new field.
     if (!parsed.website || typeof parsed.website !== "object") {

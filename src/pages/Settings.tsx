@@ -3,7 +3,7 @@ import { useStore } from "../lib/StoreContext";
 import { GRADE_NAMES, SHS_CORE_SUBJECTS, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass, subjectsForClass } from "../lib/store";
 import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
 import SettingsAI from "../components/SettingsAI";
-import { SHS_PROGRAMMES } from "../lib/types";
+import { SHS_PROGRAMMES, idCardDesignForLevel } from "../lib/types";
 import type { ClassLevel, PrintWatermark, School } from "../lib/types";
 
 /** Elective subjects offered by each SHS programme. */
@@ -795,10 +795,10 @@ export default function Settings() {
 
         {isAdmin ? (
           <Card id="settings-idcards" style={{ alignSelf: "start" }}>
-            <CardHead title="ID Card Design" />
+            <CardHead title={isShs ? "SHS ID Card Design" : "Basic School ID Card Design"} />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                Set the school ID card look for all pupils. Template: {db.idCardDesign?.template ?? "classic"}. Size: {db.idCardDesign?.scale ?? 100}%.
+                Set the ID card look for {isShs ? "SHS students" : "Basic School pupils"}. Template: {idCardDesignForLevel(rawDb, portalLevel).template}. Size: {idCardDesignForLevel(rawDb, portalLevel).scale}%.
               </p>
               <button className="btn btn-primary" type="button" onClick={() => window.location.assign("/id-cards")}>
                 Open ID Card Builder settings

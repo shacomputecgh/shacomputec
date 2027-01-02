@@ -1,4 +1,4 @@
-import { DAYS, PERIODS, DEFAULT_ID_CARD_DESIGN } from "./types";
+import { DAYS, PERIODS, defaultIdCardDesign } from "./types";
 import { defaultCommSettings, defaultCommTemplates } from "./communication";
 import type {
   Attendance,
@@ -306,7 +306,10 @@ export function buildSeed(): DB {
 
   const seed: DB = {
     ...extra,
-    idCardDesign: { ...DEFAULT_ID_CARD_DESIGN },
+    idCardDesigns: {
+      basic: defaultIdCardDesign("basic"),
+      shs: defaultIdCardDesign("shs"),
+    },
     website: {
       slug: "shacomputec-basic-school",
       published: false,
