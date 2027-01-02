@@ -508,13 +508,15 @@ export default function Layout() {
           <button className="btn btn-sm" onClick={logout} style={{ width: "100%" }}>
             {tr("Sign out")}
           </button>
-          <div className="dev-stamp sidebar-stamp no-translate">
-            <img src="/developer-icon.png" alt="Shacomputec developer" />
-            <div>
-              <strong>Shacomputec</strong>
-              <span>Hard Works Never Fail</span>
+          {user?.role === "developer" ? (
+            <div className="dev-stamp sidebar-stamp no-translate">
+              <img src="/developer-icon.png" alt="Shacomputec developer" />
+              <div>
+                <strong>Shacomputec</strong>
+                <span>Hard Works Never Fail</span>
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
       </aside>
 

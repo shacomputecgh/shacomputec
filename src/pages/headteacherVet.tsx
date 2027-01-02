@@ -385,7 +385,7 @@ export default function HeadteacherVet() {
         </>
       ) : null}
 
-      <div className="vet-foot">SkulFlow by shacomputec · Lesson plan vetting link</div>
+      <div className="vet-foot">Lesson plan vetting link</div>
     </div>
   );
 }

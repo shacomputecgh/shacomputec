@@ -62,14 +62,14 @@ export function defaultCommTemplates(): CommTemplate[] {
       "Report sheet ready (WhatsApp / Email)",
       "Report",
       "Academic Report Sheet – {{student_name}}",
-      "Dear Parent/Guardian,\n\nYour ward {{student_name}} of {{class_name}} has a report for {{term}} {{academic_year}}. Please find the report sheet attached.\n\nThank you for your support.\n\n{{school_name}}\nPowered by Skuflow by Shacomputec"
+      "Dear Parent/Guardian,\n\nYour ward {{student_name}} of {{class_name}} has a report for {{term}} {{academic_year}}. Please find the report sheet attached.\n\nThank you for your support.\n\n{{school_name}}"
     ),
     t(
       "ct-result-sms",
       "Result SMS (grade and position only)",
       "Result",
       "",
-      "{{school_name}}\nDear Parent, your ward {{student_name}} ({{class_name}}) has Grade {{overall_grade}} and Position {{class_position}} for {{term}} {{academic_year}}.\nThank you.\nSkuflow by Shacomputec"
+      "{{school_name}}\nDear Parent, your ward {{student_name}} ({{class_name}}) has Grade {{overall_grade}} and Position {{class_position}} for {{term}} {{academic_year}}.\nThank you."
     ),
     t(
       "ct-parent-pta",

@@ -912,7 +912,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
                 <li>{tr("Academics, curriculum, classes and subjects for the chosen level")}</li>
                 <li>{tr("Admissions steps, school life, news and events")}</li>
                 <li>{tr("Photo gallery, contact details, map, opening hours and social links")}</li>
-                <li>{tr("Footer with quick links, admission links, privacy policy, terms of use and developer credit")}</li>
+                <li>{tr("Footer with quick links, admission links, privacy policy, terms of use and school motto")}</li>
               </ul>
               <p className="muted" style={{ margin: "8px 0 0" }}>
                 {tr("The website has its own public address. It does not show scores, fees, attendance or any pupil record.")}

@@ -1174,7 +1174,17 @@ export interface CommSettings {
   updatedBy: string;
 }
 
+/** Hidden sync details stored inside the encrypted school file. Not shown on any page. */
+export interface SyncMeta {
+  /** Last local change time for each record, keyed by collection::recordKey. */
+  changes: Record<string, string>;
+  /** Last local delete time for each record, keyed by collection::recordKey. */
+  tombstones: Record<string, string>;
+}
+
 export interface DB {
+  /** Hidden sync change times and deletion markers. */
+  syncMeta?: SyncMeta;
   /** Communication & Report Distribution Center records. */
   communicationContacts?: CommContact[];
   communicationTemplates?: CommTemplate[];

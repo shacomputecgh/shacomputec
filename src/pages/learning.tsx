@@ -1973,7 +1973,7 @@ export function Aptitude() {
           </div>
           {aiMsg ? <div className="alert alert-info" style={{ marginBottom: 0 }}>{aiMsg}</div> : null}
           <p className="muted" style={{ margin: "8px 0 0" }}>
-            The bank has {APTITUDE_QUESTIONS.length} built-in questions, grouped into {APTITUDE_CATEGORIES.length} topics. The developer can upload more questions from a PDF or Word file in the Developer Console. New questions from the developer console and from AI are saved in this browser.
+            The bank has {APTITUDE_QUESTIONS.length} built-in questions, grouped into {APTITUDE_CATEGORIES.length} topics. More built-in questions come with system updates. New questions from AI are saved in this browser.
           </p>
         </div>
       </Card>
@@ -2199,7 +2199,7 @@ export function SchemeLibrary() {
             <button className="btn" type="button" disabled={!rows.length} onClick={saveCurrent}>Save scheme</button>
           </div>
           <p className="muted" style={{ margin: "8px 0 0" }}>
-            {samples.length ? `${samples.length} uploaded sample scheme${samples.length === 1 ? "" : "s"} ready to guide the AI.` : "The developer can upload a sample scheme PDF or Word file in the Developer Console."}
+            {samples.length ? `${samples.length} uploaded sample scheme${samples.length === 1 ? "" : "s"} ready to guide the AI.` : "Sample scheme files come with system updates."}
           </p>
         </div>
       </Card>

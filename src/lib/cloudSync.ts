@@ -1,4 +1,4 @@
-import type { DB } from "./types";
+import type { DB, SyncMeta } from "./types";
 
 /**
  * Hybrid online save. The desktop app and the website keep a local copy for
@@ -335,29 +335,210 @@ function recordKey(value: unknown): string {
   return `j:${JSON.stringify(value)}`;
 }
 
-function mergeList(local: unknown[], remote: unknown[]): unknown[] {
-  const map = new Map<string, unknown>();
-  for (const item of remote) map.set(recordKey(item), item);
-  // Offline edits on this computer win for the same record. New records from
-  // the online copy stay, so two devices do not erase each other's work.
-  for (const item of local) map.set(recordKey(item), item);
-  return [...map.values()];
+const META_SEP = "::";
+
+function emptyMeta(): SyncMeta {
+  return { changes: {}, tombstones: {} };
 }
 
-export function mergeDBs(local: DB, remote: DB): DB {
+function readMeta(db: DB | undefined): SyncMeta {
+  const raw = db && db.syncMeta && typeof db.syncMeta === "object" ? db.syncMeta : undefined;
+  const meta = emptyMeta();
+  if (!raw) return meta;
+  if (raw.changes && typeof raw.changes === "object") {
+    for (const [key, value] of Object.entries(raw.changes)) if (typeof value === "string" && value) meta.changes[key] = value;
+  }
+  if (raw.tombstones && typeof raw.tombstones === "object") {
+    for (const [key, value] of Object.entries(raw.tombstones)) if (typeof value === "string" && value) meta.tombstones[key] = value;
+  }
+  return meta;
+}
+
+function maxTime(a = "", b = ""): string {
+  if (!a) return b;
+  if (!b) return a;
+  return a >= b ? a : b;
+}
+
+/**
+ * Record local adds, edits and deletes without changing how any page works.
+ * Every deleted record leaves a hidden marker, so the delete can travel to
+ * other computers and to the online copy instead of the record coming back.
+ */
+export function withTrackedChanges(previous: DB, next: DB, now = new Date().toISOString()): DB {
+  if (previous === next) return next;
+  const prevMeta = readMeta(previous);
+  const nextMeta = readMeta(next);
+  const changes: Record<string, string> = { ...prevMeta.changes, ...nextMeta.changes };
+  const tombstones: Record<string, string> = { ...prevMeta.tombstones, ...nextMeta.tombstones };
+  const prevRecord = previous as unknown as Record<string, unknown>;
+  const nextRecord = next as unknown as Record<string, unknown>;
+  const collections = new Set([...Object.keys(prevRecord), ...Object.keys(nextRecord)]);
+  let touched = false;
+  for (const collection of collections) {
+    if (collection === "syncMeta") continue;
+    const prevValue = prevRecord[collection];
+    const nextValue = nextRecord[collection];
+    const prevList = Array.isArray(prevValue) ? (prevValue as unknown[]) : null;
+    const nextList = Array.isArray(nextValue) ? (nextValue as unknown[]) : null;
+    if (!prevList && !nextList) continue;
+    const prevMap = new Map<string, unknown>();
+    for (const item of prevList ?? []) prevMap.set(recordKey(item), item);
+    const nextMap = new Map<string, unknown>();
+    for (const item of nextList ?? []) nextMap.set(recordKey(item), item);
+    for (const [key, item] of nextMap) {
+      const old = prevMap.get(key);
+      if (old === undefined || JSON.stringify(old) !== JSON.stringify(item)) {
+        const id = `${collection}${META_SEP}${key}`;
+        changes[id] = now;
+        delete tombstones[id];
+        touched = true;
+      }
+    }
+    for (const key of prevMap.keys()) {
+      if (!nextMap.has(key)) {
+        const id = `${collection}${META_SEP}${key}`;
+        tombstones[id] = now;
+        delete changes[id];
+        touched = true;
+      }
+    }
+  }
+  if (!touched) return next;
+  return { ...next, syncMeta: { changes, tombstones } };
+}
+
+export interface MergeOptions {
+  /** When this computer last finished a sync. Edits after this time are waiting offline edits. */
+  lastSyncAt?: string;
+  now?: string;
+}
+
+/**
+ * Join two copies of the school file.
+ * - Old offline edits on this computer are kept, even when the online copy
+ *   changed or removed that record while this computer was offline.
+ * - Deletes travel through hidden deletion markers. A record deleted on one
+ *   computer stays deleted unless the other computer edited it while offline.
+ * - Records added online are kept.
+ */
+export function mergeDBs(local: DB, remote: DB, options: MergeOptions = {}): DB {
+  const now = options.now ?? new Date().toISOString();
+  const lastSyncAt = options.lastSyncAt ?? "";
+  const localMeta = readMeta(local);
+  const remoteMeta = readMeta(remote);
+  const nextChanges: Record<string, string> = {};
+  const nextTombstones: Record<string, string> = {};
+  for (const source of [remoteMeta.changes, localMeta.changes]) {
+    for (const [key, value] of Object.entries(source)) nextChanges[key] = maxTime(nextChanges[key], value);
+  }
+  for (const source of [remoteMeta.tombstones, localMeta.tombstones]) {
+    for (const [key, value] of Object.entries(source)) nextTombstones[key] = maxTime(nextTombstones[key], value);
+  }
+
   const result: Record<string, unknown> = { ...remote };
   const localRecord = local as unknown as Record<string, unknown>;
   const remoteRecord = remote as unknown as Record<string, unknown>;
+  const collections = new Set<string>();
+  for (const [key, value] of Object.entries(localRecord)) if (Array.isArray(value)) collections.add(key);
+  for (const [key, value] of Object.entries(remoteRecord)) if (Array.isArray(value)) collections.add(key);
+  for (const id of [...Object.keys(nextChanges), ...Object.keys(nextTombstones)]) {
+    const at = id.indexOf(META_SEP);
+    if (at > 0) collections.add(id.slice(0, at));
+  }
+
+  for (const collection of collections) {
+    const localValue = localRecord[collection];
+    const remoteValue = remoteRecord[collection];
+    const hasList = Array.isArray(localValue) || Array.isArray(remoteValue);
+    const localMap = new Map<string, unknown>();
+    for (const item of Array.isArray(localValue) ? (localValue as unknown[]) : []) localMap.set(recordKey(item), item);
+    const remoteMap = new Map<string, unknown>();
+    for (const item of Array.isArray(remoteValue) ? (remoteValue as unknown[]) : []) remoteMap.set(recordKey(item), item);
+    const keys = new Set<string>([...remoteMap.keys(), ...localMap.keys()]);
+    const kept: unknown[] = [];
+
+    const keep = (id: string, record: unknown, timestamp: string) => {
+      kept.push(record);
+      delete nextTombstones[id];
+      nextChanges[id] = maxTime(timestamp, now);
+    };
+    const remove = (id: string, timestamp: string) => {
+      delete nextChanges[id];
+      nextTombstones[id] = maxTime(timestamp, now);
+    };
+
+    for (const key of keys) {
+      const id = `${collection}${META_SEP}${key}`;
+      const lRec = localMap.get(key);
+      const rRec = remoteMap.get(key);
+      const lc = localMeta.changes[id] || "";
+      const rc = remoteMeta.changes[id] || "";
+      const lt = localMeta.tombstones[id] || "";
+      const rt = remoteMeta.tombstones[id] || "";
+
+      if (lRec === undefined && rRec === undefined) {
+        if (lt || rt) remove(id, maxTime(lt, rt));
+        else {
+          delete nextChanges[id];
+          delete nextTombstones[id];
+        }
+        continue;
+      }
+
+      if (lRec !== undefined && rRec === undefined) {
+        if (rt) {
+          // The online copy removed this record. Keep it only if this computer
+          // has a recorded offline edit that is still waiting to upload.
+          const localEdited = lc ? (!lastSyncAt || lc > lastSyncAt || lc > rt) : false;
+          if (localEdited) keep(id, lRec, maxTime(lc, now));
+          else remove(id, maxTime(lt, rt));
+        } else {
+          keep(id, lRec, lc || now);
+        }
+        continue;
+      }
+
+      if (lRec === undefined && rRec !== undefined) {
+        if (lt) {
+          // This computer deleted it. Keep a newer online edit, otherwise keep the delete.
+          const remoteEdited = Boolean(rc) && rc > lt;
+          if (remoteEdited) keep(id, rRec, rc);
+          else remove(id, maxTime(lt, rt));
+        } else {
+          keep(id, rRec, rc || now);
+        }
+        continue;
+      }
+
+      // Both copies have the record.
+      if (JSON.stringify(lRec) === JSON.stringify(rRec)) {
+        keep(id, lRec, maxTime(lc, rc) || now);
+        continue;
+      }
+      const remoteNewer = Boolean(rc) && Boolean(lc) && rc > lc;
+      // Old offline edits (made after the last sync, or records from an older
+      // app copy with no change time) win over the online copy for this record.
+      const localEdited = lc ? (!lastSyncAt || lc > lastSyncAt || !rc || lc >= rc) : true;
+      if (localEdited || !remoteNewer) keep(id, lRec, maxTime(lc, now));
+      else keep(id, rRec, rc);
+    }
+
+    if (hasList) result[collection] = kept;
+  }
+
+  // Keep top-level settings as before: the copy on this computer wins.
   for (const [key, localValue] of Object.entries(localRecord)) {
+    if (key === "syncMeta") continue;
     const remoteValue = remoteRecord[key];
-    if (Array.isArray(localValue) && Array.isArray(remoteValue)) {
-      result[key] = mergeList(localValue, remoteValue);
-    } else if (isPlainObject(localValue) && isPlainObject(remoteValue)) {
+    if (Array.isArray(localValue)) continue;
+    if (isPlainObject(localValue) && isPlainObject(remoteValue)) {
       result[key] = { ...remoteValue, ...localValue };
-    } else {
+    } else if (localValue !== undefined) {
       result[key] = localValue;
     }
   }
+  result.syncMeta = { changes: nextChanges, tombstones: nextTombstones };
   return result as unknown as DB;
 }
 
@@ -442,7 +623,7 @@ export async function runAutoSync(localDb: DB, state: AutoSyncState): Promise<Au
 
   // This computer has offline changes. Join them with a newer online copy first.
   const bothChanged = remoteVersion > state.version;
-  const uploadDb = bothChanged ? mergeDBs(localDb, remote) : localDb;
+  const uploadDb = bothChanged ? mergeDBs(localDb, remote, { lastSyncAt: state.lastSyncAt, now }) : localDb;
   const pushed = await pushCloud(uploadDb, state.code, state.passphrase, remoteVersion, false);
   if (pushed.offline) return { state: { ...state, lastError: "" }, action: "offline" };
   if (!pushed.ok) {

@@ -5,7 +5,7 @@ import { loadDB, newId, resetDB, saveDB } from "./store";
 import { readPortalLevel, scopeDb, writePortalLevel } from "./level";
 import { DEVELOPER_ID, DEVELOPER_USER, isDeveloperLogin } from "./developer";
 import { probeServerAI, setDeveloperAI } from "./shacomputec";
-import { loadAutoSync, mergeDBs, runAutoSync, saveAutoSync } from "./cloudSync";
+import { loadAutoSync, mergeDBs, runAutoSync, saveAutoSync, withTrackedChanges } from "./cloudSync";
 import type { DB, SchoolLevel, Student, Teacher, User } from "./types";
 
 interface StoreValue {
@@ -112,7 +112,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (outcome.db) {
         if (localChanged) {
           // The user saved something else while the online copy was loading.
-          const merged = mergeDBs(dbRef.current, outcome.db);
+          const merged = mergeDBs(dbRef.current, outcome.db, { lastSyncAt: latest.lastSyncAt || cfg.lastSyncAt });
           skipDirtyRef.current = true;
           dbRef.current = merged;
           setDb(merged);
@@ -199,8 +199,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => setUserId(null), []);
-  const update = useCallback((fn: (db: DB) => DB) => setDb((current) => fn(current)), []);
-  const replace = useCallback((next: DB) => setDb(next), []);
+  const update = useCallback(
+    (fn: (db: DB) => DB) =>
+      setDb((current) => {
+        const next = fn(current);
+        return next === current ? current : withTrackedChanges(current, next);
+      }),
+    [],
+  );
+  const replace = useCallback(
+    (next: DB) => setDb((current) => withTrackedChanges(current, next)),
+    [],
+  );
   const reset = useCallback(() => {
     const fresh = resetDB(seed);
     setDb(fresh);

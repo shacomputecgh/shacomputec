@@ -3,7 +3,6 @@ import type { FormEvent } from "react";
 import { useStore } from "../lib/StoreContext";
 import { activateLicense, TRIAL_DAYS } from "../lib/license";
 import type { LicenseState } from "../lib/license";
-import { loadVault } from "../lib/integrations";
 
 /** Shown when the trial has ended and no valid license is active. */
 export function ActivationScreen({ state, onActivated }: { state: LicenseState; onActivated: () => void }) {
@@ -12,7 +11,6 @@ export function ActivationScreen({ state, onActivated }: { state: LicenseState; 
   const [scope, setScope] = useState(state.expiredLicense?.scopeId ?? "");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const support = loadVault();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -29,17 +27,9 @@ export function ActivationScreen({ state, onActivated }: { state: LicenseState; 
   return (
     <div className="activation-page">
       <div className="activation-card">
-        <div className="dev-stamp no-translate" style={{ marginBottom: 14 }}>
-          <img src="/developer-icon.png" alt="Shacomputec" />
-          <div>
-            <strong>Powered by Shacomputec</strong>
-            <span>Hard Works Never Fail</span>
-          </div>
-        </div>
         <h1>Activate your license</h1>
         <p className="muted">
-          The {TRIAL_DAYS}-day trial has ended on this computer. Enter the license key you bought to continue. To buy
-          a key, contact the developer.
+          The {TRIAL_DAYS}-day trial has ended on this computer. Enter the license key you bought to continue.
         </p>
         {state.expiredLicense ? (
           <div className="alert alert-info">
@@ -73,10 +63,6 @@ export function ActivationScreen({ state, onActivated }: { state: LicenseState; 
           </button>
         </form>
 
-        <p className="muted" style={{ marginTop: 14 }}>
-          Questions? Contact {support.supportName || "Shacomputec"} on {support.supportPhone || "the developer phone"} or{" "}
-          {support.supportEmail || "the developer email"}.
-        </p>
         <div className="actions">
           <button className="btn" onClick={logout}>
             Sign out

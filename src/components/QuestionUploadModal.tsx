@@ -198,7 +198,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
       setPdfMsg({
         ok: false,
         text: pdfTrial.ended
-          ? "Your free AI time for today has ended. It starts again tomorrow. Open Shacomputec AI and save your own AI key to continue, or ask the developer to set the server AI key. The live AI reads the pages and diagrams and writes the questions."
+          ? "Your free AI time for today has ended. It starts again tomorrow. Open Shacomputec AI and save your own AI key to continue. The live AI reads the pages and diagrams and writes the questions."
           : "Live AI is not connected yet. Free AI starts as soon as the server is ready. You can also open Shacomputec AI and save your own key. The live AI reads the pages and diagrams and writes the questions.",
       });
       return;
@@ -336,7 +336,7 @@ export function QuestionUploadModal({ onClose }: { onClose: () => void }) {
       {!pdfAiReady ? (
         <p className="muted" style={{ marginBottom: 0 }}>
           {pdfTrial.ended
-            ? "Your free AI time for today has ended. It starts again tomorrow. Open Shacomputec AI and save your own key, or ask the developer to set the server AI key, to use \"Generate with AI & add\"."
+            ? "Your free AI time for today has ended. It starts again tomorrow. Open Shacomputec AI and save your own key, to use \"Generate with AI & add\"."
             : "Live AI is not connected yet. Free AI gives every user 2 hours every day on each device with no key as soon as the server is ready. You can also open Shacomputec AI and save your own key."}
         </p>
       ) : null}

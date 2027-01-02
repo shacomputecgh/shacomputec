@@ -759,8 +759,7 @@ export default function Settings() {
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
                 Only a school admin can set this. Use your school's own Paystack account. School fees and Staff Payroll
-                Mobile Money payments use only the keys you enter here. The app's live Paystack keys for license sales are
-                never used for school fees or salaries. Keys are saved on this computer only.
+                Mobile Money payments use only the keys you enter here. Keys are saved on this computer only.
               </p>
               <Field label="Paystack public key" hint="Starts with pk_live_ or pk_test_. When saved, Paystack shows as a payment method on School fees and Quick Payment.">
                 <input
@@ -846,7 +845,7 @@ export default function Settings() {
                 <input
                   value={syncCode}
                   onChange={(e) => { setSyncCode(e.target.value); setSyncNote(null); setSyncConflict(false); }}
-                  placeholder="For example shacomputec-basic"
+                  placeholder="For example your-school-name"
                   autoComplete="off"
                 />
               </Field>
@@ -899,7 +898,7 @@ export default function Settings() {
                 </div>
               </details>
               <p className="muted" style={{ marginBottom: 0 }}>
-                <strong>Offline and online guide:</strong> keep working when internet is off. The app saves every change on this computer. When internet returns, it uploads waiting changes and downloads newer online records. If another computer also saved while this one was offline, the app keeps both sets of records and this computer's changes win for the same record. The same steps apply in Basic School and SHS. See System Tutorials for the full guide.
+                <strong>Offline and online guide:</strong> keep working when internet is off. The app saves every change on this computer. When internet returns, it uploads waiting changes and downloads newer online records. If another computer also saved while this one was offline, the app keeps both sets of records and this computer's changes win for the same record. Deletes also sync: a deleted record is removed on other computers, unless that computer edited the same record offline; then the offline edit is kept. The same steps apply in Basic School and SHS. See System Tutorials for the full guide.
               </p>
             </div>
           </Card>

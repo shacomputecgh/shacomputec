@@ -639,7 +639,7 @@ export function CommunicationCenter() {
     const vars = varsForStudent(db, student, reportTerm, { guardian_name: contact.name });
     let body =
       resultTemplateRow?.body ||
-      "{{school_name}}\nDear Parent, your ward {{student_name}} ({{class_name}}) has Grade {{overall_grade}} and Position {{class_position}} for {{term}} {{academic_year}}.\nThank you.\nSkuflow by Shacomputec";
+      "{{school_name}}\nDear Parent, your ward {{student_name}} ({{class_name}}) has Grade {{overall_grade}} and Position {{class_position}} for {{term}} {{academic_year}}.\nThank you.";
     // When a rule removes the grade or the position, remove the words around it too,
     // so the SMS never shows a dash in place of the value.
     if (!commSettings.reportSmsIncludeGrade) body = body.replace(/\bGrade\s*\{\{overall_grade\}\}\s*(and\s*)?/gi, "");
@@ -1043,7 +1043,7 @@ export function CommunicationCenter() {
         <PageHead title="Communication Center" subtitle="Automated messages, report sheets and notices for parents, guardians and staff." />
         <Card>
           <div className="card-body">
-            <div className="alert alert-error">Only a developer, school administrator, head teacher or super admin can open the Communication Center.</div>
+            <div className="alert alert-error">Only a school administrator, head teacher or super admin can open the Communication Center.</div>
           </div>
         </Card>
       </>
@@ -1112,7 +1112,7 @@ export function CommunicationCenter() {
                   </table>
                 </div>
                 <p className="muted" style={{ marginBottom: 0 }}>
-                  Provider keys are saved on this computer only. The school admin enters the school's own keys in Settings. The developer's keys are never used for school messages.
+                  Provider keys are saved on this computer only. The school admin enters the school's own keys in Settings.
                 </p>
               </div>
             </Card>
@@ -1697,7 +1697,7 @@ export function CommunicationCenter() {
             <CardHead title="Message gateway & provider keys" action={<button className="btn btn-primary" onClick={saveSettings}>Save keys</button>} />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                Enter the school's own accounts and keys. They are saved on this computer only. The developer's server keys are never used for school messages. The app's own <code>/api/send-message</code> gateway is used when Gateway URL is empty.
+                Enter the school's own accounts and keys. They are saved on this computer only. The app's own <code>/api/send-message</code> gateway is used when Gateway URL is empty.
               </p>
               {readiness ? (
                 readiness.reachable ? (
@@ -1782,7 +1782,7 @@ export function CommunicationCenter() {
 
               <h4 className="form-section-title">Who can use this center</h4>
               <p className="muted" style={{ marginBottom: 0 }}>
-                Developer, school administrator, head teacher and super admins (regional, district, circuit, school IT) can open the Communication Center, approve results, send messages and change these settings. Teachers and other staff do not see it. Keys stay in this browser and are sent only to the message gateway for each message.
+                School administrators, head teachers and super admins (regional, district, circuit, school IT) can open the Communication Center, approve results, send messages and change these settings. Teachers and other staff do not see it. Keys stay in this browser and are sent only to the message gateway for each message.
               </p>
             </div>
           </Card>

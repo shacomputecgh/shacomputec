@@ -1,4 +1,5 @@
 import { DEVELOPER_INFO } from "../lib/developerInfo";
+import { useStore } from "../lib/StoreContext";
 
 /**
  * Developer credit line at the bottom of printed sheets and PDF files.
@@ -13,6 +14,9 @@ export default function DeveloperFooter({
   embedded?: boolean;
   always?: boolean;
 }) {
+  const { user } = useStore();
+  // Developer contact and system details belong only to the developer account.
+  if (user?.role !== "developer") return null;
   const className = [
     "print-footer",
     "no-translate",

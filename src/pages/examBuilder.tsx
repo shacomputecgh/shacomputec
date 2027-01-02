@@ -315,7 +315,7 @@ export function ExamBuilder() {
                     : "The connected AI writes new questions for the chosen subject and topics. Check every question before you use the paper."
                   : aiTrial.ended
                     ? "Your free AI time for today has ended. It starts again tomorrow. Add your own key in Shacomputec AI to write new questions now, or pick questions from the Question Bank."
-                    : "Live AI is not connected yet. Add your own key in Shacomputec AI, or ask the developer to set the server AI key. Until then, pick questions from the Question Bank."}
+                    : "Live AI is not connected yet. Add your own key in Shacomputec AI. Until then, pick questions from the Question Bank."}
               </p>
             ) : null}
 

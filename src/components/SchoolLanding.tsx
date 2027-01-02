@@ -291,7 +291,7 @@ export function SchoolLanding({
                   <span className="site-chooser-mark">S</span>
                   <span className="site-chooser-name">
                     <strong className="no-translate">SkulFlow</strong>
-                    <em>{tr("School website and management system by Shacomputec")}</em>
+                    <em>{tr("School website and management system")}</em>
                   </span>
                   <span className="site-chooser-picked">{tr("Selected")}</span>
                 </div>
@@ -781,7 +781,7 @@ export function SchoolLanding({
               <span>© {year} {name}. {tr("All rights reserved.")}</span>
             </div>
             <div className="site-footer-right">
-              <span className="site-foot-credit no-translate">Designed by Shacomputec | SkulFlow by shacomputec · Hard Works Never Fail</span>
+              {motto ? <span className="site-foot-credit">{motto}</span> : null}
               <span>{tr("School Website & Management System")}</span>
             </div>
           </div>

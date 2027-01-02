@@ -1500,7 +1500,7 @@ function PayslipSheet({ record, settings }: { record: PayrollRecord; settings: P
       </div>
 
       <div className="payslip-foot">
-        <span>SkulFlow by shacomputec · Staff Payroll</span>
+        <span>Staff Payroll</span>
         <span>Printed {printed}</span>
       </div>
     </div>

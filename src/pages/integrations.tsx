@@ -226,7 +226,7 @@ export function SmsCenter() {
                 </button>
               </div>
               <p className="muted" style={{ marginBottom: 0 }}>
-                Your school uses its own API keys. The developer keys are never used for school messages.
+                Your school uses its own API keys for school messages.
               </p>
             </div>
           </Card>
@@ -268,8 +268,7 @@ export function SmsCenter() {
               <div className="card-body">
                 <p className="muted" style={{ marginTop: 0 }}>
                   After you buy the system, enter your school's own accounts and keys here. They are saved in this browser on this computer
-                  only. They are not the developer's keys, and the developer's keys are never used for school messages. The app's own
-                  message gateway (<code>/api/send-message</code>) is used when Gateway URL is empty.
+                  only. The app's own message gateway (<code>/api/send-message</code>) is used when Gateway URL is empty.
                 </p>
                 {apiMsg ? <div className="alert alert-info">{apiMsg}</div> : null}
                 {settings.updatedAt ? (
@@ -288,7 +287,7 @@ export function SmsCenter() {
 
                 <h4 className="form-section-title">Email (Resend or any email gateway)</h4>
                 <div className="form-row">
-                  <Field label="From name"><input value={draft.email.fromName} onChange={(e) => setDraft({ ...draft, email: { ...draft.email, fromName: e.target.value } })} placeholder="SHACOMPUTEC BASIC SCHOOL" /></Field>
+                  <Field label="From name"><input value={draft.email.fromName} onChange={(e) => setDraft({ ...draft, email: { ...draft.email, fromName: e.target.value } })} placeholder="Your school name" /></Field>
                   <Field label="From email"><input value={draft.email.fromEmail} onChange={(e) => setDraft({ ...draft, email: { ...draft.email, fromEmail: e.target.value } })} placeholder="office@yourschool.com" /></Field>
                 </div>
                 <Field label="Email API key"><input type="password" value={draft.email.apiKey} onChange={(e) => setDraft({ ...draft, email: { ...draft.email, apiKey: e.target.value } })} placeholder="re_..." /></Field>
@@ -307,7 +306,7 @@ export function SmsCenter() {
                   <Field label="WhatsApp from"><input value={draft.whatsapp.from} onChange={(e) => setDraft({ ...draft, whatsapp: { ...draft.whatsapp, from: e.target.value } })} placeholder="whatsapp:+14155238886" /></Field>
                 </div>
 
-                <p className="muted">Paystack for school fees is set by an admin in Admin Settings → School fees payment · Your Paystack. Each school uses its own Paystack keys, never the developer's license-sales keys.</p>
+                <p className="muted">Paystack for school fees is set by an admin in Admin Settings → School fees payment · Your Paystack. Each school uses its own Paystack keys.</p>
                 <div className="actions">
                   <button className="btn btn-primary" onClick={saveApi}>Save API settings</button>
                   <button className="btn" onClick={() => saveTab("send")}>Go to Send message</button>

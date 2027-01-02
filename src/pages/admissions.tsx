@@ -99,7 +99,6 @@ function AdmFooter({ settings }: { settings: AdmissionSettings }) {
         <span>
           © {new Date().getFullYear()} {settings.school.name}. Admissions.
         </span>
-        <span className="site-foot-credit no-translate">SkulFlow by shacomputec · Hard Works Never Fail</span>
       </div>
     </footer>
   );
@@ -113,7 +112,6 @@ function AdmMessage({ title, text, children }: { title: string; text: string; ch
         <h1>{title}</h1>
         <p>{text}</p>
         <div className="admp-message-links">{children}</div>
-        <div className="site-foot-credit no-translate">SkulFlow by shacomputec · Hard Works Never Fail</div>
       </div>
     </div>
   );
