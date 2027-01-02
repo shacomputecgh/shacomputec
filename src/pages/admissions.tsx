@@ -794,10 +794,10 @@ function ApplyPage({ slug, settings, level }: { slug: string; settings: Admissio
       </section>
 
       <section className="admp-card">
-        <h2>Passport photograph and declaration</h2>
+        <h2>Passport photograph (required) and declaration</h2>
         <div className="admp-photo-row">
           <div className="admp-photo-box">
-            {data.photo ? <img src={data.photo} alt="Passport photograph" /> : <span>No photo yet</span>}
+            {data.photo ? <img src={data.photo} alt="Passport photograph" /> : <span>No photo yet — required</span>}
           </div>
           <div>
             <label className="btn btn-sm admp-upload-btn">
@@ -809,7 +809,7 @@ function ApplyPage({ slug, settings, level }: { slug: string; settings: Admissio
                 Remove photo
               </button>
             ) : null}
-            <p className="admp-small">A recent picture of the applicant. It is printed on the A4 form.</p>
+            <p className="admp-small">Upload a recent passport photograph of the applicant. It is required before you submit the online form. The school office can add or change the picture later in the management system, where it is optional.</p>
             {photoError ? <div className="admp-alert adm-alert-red">{photoError}</div> : null}
           </div>
         </div>

@@ -1190,6 +1190,9 @@ function admValidOnlineData(level, settings, data) {
   if (admSafeText(data.fullName, 120).length < 2) problems.push("Enter the applicant's full name.");
   if (data.gender !== "M" && data.gender !== "F") problems.push("Choose the applicant's gender.");
   if (!admSafeText(data.dob, 20)) problems.push("Enter the date of birth.");
+  if (typeof data.photo !== "string" || !/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(data.photo)) {
+    problems.push("Upload the applicant's passport photograph.");
+  }
   const config = admLevelConfig(settings, level) || {};
   const classes = Array.isArray(config.classes) ? config.classes.map((c) => String(c.name || "")) : [];
   if (!classes.includes(admSafeText(data.className, 80))) problems.push("Choose the class you are applying for.");
@@ -1214,7 +1217,12 @@ function admValidOnlineData(level, settings, data) {
 function admCleanOnlineData(data, level, settings) {
   const config = admLevelConfig(settings, level) || {};
   const text = (key, max = 200) => admSafeText(data[key], max);
-  const photo = typeof data.photo === "string" && data.photo.startsWith("data:image/") && data.photo.length < 500000 ? data.photo : "";
+  const photo =
+    typeof data.photo === "string" &&
+    data.photo.length < 500000 &&
+    /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(data.photo)
+      ? data.photo
+      : "";
   return {
     fullName: text("fullName", 120),
     surname: text("surname", 60),

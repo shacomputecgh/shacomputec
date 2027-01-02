@@ -411,7 +411,6 @@ export function withTrackedChanges(previous: DB, next: DB, now = new Date().toIS
 export interface MergeOptions {
   /** When this computer last finished a sync. Edits after this time are waiting offline edits. */
   lastSyncAt?: string;
-  now?: string;
 }
 
 /**
@@ -423,7 +422,6 @@ export interface MergeOptions {
  * - Records added online are kept.
  */
 export function mergeDBs(local: DB, remote: DB, options: MergeOptions = {}): DB {
-  const now = options.now ?? new Date().toISOString();
   const lastSyncAt = options.lastSyncAt ?? "";
   const localMeta = readMeta(local);
   const remoteMeta = readMeta(remote);
@@ -458,14 +456,21 @@ export function mergeDBs(local: DB, remote: DB, options: MergeOptions = {}): DB 
     const keys = new Set<string>([...remoteMap.keys(), ...localMap.keys()]);
     const kept: unknown[] = [];
 
+    // Keep the real change time of each record. Never stamp it with the merge
+    // time: an invented time looks like a new edit and hides older edits on
+    // the other computers.
     const keep = (id: string, record: unknown, timestamp: string) => {
       kept.push(record);
       delete nextTombstones[id];
-      nextChanges[id] = maxTime(timestamp, now);
+      // The time must be the time of the record that won, not the newer of the
+      // two copies: a losing online edit must not make this record look newer.
+      if (timestamp) nextChanges[id] = timestamp;
+      else delete nextChanges[id];
     };
     const remove = (id: string, timestamp: string) => {
       delete nextChanges[id];
-      nextTombstones[id] = maxTime(timestamp, now);
+      if (timestamp) nextTombstones[id] = timestamp;
+      else delete nextTombstones[id];
     };
 
     for (const key of keys) {
@@ -491,10 +496,10 @@ export function mergeDBs(local: DB, remote: DB, options: MergeOptions = {}): DB 
           // The online copy removed this record. Keep it only if this computer
           // has a recorded offline edit that is still waiting to upload.
           const localEdited = lc ? (!lastSyncAt || lc > lastSyncAt || lc > rt) : false;
-          if (localEdited) keep(id, lRec, maxTime(lc, now));
-          else remove(id, maxTime(lt, rt));
+          if (localEdited) keep(id, lRec, lc);
+          else remove(id, rt);
         } else {
-          keep(id, lRec, lc || now);
+          keep(id, lRec, lc);
         }
         continue;
       }
@@ -504,23 +509,23 @@ export function mergeDBs(local: DB, remote: DB, options: MergeOptions = {}): DB 
           // This computer deleted it. Keep a newer online edit, otherwise keep the delete.
           const remoteEdited = Boolean(rc) && rc > lt;
           if (remoteEdited) keep(id, rRec, rc);
-          else remove(id, maxTime(lt, rt));
+          else remove(id, lt);
         } else {
-          keep(id, rRec, rc || now);
+          keep(id, rRec, rc);
         }
         continue;
       }
 
       // Both copies have the record.
       if (JSON.stringify(lRec) === JSON.stringify(rRec)) {
-        keep(id, lRec, maxTime(lc, rc) || now);
+        keep(id, lRec, maxTime(lc, rc));
         continue;
       }
       const remoteNewer = Boolean(rc) && Boolean(lc) && rc > lc;
       // Old offline edits (made after the last sync, or records from an older
       // app copy with no change time) win over the online copy for this record.
       const localEdited = lc ? (!lastSyncAt || lc > lastSyncAt || !rc || lc >= rc) : true;
-      if (localEdited || !remoteNewer) keep(id, lRec, maxTime(lc, now));
+      if (localEdited || !remoteNewer) keep(id, lRec, lc || rc);
       else keep(id, rRec, rc);
     }
 
@@ -623,7 +628,7 @@ export async function runAutoSync(localDb: DB, state: AutoSyncState): Promise<Au
 
   // This computer has offline changes. Join them with a newer online copy first.
   const bothChanged = remoteVersion > state.version;
-  const uploadDb = bothChanged ? mergeDBs(localDb, remote, { lastSyncAt: state.lastSyncAt, now }) : localDb;
+  const uploadDb = bothChanged ? mergeDBs(localDb, remote, { lastSyncAt: state.lastSyncAt }) : localDb;
   const pushed = await pushCloud(uploadDb, state.code, state.passphrase, remoteVersion, false);
   if (pushed.offline) return { state: { ...state, lastError: "" }, action: "offline" };
   if (!pushed.ok) {

@@ -351,6 +351,8 @@ export function AdmissionAdmin() {
   const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishMsg, setPublishMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [newNotice, setNewNotice] = useState("");
+  const knownRefsRef = useRef<Set<string> | null>(null);
 
   // Filters
   const [methodFilter, setMethodFilter] = useState<MethodFilter>("all");
@@ -386,13 +388,17 @@ export function AdmissionAdmin() {
   const [templateMsg, setTemplateMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [templatePreview, setTemplatePreview] = useState<AdmissionLevel | null>(null);
 
-  const loadAll = useCallback(async (includeSettings = true) => {
+  const loadAll = useCallback(async (includeSettings = true, options: { silent?: boolean } = {}) => {
     if (!ready) return;
-    setLoading(true);
-    setLoadError("");
+    const silent = options.silent === true;
+    if (!silent) {
+      setLoading(true);
+      setLoadError("");
+    }
     const res = await adminLoadAdmissions(slug, key);
-    setLoading(false);
+    if (!silent) setLoading(false);
     if (!res.ok) {
+      if (silent) return;
       // The server refused this key for the website address. Drop the wrong key
       // from this browser so it stops sending it, then ask for the correct key.
       if (/(only the school office|wrong key|invalid key|not allowed|403|forbidden)/i.test(res.error || "")) {
@@ -402,6 +408,7 @@ export function AdmissionAdmin() {
       const backup = loadAdmissionBackup(slug);
       if (backup && (backup.settings || backup.applications.length)) {
         setApps(backup.applications);
+        knownRefsRef.current = new Set(backup.applications.map((a) => a.reference));
         const backupSettings = backup.settings ? normalizeAdmissionSettings(backup.settings) : null;
         if (includeSettings && backupSettings) {
           setSettings(backupSettings);
@@ -417,7 +424,23 @@ export function AdmissionAdmin() {
       setLoadError(res.error || "Could not load admissions. Check your internet connection and try again.");
       return;
     }
-    setApps(res.applications || []);
+    const list = res.applications || [];
+    const known = knownRefsRef.current;
+    if (known) {
+      const fresh = list.filter((a) => !known.has(a.reference));
+      if (fresh.length) {
+        const basic = fresh.filter((a) => a.level !== "shs").length;
+        const shs = fresh.length - basic;
+        const parts: string[] = [];
+        if (basic) parts.push(`${basic} Basic School`);
+        if (shs) parts.push(`${shs} Senior High School`);
+        setNewNotice(
+          `${fresh.length} new online application${fresh.length === 1 ? "" : "s"} arrived (${parts.join(", ")}) and ${fresh.length === 1 ? "is" : "are"} now in the management system.`
+        );
+      }
+    }
+    knownRefsRef.current = new Set(list.map((a) => a.reference));
+    setApps(list);
     if (includeSettings) {
       if (res.settings) {
         setSettings(res.settings);
@@ -429,13 +452,38 @@ export function AdmissionAdmin() {
         setSettingsDirty(true);
       }
     }
-    saveAdmissionBackup(slug, res.settings ?? null, res.applications || []);
+    saveAdmissionBackup(slug, res.settings ?? null, list);
     setLoaded(true);
+    if (!silent) setLoadError("");
   }, [ready, slug, key, db]);
 
   useEffect(() => {
     if (ready) void loadAll();
   }, [ready, loadAll]);
+
+  // Online forms arrive in the management system without a manual refresh.
+  // New applications for Basic School and SHS show up on their own while this page is open.
+  useEffect(() => {
+    if (!ready || !loaded) return;
+    const check = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      void loadAll(false, { silent: true });
+    };
+    const timer = window.setInterval(check, 12000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    window.addEventListener("focus", check);
+    window.addEventListener("online", check);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ready, loaded, loadAll]);
 
   useEffect(() => {
     return () => {
@@ -496,7 +544,7 @@ export function AdmissionAdmin() {
   const actor = user?.name || "School office";
 
   function refreshSummaries() {
-    return loadAll(false);
+    return loadAll(false, { silent: true });
   }
 
   /** Full applications that match the current filters. */
@@ -1160,6 +1208,12 @@ export function AdmissionAdmin() {
         </Card>
       ) : null}
       {msg ? <div className={`alert ${msg.ok ? "alert-success" : "alert-error"}`} role="status" aria-live="polite">{msg.text}</div> : null}
+      {newNotice ? (
+        <div className="alert alert-info" role="status" aria-live="polite">
+          {newNotice}{" "}
+          <button type="button" className="btn btn-sm" onClick={() => setNewNotice("")}>Dismiss</button>
+        </div>
+      ) : null}
       {!settingsSaved ? (
         <div className="alert alert-info">Admissions settings for this school are not saved on the server yet. Press <strong>Open admissions</strong> in the Admission portal bar below to open the portal now, or open the <strong>Settings</strong> tab to check classes, deadlines and programmes first and press <strong>Save settings</strong>.</div>
       ) : null}

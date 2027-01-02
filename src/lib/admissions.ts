@@ -867,6 +867,7 @@ export function validateApplicant(level: AdmissionLevel, settings: AdmissionSett
   if (data.fullName.trim().length < 2) problems.push("Enter the applicant's full name.");
   if (data.gender !== "M" && data.gender !== "F") problems.push("Choose the applicant's gender.");
   if (!data.dob) problems.push("Enter the date of birth.");
+  if (!data.photo || !data.photo.startsWith("data:image/")) problems.push("Upload the applicant's passport photograph.");
   if (!data.className) problems.push("Choose the class you are applying for.");
   if (data.guardianName.trim().length < 2) problems.push("Enter the parent or guardian's name.");
   if (data.guardianPhone.replace(/\D/g, "").length < 7) problems.push("Enter a valid parent or guardian phone number.");
