@@ -574,6 +574,7 @@ export default function Settings() {
                 <input
                   type="file"
                   accept="image/*"
+                  aria-label="School logo file"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;

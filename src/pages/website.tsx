@@ -606,7 +606,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
             <Field label="School logo" hint="It shows in the website header and footer. Use a clear picture on a plain background.">
               <div className="website-image-row">
                 {db.school.logo ? <img src={db.school.logo} alt="" /> : null}
-                <input type="file" accept="image/*" onChange={(e) => { void addLogo(e.target.files?.[0]); e.target.value = ""; }} />
+                <input type="file" accept="image/*" aria-label="School logo file" onChange={(e) => { void addLogo(e.target.files?.[0]); e.target.value = ""; }} />
                 {db.school.logo ? <button className="btn btn-sm" type="button" onClick={() => setSchoolField("logo", "")}>{tr("Remove")}</button> : null}
               </div>
             </Field>
@@ -689,7 +689,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
               <Field label={tr("Big home page photo")} hint={tr("It shows at the top of the landing page and in the gallery.")}>
                 <div className="website-image-row">
                   {form.heroImage ? <img src={form.heroImage} alt="" /> : null}
-                  <input type="file" accept="image/*" onChange={(e) => { void addHero(e.target.files?.[0]); e.target.value = ""; }} />
+                  <input type="file" accept="image/*" aria-label="Big home page photo file" onChange={(e) => { void addHero(e.target.files?.[0]); e.target.value = ""; }} />
                   {form.heroImage ? <button className="btn btn-sm" type="button" onClick={() => set("heroImage", undefined)}>{tr("Remove")}</button> : null}
                 </div>
               </Field>

@@ -91,7 +91,7 @@ export default function Reports() {
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: "280px 1fr", alignItems: "start" }}>
+      <div className="grid reports-layout" style={{ alignItems: "start" }}>
         <Card className="no-print">
           <div className="card-body">
             {isShs && programmes.length > 1 ? (

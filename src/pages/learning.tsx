@@ -815,7 +815,7 @@ export function AITeacher() {
   return (
     <>
       <PageHead title="AI Teacher Assistant" subtitle="Uses live AI when connected (same free daily AI as the rest of the app); otherwise uses a built-in template. Check every line before you teach it." />
-      <div className="grid" style={{ gridTemplateColumns: "340px 1fr", alignItems: "start" }}>
+      <div className="grid ai-teacher-grid" style={{ alignItems: "start" }}>
         <Card className="no-print">
           <CardHead title="Lesson details" />
           <div className="card-body">

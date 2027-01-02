@@ -161,7 +161,25 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     ],
   },
   {
-    title: "Quick Access",
+    title: "Teaching & Learning",
+    items: [
+      { to: "/ai-teacher", label: "AI Teacher Assistant", icon: P.spark },
+      { to: "/lesson-vetting", label: "Lesson Vetting & Signatures", icon: P.file },
+      { to: "/vet", label: "Headteacher Vetting", icon: P.file, roles: ["head"] },
+      { to: "/learning-hub", label: "GES Learning Hub", icon: P.grad },
+      { to: "/cpd", label: "CPD Portal", icon: P.life },
+      { to: "/pre-training", label: "Pre-Training Survey", icon: P.file },
+      { to: "/rate-training", label: "Rate My Training", icon: P.report },
+      { to: "/plc", label: "PLC Portal", icon: P.people },
+      { to: "/plc-completion", label: "PLC & NTC Completion", icon: P.file },
+      { to: "/ntc", label: "NTC Portal", icon: P.grad },
+      { to: "/aptitude", label: "Teachers Aptitude Test Preparation", icon: P.book },
+      { to: "/schemes", label: "Scheme of Work Library", icon: P.file },
+      { to: "/ct-explorer", label: "Ghana CT Explorer", icon: P.globe },
+    ],
+  },
+  {
+    title: "School Operations",
     items: [
       { to: "/library", label: "Library", icon: P.book },
       { to: "/inventory", label: "Inventory", icon: P.bag },
@@ -174,19 +192,11 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { to: "/messages", label: "Guardian Messages", icon: P.bell },
       { to: "/fees", label: "Finance", icon: P.money, roles: ["admin", "head"] },
       { to: "/quick-pay", label: "Quick Payment", icon: P.money },
-      { to: "/ai-teacher", label: "AI Teacher Assistant", icon: P.spark },
-      { to: "/vet", label: "Headteacher Vetting", icon: P.file, roles: ["head"] },
-      { to: "/lesson-vetting", label: "Lesson Vetting & Signatures", icon: P.file },
-      { to: "/learning-hub", label: "GES Learning Hub", icon: P.grad },
-      { to: "/cpd", label: "CPD Portal", icon: P.life },
-      { to: "/pre-training", label: "Pre-Training Survey", icon: P.file },
-      { to: "/rate-training", label: "Rate My Training", icon: P.report },
-      { to: "/plc", label: "PLC Portal", icon: P.people },
-      { to: "/plc-completion", label: "PLC & NTC Completion", icon: P.file },
-      { to: "/ntc", label: "NTC Portal", icon: P.grad },
-      { to: "/aptitude", label: "Teachers Aptitude Test Preparation", icon: P.book },
-      { to: "/schemes", label: "Scheme of Work Library", icon: P.file },
-      { to: "/ct-explorer", label: "Ghana CT Explorer", icon: P.globe },
+    ],
+  },
+  {
+    title: "Account & Support",
+    items: [
       { to: "/my-record", label: "My Personal Record", icon: P.user },
       { to: "/profile", label: "My Profile & Security", icon: P.user },
       { to: "/accessibility", label: "Accessibility", icon: P.life },
@@ -351,6 +361,16 @@ export default function Layout() {
     setMenuQuery("");
   }, [pathname]);
 
+  // Escape closes the open menu on a small screen.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
   const menuNeedle = menuQuery.trim().toLowerCase();
   const menuResults = menuNeedle
     ? groups
@@ -402,6 +422,9 @@ export default function Layout() {
 
   return (
     <div className={`shell${hidden ? " nav-hidden" : ""}${mobileOpen ? " mobile-open" : ""}`}>
+      <a className="skip-link" href="#page-content">
+        {tr("Skip to main content")}
+      </a>
       <aside className="sidebar">
         <div className="brand no-translate">
           <span className="brand-mark">S</span>
@@ -444,7 +467,7 @@ export default function Layout() {
           <span>{tr("System Tutorials")}</span>
         </NavLink>
 
-        <nav className="nav-scroll">
+        <nav className="nav-scroll" aria-label={tr("Main menu")}>
           {menuNeedle ? (
             menuResults.length ? (
               menuResults.map((group) => (
@@ -544,7 +567,7 @@ export default function Layout() {
             <Avatar name={user?.name ?? "User"} />
           </div>
         </header>
-        <main className="content" id="page-content">
+        <main className="content" id="page-content" tabIndex={-1}>
           <ScopedStore>
             <Outlet />
           </ScopedStore>

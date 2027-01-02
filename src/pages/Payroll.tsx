@@ -766,6 +766,7 @@ export default function Payroll() {
                     </button>
                     <input
                       type="month"
+                      aria-label="Payroll month"
                       value={month}
                       onChange={(e) => {
                         if (e.target.value) changeMonth(e.target.value);

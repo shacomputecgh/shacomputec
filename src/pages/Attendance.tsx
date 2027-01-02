@@ -161,6 +161,7 @@ export default function Attendance() {
                       </td>
                       <td>
                         <select
+                          aria-label={`Attendance for ${p.name}`}
                           value={marks[p.id] ?? "present"}
                           disabled={!schoolDay}
                           onChange={(e) => {
