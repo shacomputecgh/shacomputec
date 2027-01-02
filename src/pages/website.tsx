@@ -17,6 +17,7 @@ import {
   publishWebsite,
   setPublishKey,
   slugify,
+  starterCopyForLevel,
   unpublishWebsite,
 } from "../lib/website";
 import type { PublicSiteData, SchoolLevel } from "../lib/website";
@@ -110,11 +111,12 @@ export function PublicSchoolWebsite() {
         previewBackHref="/website"
         portalHref="/login"
         admissionsHref={`/admissions/${localSlug}`}
+        homeHref="#top"
       />
     );
   }
   if (localPreview) {
-    return <SchoolLanding site={localSite} preview previewBackHref="/website" portalHref="/login" admissionsHref={`/admissions/${localSlug}`} />;
+    return <SchoolLanding site={localSite} preview previewBackHref="/website" portalHref="/login" admissionsHref={`/admissions/${localSlug}`} homeHref="#top" />;
   }
   if (!remote.loaded) {
     return <SiteMessage title={tr("Loading school website…")} text={tr("Please wait a moment.")} />;
@@ -122,11 +124,12 @@ export function PublicSchoolWebsite() {
   if (!remote.site) {
     return (
       <SiteMessage title={tr("Website not found")} text={remote.error || tr("This school website is not published yet.")}>
-        <Link className="btn btn-gold" to="/login">{tr("Staff sign in")}</Link>
+        <Link className="btn btn-gold" to="/site">{tr("Open the school website")}</Link>
+        <Link className="btn" to="/login">{tr("Staff sign in")}</Link>
       </SiteMessage>
     );
   }
-  return <SchoolLanding site={remote.site} portalHref="/login" admissionsHref={`/admissions/${slugParam}`} />;
+  return <SchoolLanding site={remote.site} portalHref="/login" admissionsHref={`/admissions/${slugParam}`} homeHref="#top" />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -138,8 +141,12 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
   const store = useStore();
   const db = store.rawDb;
   const update = store.update;
+  const portalLevel = store.portalLevel;
   const { tr } = useI18n();
-  const saved = useMemo<WebsiteSettings>(() => ({ ...defaultWebsiteSettings(db.school), ...(db.website ?? {}) }), [db.school, db.website]);
+  const saved = useMemo<WebsiteSettings>(
+    () => ({ ...defaultWebsiteSettings({ ...db.school, level: portalLevel }), ...(db.website ?? {}) }),
+    [db.school, db.website, portalLevel]
+  );
   const [form, setForm] = useState<WebsiteSettings>(saved);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "publish" | "unpublish">("");
@@ -243,6 +250,25 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     if (copied) setCopied(false);
   }
 
+  function changeWebsiteLevel(next: SchoolLevel) {
+    if (next === level) return;
+    const previousStarter = starterCopyForLevel(level, db.school.name);
+    const nextStarter = starterCopyForLevel(next, db.school.name);
+    const copyKeys = ["headline", "welcome", "about", "admissions"] as const;
+    setForm((current) => {
+      const updated = { ...current, level: next };
+      copyKeys.forEach((key) => {
+        if (!current[key].trim() || current[key] === previousStarter[key]) updated[key] = nextStarter[key];
+      });
+      return updated;
+    });
+    setDirty(true);
+    setMsg({
+      ok: true,
+      text: `School level changed to ${next === "shs" ? "Senior High School" : "Basic School"}. Starter wording was updated only where you had not changed it. Save and publish to show it on the public link.`,
+    });
+  }
+
   function storeLocal(next: WebsiteSettings): WebsiteSettings {
     const savedSettings: WebsiteSettings = { ...next, slug: slugify(next.slug), updatedAt: new Date().toISOString() };
     update((current) => ({ ...current, website: savedSettings }));
@@ -286,6 +312,8 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
     const local: WebsiteSettings = { ...form, slug, published: saved.published && slug === saved.slug };
     const data = buildPublicSite({ ...db, website: { ...local, published: true } });
     data.website = { ...data.website, published: true };
+    // A public website carries only its own level. SHS never sends KG, Primary or Basic classes.
+    data.levels = data.levels.filter((item) => (data.level === "shs" ? item.level === "SHS" : item.level !== "SHS"));
     const res = await publishWebsite(data);
     setBusy("");
     if (!res.ok) {
@@ -575,7 +603,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
         />
       )}
 
-      {msg ? <div className={`alert ${msg.ok ? "alert-info" : "alert-error"}`} style={{ marginBottom: 14 }}>{msg.text}</div> : null}
+      {msg ? <div className={`alert ${msg.ok ? "alert-info" : "alert-error"}`} style={{ marginBottom: 14 }} role="status" aria-live="polite">{msg.text}</div> : null}
 
       <SettingsAI
         area="School Website settings"
@@ -595,6 +623,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
         <Card>
           <CardHead title="Website content" action={dirty ? <Badge tone="amber">{tr("Unsaved changes")}</Badge> : undefined} />
           <div className="card-body">
+            <div className="website-section-title">{tr("School identity")}</div>
             <div className="form-row">
               <Field label="School name" hint="This name shows on the website header, footer and page titles.">
                 <input value={db.school.name} onChange={(e) => setSchoolField("name", e.target.value)} />
@@ -612,7 +641,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
             </Field>
             <div className="form-row">
               <Field label={tr("School level")} hint={tr("Basic School uses the KG to Basic 9 layout. Senior High School uses SHS 1 to 3.")}>
-                <select value={level} onChange={(e) => set("level", e.target.value as SchoolLevel)}>
+                <select value={level} onChange={(e) => changeWebsiteLevel(e.target.value as SchoolLevel)}>
                   <option value="basic">{tr("Basic School (KG to Basic 9)")}</option>
                   <option value="shs">{tr("Senior High School (SHS 1 to 3)")}</option>
                 </select>
@@ -629,6 +658,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
                 <input value={form.headline} onChange={(e) => set("headline", e.target.value)} />
               </Field>
             </div>
+            <div className="website-section-title">{tr("Welcome and about")}</div>
             <Field label={tr("Welcome text")}>
               <textarea rows={3} value={form.welcome} onChange={(e) => set("welcome", e.target.value)} />
             </Field>
@@ -649,8 +679,9 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
             <Field label={tr("Core values")} hint={tr("Separate the values with commas.")}>
               <input value={form.values} onChange={(e) => set("values", e.target.value)} placeholder="Respect, Responsibility, Integrity, Hard Work" />
             </Field>
+            <div className="website-section-title">{tr("Leadership and admissions")}</div>
             <div className="form-row">
-              <Field label={tr("Head teacher name")}>
+              <Field label={tr("Head teacher name")} hint={tr("For a Senior High School, enter the headmaster or headmistress.")}>
                 <input value={form.headName} onChange={(e) => set("headName", e.target.value)} />
               </Field>
               <Field label={tr("Head teacher message")}>
@@ -663,6 +694,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
             <Field label={tr("Admissions message")} hint={tr("Tell parents how to join the school.")}>
               <textarea rows={3} value={form.admissions} onChange={(e) => set("admissions", e.target.value)} />
             </Field>
+            <div className="website-section-title">{tr("Contact and social links")}</div>
             <div className="form-row">
               <Field label={tr("Email")}>
                 <input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
@@ -694,6 +726,7 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
                 </div>
               </Field>
             </div>
+            <div className="website-section-title">{tr("Photos and visibility")}</div>
             <Field label={tr("Photo gallery")} hint={tr("Add up to 8 photos. Each photo gets a short caption if you want one.")}>
               <div className="website-gallery-edit">
                 {gallery.map((photo, i) => (
@@ -726,12 +759,20 @@ export function SchoolWebsiteAdmin({ embedded = false }: { embedded?: boolean } 
               </label>
               <label className="website-check">
                 <input type="checkbox" checked={form.showStaff} onChange={(e) => set("showStaff", e.target.checked)} />
-                <span>{tr("Show the teacher list under Leadership & Staff")}</span>
+                <span>{level === "shs" ? tr("Show the staff list under Leadership & Staff") : tr("Show the teacher list under Leadership & Staff")}</span>
               </label>
             </div>
             <p className="muted" style={{ margin: "4px 0 0" }}>
               {tr("School name and motto come from Admin Settings. Classes, subjects and teachers come from your records. Notices come from the Notices page and events from the School Calendar. Only counts and public text are sent to the website server, never pupil records.")}
             </p>
+            <div className="actions website-save-row">
+              <button type="button" className="btn" onClick={saveLocal} disabled={busy !== ""}>
+                {busy === "save" ? tr("Saving…") : tr("Save changes")}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => void publishNow()} disabled={busy !== ""}>
+                {busy === "publish" ? tr("Publishing…") : form.published ? tr("Update published website") : tr("Publish website")}
+              </button>
+            </div>
           </div>
         </Card>
 

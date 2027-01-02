@@ -10,6 +10,8 @@ export interface PublicSiteData {
   website: WebsiteSettings;
   level: SchoolLevel;
   stats: { students: number; teachers: number; classes: number };
+  /** Counts for each level, so a Basic or SHS preview shows its own numbers. */
+  statsByLevel?: Record<SchoolLevel, { students: number; teachers: number; classes: number }>;
   levels: { level: ClassLevel; label: string; classes: string[]; subjects: string[] }[];
   notices: { title: string; body: string; date: string }[];
   events: { title: string; date: string; kind: string; note: string }[];
@@ -29,16 +31,36 @@ const SITE_PUBLISH_URL = apiUrl("site-publish");
 const SITE_GET_URL = apiUrl("site-get");
 const KEY_STORE = "shacomputec.website.key.v1";
 
+/** Starter words for a Basic School or a Senior High School website. */
+export function starterCopyForLevel(
+  level: SchoolLevel,
+  schoolName: string
+): Pick<WebsiteSettings, "headline" | "welcome" | "about" | "admissions"> {
+  if (level === "shs") {
+    return {
+      headline: "Preparing every student for the future.",
+      welcome: "Welcome to our Senior High School. We teach every student with care and prepare them for the WASSCE and the next step in life.",
+      about: `${schoolName} is a Senior High School in Ghana. We follow the national SHS curriculum and help every student grow in knowledge, character and service.`,
+      admissions: "Visit the school office to ask about admission into SHS 1.",
+    };
+  }
+  return {
+    headline: "A strong start for every child.",
+    welcome: "Welcome to our school. We teach every child with care and help them do well.",
+    about: `${schoolName} is a school in Ghana. We follow the national curriculum and help every learner grow in knowledge, character and service.`,
+    admissions: "Visit the school office to ask about admission.",
+  };
+}
+
 /** Default website content when a school has no settings. */
 export function defaultWebsiteSettings(school: School): WebsiteSettings {
+  const level: SchoolLevel = school.level === "shs" ? "shs" : "basic";
   return {
     slug: slugify(school.name) || "school",
     published: false,
-    level: school.level ?? "basic",
+    level,
     tagline: school.motto || "Knowledge, Discipline, Service",
-    headline: "A strong start for every child.",
-    welcome: "Welcome to our school. We teach every child with care and help them do well.",
-    about: `${school.name} is a school in Ghana. We follow the national curriculum and help every learner grow in knowledge, character and service.`,
+    ...starterCopyForLevel(level, school.name),
     history: "",
     mission: "",
     vision: "",
@@ -51,7 +73,6 @@ export function defaultWebsiteSettings(school: School): WebsiteSettings {
     leaders: [],
     headName: "",
     headMessage: "",
-    admissions: "Visit the school office to ask about admission.",
     email: "",
     phone: school.phone || "",
     address: school.address || "",
@@ -146,6 +167,25 @@ function cleanLeaders(raw: unknown): WebsiteLeader[] {
 export function buildPublicSite(db: DB): PublicSiteData {
   const website: WebsiteSettings = { ...defaultWebsiteSettings(db.school), ...(db.website ?? {}) };
   const level: SchoolLevel = website.level === "shs" ? "shs" : "basic";
+  const classesFor = (which: SchoolLevel) => db.classes.filter((c) => (which === "shs" ? c.level === "SHS" : c.level !== "SHS"));
+  const subjectsFor = (which: SchoolLevel) =>
+    db.subjects.filter((s) => {
+      if (!s.bands || s.bands.length === 0) return true;
+      return which === "shs" ? s.bands.includes("SHS") : s.bands.some((b) => b !== "SHS");
+    });
+  const statsFor = (which: SchoolLevel) => {
+    const classIds = new Set(classesFor(which).map((c) => c.id));
+    const subjectIds = new Set(subjectsFor(which).map((s) => s.id));
+    const students = db.students.filter((s) => s.active && classIds.has(s.classId)).length;
+    const teachers = db.teachers.filter((t) => {
+      const hasClass = t.classIds.some((id) => classIds.has(id));
+      const hasSubject = t.subjectIds.some((id) => subjectIds.has(id));
+      const unassigned = t.classIds.length === 0 && t.subjectIds.length === 0;
+      return hasClass || hasSubject || unassigned;
+    }).length;
+    return { students, teachers, classes: classIds.size };
+  };
+  const statsByLevel = { basic: statsFor("basic"), shs: statsFor("shs") };
   const order: ClassLevel[] = ["KG", "Primary", "Basic", "SHS"];
   const levels = order.map((band) => {
     const classes = db.classes.filter((c) => c.level === band);
@@ -171,15 +211,26 @@ export function buildPublicSite(db: DB): PublicSiteData {
         .map((e) => ({ title: e.title, date: e.date, kind: e.kind, note: e.note }))
     : [];
   const clubs = Array.from(new Set((db.clubs ?? []).map((c) => c.name).filter(Boolean))).slice(0, 12);
+  const levelClassIds = new Set(classesFor(level).map((c) => c.id));
+  const levelSubjects = subjectsFor(level);
+  const levelSubjectIds = new Set(levelSubjects.map((s) => s.id));
   const staff = website.showStaff
-    ? db.teachers.slice(0, 40).map((t) => {
-        const subjects = db.subjects
-          .filter((s) => t.subjectIds.includes(s.id))
-          .map((s) => s.name)
-          .slice(0, 2)
-          .join(", ");
-        return { name: t.name, role: subjects ? `Teacher · ${subjects}` : "Teacher" };
-      })
+    ? db.teachers
+        .filter((t) => {
+          const hasClass = t.classIds.some((id) => levelClassIds.has(id));
+          const hasSubject = t.subjectIds.some((id) => levelSubjectIds.has(id));
+          const unassigned = t.classIds.length === 0 && t.subjectIds.length === 0;
+          return hasClass || hasSubject || unassigned;
+        })
+        .slice(0, 40)
+        .map((t) => {
+          const subjects = levelSubjects
+            .filter((s) => t.subjectIds.includes(s.id))
+            .map((s) => s.name)
+            .slice(0, 2)
+            .join(", ");
+          return { name: t.name, role: subjects ? `Teacher · ${subjects}` : "Teacher" };
+        })
     : [];
   const logo = photoUrl(db.school.logo) && (db.school.logo ?? "").length < 150000 ? db.school.logo : undefined;
   const heroImage = photoUrl(website.heroImage) || undefined;
@@ -193,11 +244,8 @@ export function buildPublicSite(db: DB): PublicSiteData {
       leaders: cleanLeaders(website.leaders),
     },
     level,
-    stats: {
-      students: db.students.filter((s) => s.active).length,
-      teachers: db.teachers.length,
-      classes: db.classes.length,
-    },
+    stats: statsByLevel[level],
+    statsByLevel,
     levels,
     notices,
     events,
@@ -244,6 +292,14 @@ export function parsePublicSite(raw: unknown): PublicSiteData | null {
     term: 1,
   });
   const level: SchoolLevel = site.level === "shs" || r.level === "shs" ? "shs" : "basic";
+  // One website shows one level: SHS pages never carry KG, Primary or Basic classes.
+  const levelCards = levels.filter((item) => (level === "shs" ? item.level === "SHS" : item.level !== "SHS"));
+  const readStats = (value: unknown) => {
+    const item = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    return { students: Number(item.students) || 0, teachers: Number(item.teachers) || 0, classes: Number(item.classes) || 0 };
+  };
+  const rawByLevel = (r.statsByLevel && typeof r.statsByLevel === "object" ? r.statsByLevel : null) as Record<string, unknown> | null;
+  const statsByLevel = rawByLevel ? { basic: readStats(rawByLevel.basic), shs: readStats(rawByLevel.shs) } : undefined;
   const website: WebsiteSettings = {
     ...base,
     slug: text(site.slug, base.slug),
@@ -286,12 +342,9 @@ export function parsePublicSite(raw: unknown): PublicSiteData | null {
     school: { name: school.name, motto: text(school.motto), logo: text(school.logo) || undefined },
     website,
     level,
-    stats: {
-      students: Number(stats.students) || 0,
-      teachers: Number(stats.teachers) || 0,
-      classes: Number(stats.classes) || 0,
-    },
-    levels,
+    stats: readStats(stats),
+    statsByLevel,
+    levels: levelCards,
     notices,
     events,
     clubs,
@@ -370,16 +423,26 @@ export function setPublishKey(slug: string, key: string): boolean {
  * Publish the school website on the server so anyone with the link can open it.
  * The first publish claims the address with a private key kept in this browser.
  */
+async function fetchTimed(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function publishWebsite(data: PublicSiteData): Promise<PublishResult> {
   const slug = slugify(data.website.slug);
   if (slug.length < 2) return { ok: false, error: "Enter a website address with at least 2 letters or numbers." };
   const { key, fresh } = publishKeyFor(slug);
   try {
-    const response = await fetch(SITE_PUBLISH_URL, {
+    const response = await fetchTimed(SITE_PUBLISH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug, key, site: { ...data, website: { ...data.website, slug, published: true } } }),
-    });
+    }, 15000);
     const json = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; updatedAt?: string } | null;
     if (!json) return { ok: false, error: "The website server did not answer. Check your internet connection and try again." };
     if (!response.ok || !json.ok) {
@@ -400,11 +463,11 @@ export async function unpublishWebsite(slug: string): Promise<PublishResult> {
   const key = readKeys()[clean];
   if (!key) return { ok: false, error: "This browser has not published this website. Nothing to remove." };
   try {
-    const response = await fetch(SITE_PUBLISH_URL, {
+    const response = await fetchTimed(SITE_PUBLISH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug: clean, key, unpublish: true }),
-    });
+    }, 15000);
     const json = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     if (!json) return { ok: false, error: "The website server did not answer. Check your internet connection and try again." };
     if (!response.ok || !json.ok) return { ok: false, error: json.error || `The server answered ${response.status}.` };
@@ -417,10 +480,10 @@ export async function unpublishWebsite(slug: string): Promise<PublishResult> {
 /** Load a published school website from the server. */
 export async function loadPublishedWebsite(slug: string): Promise<{ ok: boolean; site?: PublicSiteData; updatedAt?: string; error?: string }> {
   try {
-    const response = await fetch(`${SITE_GET_URL}?slug=${encodeURIComponent(slug)}`, {
+    const response = await fetchTimed(`${SITE_GET_URL}?slug=${encodeURIComponent(slug)}`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
-    });
+    }, 8000);
     const json = (await response.json().catch(() => null)) as { ok?: boolean; site?: unknown; updatedAt?: string; error?: string } | null;
     if (!json) return { ok: false, error: "The website server did not answer. Check your internet connection and try again." };
     if (!response.ok || !json.ok) return { ok: false, error: json.error || `The server answered ${response.status}.` };

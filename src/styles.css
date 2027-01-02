@@ -2072,3 +2072,31 @@ body.a11y-motion *, body.a11y-motion *::before, body.a11y-motion *::after { anim
   .content { animation: none; }
   * { scroll-behavior: auto !important; }
 }
+
+/* ---------- School website: clearer editor and public page ---------- */
+.website-section-title {
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase;
+  color: #54647d; margin: 22px 0 12px; padding-top: 16px; border-top: 1px solid var(--line);
+}
+.website-section-title:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.website-save-row {
+  margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line);
+}
+.website-save-row .btn { flex: 1 1 160px; }
+
+/* The school name can be long. Let the brand wrap or shrink, not push the menu button away. */
+.site-brand { min-width: 0; }
+.site-brand > span:last-child { min-width: 0; }
+.site-brand .brand-mark { flex: 0 0 40px; }
+.site-brand strong, .site-brand em { overflow-wrap: anywhere; }
+.site-levels { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.site-page main:focus { outline: none; }
+.site-footer a:hover { color: #fff; }
+@media (max-width: 960px) {
+  .site-links.site-links-open { max-height: calc(100vh - 72px); overflow-y: auto; }
+  .site-links.site-links-open a { min-height: 38px; display: flex; align-items: center; }
+  .site-links.site-links-open .site-portals-menu a { min-height: 34px; }
+}
+@media (max-width: 640px) {
+  .website-save-row .btn { flex: 1 1 140px; }
+}

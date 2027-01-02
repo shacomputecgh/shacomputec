@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../lib/language";
-import { slugify } from "../lib/website";
+import { slugify, starterCopyForLevel } from "../lib/website";
 import type { PublicSiteData, SchoolLevel } from "../lib/website";
 
 export interface LandingChooser {
@@ -145,11 +145,33 @@ export function SchoolLanding({
   const [menuOpen, setMenuOpen] = useState(false);
   const [legal, setLegal] = useState<"" | "privacy" | "terms">("");
 
+  // Escape closes the mobile menu.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
   const phone = s.phone.trim();
   const email = s.email.trim();
   const address = s.address.trim();
   const hours = s.hours.trim();
   const motto = s.tagline.trim() || site.school.motto;
+  // Use the right starter words for the shown level when the school has not written its own.
+  const starter = starterCopyForLevel(shown, name);
+  const otherStarter = starterCopyForLevel(shown === "shs" ? "basic" : "shs", name);
+  const levelCopy = (key: "headline" | "welcome" | "about" | "admissions"): string => {
+    const value = s[key].trim();
+    if (!value || value === otherStarter[key]) return starter[key];
+    return s[key];
+  };
+  const headline = levelCopy("headline");
+  const welcome = levelCopy("welcome");
+  const about = levelCopy("about");
+  const admissionsText = levelCopy("admissions");
   const values = s.values
     .split(/[,;\n]/)
     .map((v) => v.trim())
@@ -164,11 +186,15 @@ export function SchoolLanding({
     return () => window.clearInterval(timer);
   }, [slides.length]);
   const heroPhoto = slides.length ? slides[slide % slides.length] : "";
-  const leaders = [...(s.headName.trim() ? [{ name: s.headName.trim(), role: "Head Teacher", note: s.headMessage.trim() }] : []), ...s.leaders];
+  const leaders = [...(s.headName.trim() ? [{ name: s.headName.trim(), role: shown === "shs" ? "Head of School" : "Head Teacher", note: s.headMessage.trim() }] : []), ...s.leaders];
   const staff = site.staff;
+  const stats = site.statsByLevel?.[shown] ?? site.stats;
+  const studentWord = shown === "shs" ? "students" : "pupils";
   const hasNews = site.notices.length > 0 || site.events.length > 0;
   const hasGallery = s.showGallery && (photos.length > 0 || Boolean(s.heroImage));
-  const showLevelCards = shown === "shs" ? site.levels.filter((l) => l.level === "SHS") : site.levels.filter((l) => l.level !== "SHS" && (l.classes.length > 0 || l.subjects.length > 0));
+  const showLevelCards = site.levels.filter(
+    (l) => (shown === "shs" ? l.level === "SHS" : l.level !== "SHS") && (l.classes.length > 0 || l.subjects.length > 0)
+  );
   const mapUrl = address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : "";
   const socials = [
     { label: "Facebook", href: validLink(s.facebook) },
@@ -188,28 +214,39 @@ export function SchoolLanding({
   ];
   const levelTabs: SchoolLevel[] = ["basic", "shs"];
   const closeMenu = () => setMenuOpen(false);
+  const brandContent = (
+    <>
+      <span className="brand-mark">{site.school.logo ? <img src={site.school.logo} alt="" /> : name.slice(0, 1).toUpperCase()}</span>
+      <span>
+        <strong>{name}</strong>
+        <em>{motto}</em>
+      </span>
+    </>
+  );
 
   return (
     <div className={`site-page site-level-${info.theme}`} id="top">
+      <a className="skip-link" href="#site-main">
+        {tr("Skip to main content")}
+      </a>
       <header className="site-nav">
         <div className="site-wrap site-nav-row">
-          <Link className="site-brand" to={homeHref} onClick={closeMenu}>
-            <span className="brand-mark">{site.school.logo ? <img src={site.school.logo} alt="" /> : name.slice(0, 1).toUpperCase()}</span>
-            <span>
-              <strong>{name}</strong>
-              <em>{motto}</em>
-            </span>
-          </Link>
+          {homeHref.startsWith("#") ? (
+            <a className="site-brand" href={homeHref} onClick={closeMenu}>{brandContent}</a>
+          ) : (
+            <Link className="site-brand" to={homeHref} onClick={closeMenu}>{brandContent}</Link>
+          )}
           <button
             type="button"
             className="site-menu-btn"
             aria-label={menuOpen ? tr("Close menu") : tr("Open menu")}
             aria-expanded={menuOpen}
+            aria-controls="site-menu"
             onClick={() => setMenuOpen((v) => !v)}
           >
             {menuOpen ? "✕" : "☰"}
           </button>
-          <nav className={`site-links${menuOpen ? " site-links-open" : ""}`} aria-label="Website sections">
+          <nav id="site-menu" className={`site-links${menuOpen ? " site-links-open" : ""}`} aria-label="Website sections">
             <a href="#about" onClick={closeMenu}>{tr("About Us")}</a>
             <a href="#academics" onClick={closeMenu}>{tr("Academics")}</a>
             <a href="#admissions" onClick={closeMenu}>{tr("Admissions")}</a>
@@ -288,13 +325,14 @@ export function SchoolLanding({
         </section>
       ) : null}
 
+      <main id="site-main" tabIndex={-1}>
       <section className="site-hero">
         <div className="site-wrap site-hero-grid">
           <div>
             <div className="site-eyebrow">{tr("Welcome to")} {name}</div>
-            <h1>{s.headline || name}</h1>
+            <h1>{headline || name}</h1>
             {motto ? <div className="site-hero-motto">“{motto}”</div> : null}
-            <p className="site-lead">{s.welcome}</p>
+            <p className="site-lead">{welcome}</p>
             {s.mission ? (
               <p className="site-hero-mission">
                 <strong>{tr("Our mission")}:</strong> {s.mission}
@@ -327,15 +365,15 @@ export function SchoolLanding({
             <aside className="site-glance">
               <div className="site-glance-title">{tr("At a glance")}</div>
               <div className="site-glance-row">
-                <strong>{site.stats.students}</strong>
-                <span>{tr("pupils")}</span>
+                <strong>{stats.students}</strong>
+                <span>{tr(studentWord)}</span>
               </div>
               <div className="site-glance-row">
-                <strong>{site.stats.teachers}</strong>
+                <strong>{stats.teachers}</strong>
                 <span>{tr("teachers")}</span>
               </div>
               <div className="site-glance-row">
-                <strong>{site.stats.classes}</strong>
+                <strong>{stats.classes}</strong>
                 <span>{tr("classes")}</span>
               </div>
               {site.school.motto ? <div className="site-glance-motto">“{site.school.motto}”</div> : null}
@@ -378,7 +416,7 @@ export function SchoolLanding({
           <h2>{tr("About")} {name}</h2>
           <div className="site-two-col">
             <div>
-              <p className="site-text">{s.about}</p>
+              <p className="site-text">{about}</p>
               {s.history ? (
                 <>
                   <h3 className="site-subhead">{tr("Our history")}</h3>
@@ -520,7 +558,7 @@ export function SchoolLanding({
           <div>
             <div className="site-kicker">{tr("Join our school")}</div>
             <h2>{tr("Admissions")}</h2>
-            <p className="site-text">{s.admissions}</p>
+            <p className="site-text">{admissionsText}</p>
             <h3 className="site-subhead" style={{ marginTop: 18 }}>{tr("How to apply")}</h3>
             <ol className="site-steps">
               {info.admissionsSteps.map((step) => (
@@ -675,6 +713,7 @@ export function SchoolLanding({
           ) : null}
         </div>
       </section>
+      </main>
 
       <footer className="site-footer">
         <div className="site-wrap">
@@ -687,7 +726,7 @@ export function SchoolLanding({
                   <em>{site.school.motto}</em>
                 </span>
               </div>
-              <p>{shortText(s.about, 180)}</p>
+              <p>{shortText(about, 180)}</p>
               {socials.length ? (
                 <div className="site-socials">
                   {socials.map((item) => (
@@ -706,6 +745,7 @@ export function SchoolLanding({
                 {hasNews ? <li><a href="#news">{tr("News & Events")}</a></li> : null}
                 {hasGallery ? <li><a href="#gallery">{tr("Gallery")}</a></li> : null}
                 <li><a href="#contact">{tr("Contact Us")}</a></li>
+                <li><a href="#top">{tr("Back to top")}</a></li>
               </ul>
             </div>
             <div>
@@ -731,9 +771,9 @@ export function SchoolLanding({
             </div>
           </div>
           <div className="site-footer-legal">
-            <button type="button" className="site-legal-btn" onClick={() => setLegal(legal === "privacy" ? "" : "privacy")}>{tr("Privacy policy")}</button>
+            <button type="button" className="site-legal-btn" aria-expanded={legal === "privacy"} onClick={() => setLegal(legal === "privacy" ? "" : "privacy")}>{tr("Privacy policy")}</button>
             <span>·</span>
-            <button type="button" className="site-legal-btn" onClick={() => setLegal(legal === "terms" ? "" : "terms")}>{tr("Terms of use")}</button>
+            <button type="button" className="site-legal-btn" aria-expanded={legal === "terms"} onClick={() => setLegal(legal === "terms" ? "" : "terms")}>{tr("Terms of use")}</button>
           </div>
           {legal ? <p className="site-legal-text">{legal === "privacy" ? tr(PRIVACY_TEXT) : tr(TERMS_TEXT)}</p> : null}
           <div className="site-footer-row">
