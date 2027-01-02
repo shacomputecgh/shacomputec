@@ -1,3 +1,5 @@
+import { registerLicenseDevice } from "./purchase";
+
 export type LicenseScope = "single" | "school" | "community" | "district" | "region";
 
 export interface LicensePlan {
@@ -175,7 +177,20 @@ export interface ActivationResult {
   license?: StoredLicense;
 }
 
-export async function activateLicense(rawKey: string, scopeId: string, buyer?: { name?: string; contact?: string }): Promise<ActivationResult> {
+/** True when this copy is the developer installation, which is exempt from the two-device limit. */
+export function isDeveloperDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  const desktop = (window as unknown as { shacomputecDesktop?: { installRole?: string } }).shacomputecDesktop;
+  const injected = (window as unknown as { __skulflowDesktopConfig?: { role?: string } }).__skulflowDesktopConfig;
+  return desktop?.installRole === "developer" || injected?.role === "developer";
+}
+
+export async function activateLicense(
+  rawKey: string,
+  scopeId: string,
+  buyer?: { name?: string; contact?: string },
+  options: { developer?: boolean } = {},
+): Promise<ActivationResult> {
   const key = rawKey.trim();
   const cleanScope = scopeId.trim();
   if (!key) return { ok: false, message: "Paste the license or activation key." };
@@ -193,6 +208,16 @@ export async function activateLicense(rawKey: string, scopeId: string, buyer?: {
       ok: false,
       message: `This key was made for a different ${scopeLabel(parsed.plan.id).toLowerCase()}. Type the exact name that was used when the key was bought.`,
     };
+  }
+  // A license key works on two devices only. The developer account is exempt.
+  if (!(options.developer || isDeveloperDevice())) {
+    const device = await registerLicenseDevice(key, getDeviceId());
+    if (!device.ok) {
+      return {
+        ok: false,
+        message: device.error || "This license key could not be checked for the two-device limit. Connect to the internet and try again.",
+      };
+    }
   }
   const license: StoredLicense = {
     key,

@@ -15,7 +15,7 @@ const PROGRAMME_ELECTIVES: Record<string, string[]> = {
   "Home Economics": ["food", "cloth", "gka", "bio"],
 };
 import { WATERMARK_MAX_OPACITY, WATERMARK_MIN_OPACITY, resolveWatermark } from "../lib/watermark";
-import { activateLicense, readStoredLicense } from "../lib/license";
+import { activateLicense, isDeveloperDevice, readStoredLicense } from "../lib/license";
 import { useLicenseState } from "../lib/useLicense";
 import { loadSchoolIntegrations, saveSchoolIntegrations } from "../lib/integrations";
 import { paystackMode, validateSchoolPaystack } from "../lib/schoolPaystack";
@@ -232,7 +232,7 @@ export default function Settings() {
   const [licNote, setLicNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function activate() {
-    const res = await activateLicense(licKey, licScope);
+    const res = await activateLicense(licKey, licScope, undefined, { developer: user?.role === "developer" || isDeveloperDevice() });
     setLicNote({ ok: res.ok, text: res.message });
     if (res.ok) {
       setLicKey("");

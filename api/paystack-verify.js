@@ -99,9 +99,12 @@ export default async function handler(req, res) {
       `For: ${info.scopeId}\n` +
       `Valid until: ${info.expiresAt}\n` +
       `Activate it in the app on the Activation screen with the same name.`;
+    const paidPhone = String(
+      meta.buyerPhone || tx.customer?.phone || tx.authorization?.mobile_number || ""
+    ).trim();
     const delivery = await deliverLicense({
       toEmail: buyerEmail || String(tx.customer?.email || "").trim(),
-      toPhone: buyerPhone,
+      toPhone: buyerPhone || paidPhone,
       subject: "Your Shacomputec license key",
       text: message,
     });

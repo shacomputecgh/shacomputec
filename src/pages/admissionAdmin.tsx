@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { draftAdmissionText } from "../lib/workAI";
+import { importApprovedOnlineApplication } from "../lib/admissionImport";
 import type { DB, User } from "../lib/types";
 import { resolveWatermark } from "../lib/watermark";
 import { Badge, Card, CardHead, PageHead } from "../components/ui";
@@ -435,7 +436,7 @@ export function AdmissionAdmin() {
         if (basic) parts.push(`${basic} Basic School`);
         if (shs) parts.push(`${shs} Senior High School`);
         setNewNotice(
-          `${fresh.length} new online application${fresh.length === 1 ? "" : "s"} arrived (${parts.join(", ")}) and ${fresh.length === 1 ? "is" : "are"} now in the management system.`
+          `${fresh.length} new online application${fresh.length === 1 ? "" : "s"} arrived (${parts.join(", ")}) and ${fresh.length === 1 ? "is" : "are"} waiting for review. An applicant enters Student Management only after you approve the application.`
         );
       }
     }
@@ -461,8 +462,37 @@ export function AdmissionAdmin() {
     if (ready) void loadAll();
   }, [ready, loadAll]);
 
-  // Online forms arrive in the management system without a manual refresh.
-  // New applications for Basic School and SHS show up on their own while this page is open.
+  // Approved online forms import into Student Management on their own.
+  // Pending forms stay in Admission Management until an admin approves them.
+  const importBusyRef = useRef(false);
+  useEffect(() => {
+    if (!ready || !loaded) return;
+    const approved = apps.filter((a) => a.status === "Approved" && a.method === "online");
+    if (!approved.length) return;
+    const existing = new Set(db.students.map((s) => s.admissionNo.trim().toLowerCase()));
+    if (!approved.some((a) => !existing.has(a.reference.toLowerCase()))) return;
+    if (importBusyRef.current) return;
+    importBusyRef.current = true;
+    void (async () => {
+      try {
+        const res = await adminLoadFullAdmissions(slug, key);
+        if (res.ok && res.applications) {
+          store.update((current) => {
+            let next = current;
+            for (const app of res.applications || []) {
+              next = importApprovedOnlineApplication(next, app).db;
+            }
+            return next;
+          });
+        }
+      } finally {
+        importBusyRef.current = false;
+      }
+    })();
+  }, [ready, loaded, apps, db.students, slug, key, store]);
+
+  // New online forms show up on their own while this page is open.
+  // They stay in Admission Management until an admin approves them.
   useEffect(() => {
     if (!ready || !loaded) return;
     const check = () => {
@@ -669,7 +699,15 @@ export function AdmissionAdmin() {
       setDetailMsg({ ok: false, text: res.error || "Could not save the review." });
       return;
     }
-    setDetailMsg({ ok: true, text: `Application marked ${reviewStatus}.` });
+    let importNote = "";
+    if (reviewStatus === "Approved" && detail.method === "online") {
+      const result = importApprovedOnlineApplication(db, { ...detail, status: "Approved" });
+      if (result.added) {
+        store.update((current) => importApprovedOnlineApplication(current, { ...detail, status: "Approved" }).db);
+      }
+      importNote = ` ${result.message}`;
+    }
+    setDetailMsg({ ok: true, text: `Application marked ${reviewStatus}.${importNote}` });
     await refreshSummaries();
     const again = await adminAdmission<{ application?: AdmissionApplication }>(slug, key, { action: "get", reference: detail.reference });
     if (again.ok && again.application) {

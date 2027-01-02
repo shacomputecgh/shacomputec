@@ -34,7 +34,15 @@ const SESSION = "sunrise.session.v1";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<DB>(() => loadDB(seed));
-  const [userId, setUserId] = useState<string | null>(() => localStorage.getItem(SESSION));
+  const [userId, setUserId] = useState<string | null>(() => {
+    // A desktop copy installed in developer mode signs in as the developer after the server check.
+    const desktop = (window as unknown as { shacomputecDesktop?: { installRole?: string; developerEmail?: string } }).shacomputecDesktop;
+    const injected = (window as unknown as { __skulflowDesktopConfig?: { role?: string; email?: string } }).__skulflowDesktopConfig;
+    const role = desktop?.installRole || injected?.role;
+    const developerEmail = desktop?.developerEmail || injected?.email;
+    if (role === "developer" && developerEmail) return DEVELOPER_ID;
+    return localStorage.getItem(SESSION);
+  });
   const [portalLevel, setPortalLevelState] = useState<SchoolLevel>(
     () => readPortalLevel() ?? (db.school.level === "shs" ? "shs" : "basic")
   );

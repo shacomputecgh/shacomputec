@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useStore } from "../lib/StoreContext";
-import { activateLicense, TRIAL_DAYS } from "../lib/license";
+import { activateLicense, isDeveloperDevice, TRIAL_DAYS } from "../lib/license";
 import type { LicenseState } from "../lib/license";
 
 /** Shown when the trial has ended and no valid license is active. */
@@ -15,7 +15,7 @@ export function ActivationScreen({ state, onActivated }: { state: LicenseState; 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const res = await activateLicense(key, scope, { name: user?.name, contact: user?.email });
+    const res = await activateLicense(key, scope, { name: user?.name, contact: user?.email }, { developer: user?.role === "developer" || isDeveloperDevice() });
     setResult({ ok: res.ok, text: res.message });
     setBusy(false);
     if (res.ok) {

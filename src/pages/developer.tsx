@@ -14,7 +14,7 @@ import { activateLicense, getDeviceId, LICENSE_PLANS, scopeLabel } from "../lib/
 import type { LicenseScope } from "../lib/license";
 import { emptyVault, loadVault, saveVault } from "../lib/integrations";
 import type { DeveloperVault } from "../lib/integrations";
-import { issueLicenseKey, loadPaystackConfig, loadPaystackSales, saveDeveloperKeys } from "../lib/purchase";
+import { developerAuthStatus, developerLogin, developerRegister, issueLicenseKey, liveSiteOrigin, loadPaystackConfig, loadPaystackSales, saveDeveloperKeys } from "../lib/purchase";
 import type { PaystackConfig, PaystackSale } from "../lib/purchase";
 
 interface IssuedKey {
@@ -49,19 +49,6 @@ function when(value: string): string {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime())) return "—";
   return date.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-/** The live website address. The desktop app reads it from the same setting as the license server. */
-function liveSiteOrigin(): string {
-  const configured = (import.meta.env.VITE_LICENSE_API_URL as string | undefined)?.trim();
-  if (configured && /^https?:\/\//i.test(configured)) {
-    try {
-      return new URL(configured).origin;
-    } catch {
-      // Use this page's own address below.
-    }
-  }
-  return window.location.origin;
 }
 
 /** The app script this copy loaded. It changes on every new build. */
@@ -117,6 +104,13 @@ export function DeveloperConsole() {
   const [sampleMsg, setSampleMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [sampleCategory, setSampleCategory] = useState<AptitudeCategory>("Professional Practice");
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"checking" | "register" | "login" | "ok">("checking");
+  const [devEmail, setDevEmail] = useState("");
+  const [devPassword, setDevPassword] = useState("");
+  const [devPassword2, setDevPassword2] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMsg, setAuthMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [signedEmail, setSignedEmail] = useState("");
   const hereBuild = currentBuildFile();
   const desktop = runningInDesktop();
   const website = onWebsite();
@@ -126,6 +120,23 @@ export function DeveloperConsole() {
 
   useEffect(() => {
     void refreshConfig(false);
+  }, []);
+
+  // The Developer Console needs the registered developer account. Register first, then sign in.
+  useEffect(() => {
+    let live = true;
+    void developerAuthStatus().then((res) => {
+      if (!live) return;
+      if (!res.ok) {
+        setAuthMode("login");
+        setAuthMsg({ ok: false, text: res.error || "Cannot check the developer account. Check your internet connection and try again." });
+        return;
+      }
+      setAuthMode(res.registered ? "login" : "register");
+    });
+    return () => {
+      live = false;
+    };
   }, []);
 
   // Load the admission schools as soon as a developer admin key is in the vault,
@@ -481,7 +492,7 @@ export function DeveloperConsole() {
   }
 
   async function activateHere(row: IssuedKey) {
-    const res = await activateLicense(row.key, row.scopeId, { name: row.buyerName, contact: row.buyerContact });
+    const res = await activateLicense(row.key, row.scopeId, { name: row.buyerName, contact: row.buyerContact }, { developer: true });
     setGenMsg({ ok: res.ok, text: res.message });
     if (res.ok) window.dispatchEvent(new Event("sunrise:license"));
   }
@@ -634,6 +645,157 @@ export function DeveloperConsole() {
     { id: "issue_license", description: "Make a signed offline license key for a buyer", params: '{"planId":"school"|"district"|"region"|string,"scopeId":string,"buyerName"?:string,"buyerContact"?:string}', run: aiDevIssueLicense },
   ];
 
+  async function registerDev() {
+    if (authBusy) return;
+    const email = devEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAuthMsg({ ok: false, text: "Enter a valid developer email address." });
+      return;
+    }
+    if (devPassword.length < 8) {
+      setAuthMsg({ ok: false, text: "The developer password must have at least 8 characters." });
+      return;
+    }
+    if (devPassword !== devPassword2) {
+      setAuthMsg({ ok: false, text: "The two passwords are not the same." });
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMsg(null);
+    const res = await developerRegister(email, devPassword);
+    if (!res.ok) {
+      setAuthBusy(false);
+      if (/already registered/i.test(res.error || "")) {
+        setAuthMode("login");
+        setDevPassword("");
+        setDevPassword2("");
+      }
+      setAuthMsg({ ok: false, text: res.error || "Could not register the developer account." });
+      return;
+    }
+    const login = await developerLogin(email, devPassword);
+    setAuthBusy(false);
+    if (!login.ok) {
+      setAuthMode("login");
+      setDevPassword("");
+      setDevPassword2("");
+      setAuthMsg({ ok: false, text: login.error || "Account registered. Sign in to continue." });
+      return;
+    }
+    setSignedEmail(login.email || email);
+    setDevPassword("");
+    setDevPassword2("");
+    setAuthMsg(null);
+    setAuthMode("ok");
+  }
+
+  async function loginDev() {
+    if (authBusy) return;
+    const email = devEmail.trim();
+    if (!email || !devPassword) {
+      setAuthMsg({ ok: false, text: "Enter the developer email and password." });
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMsg(null);
+    const res = await developerLogin(email, devPassword);
+    setAuthBusy(false);
+    if (!res.ok) {
+      setAuthMsg({ ok: false, text: res.error || "Access denied. The email or password is not correct." });
+      return;
+    }
+    setSignedEmail(res.email || email);
+    setDevPassword("");
+    setAuthMsg(null);
+    setAuthMode("ok");
+  }
+
+  function lockConsole() {
+    setSignedEmail("");
+    setDevPassword("");
+    setAuthMsg(null);
+    setAuthMode("login");
+  }
+
+  if (authMode !== "ok") {
+    return (
+      <>
+        <PageHead
+          title="Developer Console"
+          subtitle="Developer access only. Register the developer account first, then sign in with the same email and password."
+        />
+        <div className="grid grid-2">
+          <div style={{ maxWidth: 560 }}>
+            <Card>
+              <CardHead
+                title={authMode === "register" ? "Register the developer account" : "Developer sign in"}
+                action={<Badge tone="navy">Developer only</Badge>}
+              />
+              <div className="card-body">
+                {authMode === "checking" ? (
+                  <div className="empty">Checking the developer account…</div>
+                ) : (
+                  <>
+                    <p className="muted" style={{ marginTop: 0 }}>
+                      {authMode === "register"
+                        ? "No developer account is registered yet. Enter the developer email and a password. The system keeps the email and a protected password hash. Later sign-ins, this console and the developer desktop install must match exactly."
+                        : "Enter the developer email and password saved in the system. Wrong details give access denied."}
+                    </p>
+                    {authMsg ? <div className={`alert ${authMsg.ok ? "alert-info" : "alert-error"}`}>{authMsg.text}</div> : null}
+                    <div className="field">
+                      <label htmlFor="dev-auth-email">Developer email</label>
+                      <input
+                        id="dev-auth-email"
+                        type="email"
+                        value={devEmail}
+                        onChange={(e) => setDevEmail(e.target.value)}
+                        autoComplete="username"
+                        placeholder="developer@example.com"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="dev-auth-pass">Password</label>
+                      <input
+                        id="dev-auth-pass"
+                        type="password"
+                        value={devPassword}
+                        onChange={(e) => setDevPassword(e.target.value)}
+                        autoComplete={authMode === "register" ? "new-password" : "current-password"}
+                        placeholder={authMode === "register" ? "At least 8 characters" : "Enter the developer password"}
+                      />
+                    </div>
+                    {authMode === "register" ? (
+                      <div className="field">
+                        <label htmlFor="dev-auth-pass2">Repeat password</label>
+                        <input
+                          id="dev-auth-pass2"
+                          type="password"
+                          value={devPassword2}
+                          onChange={(e) => setDevPassword2(e.target.value)}
+                          autoComplete="new-password"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="actions">
+                      <button
+                        className="btn btn-primary"
+                        type="button"
+                        disabled={authBusy}
+                        onClick={() => void (authMode === "register" ? registerDev() : loginDev())}
+                      >
+                        {authBusy ? "Checking…" : authMode === "register" ? "Register developer account" : "Sign in to Developer Console"}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </Card>
+          </div>
+        </div>
+      </>
+    );
+  }
+
   const statusText = "Developer · full access";
   const payBadgeTone = payConfig?.ready ? "green" : payConfig ? "amber" : "neutral";
   const payBadgeText = !payConfig ? "Checking…" : payConfig.ready ? (payConfig.liveMode ? "Live · ready" : payConfig.testMode ? "Test mode · ready" : "Ready") : "Not ready";
@@ -645,13 +807,14 @@ export function DeveloperConsole() {
         title="Developer Console"
         subtitle="Admin console for SkulFlow by shacomputec only. No school admin, head teacher or teacher can open this page."
         actions={<>
+          <button className="btn" onClick={lockConsole}>Lock console</button>
           <button className="btn" onClick={() => setUploadOpen(true)}>Upload PDF or Word</button>
           <button className="btn btn-primary" onClick={() => navigate("/question-bank")}>Upload past questions</button>
         </>}
       />
 
       <div className="alert alert-info">
-        <strong>This computer:</strong> {statusText}. Device ID: {getDeviceId()}.
+        <strong>This computer:</strong> {statusText}. Device ID: {getDeviceId()}. Developer account: {signedEmail}.
       </div>
 
       <SettingsAI

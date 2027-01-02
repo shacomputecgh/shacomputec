@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { activateLicense, LICENSE_PLANS } from "../lib/license";
+import { activateLicense, isDeveloperDevice, LICENSE_PLANS } from "../lib/license";
+import { useStore } from "../lib/StoreContext";
 import type { LicenseScope } from "../lib/license";
 import { loadVault } from "../lib/integrations";
 import { loadPaystackConfig, openPaystack, verifyPurchase } from "../lib/purchase";
@@ -32,6 +33,7 @@ export function BuyLicenseCard({
   const [purchase, setPurchase] = useState<PurchaseResult | null>(null);
   const [activated, setActivated] = useState(false);
   const [activating, setActivating] = useState(false);
+  const { user } = useStore();
   const support = loadVault();
   const plan = LICENSE_PLANS.find((p) => p.id === buyPlan) ?? LICENSE_PLANS[0];
   const canPay = Boolean(config?.ready && config.publicKey);
@@ -137,10 +139,12 @@ export function BuyLicenseCard({
     if (!purchase?.key || activating) return;
     setActivating(true);
     const scopeName = purchase.scopeId || buyScope.trim();
-    const res = await activateLicense(purchase.key, scopeName, {
-      name: buyName.trim(),
-      contact: buyEmail.trim() || buyPhone.trim(),
-    });
+    const res = await activateLicense(
+      purchase.key,
+      scopeName,
+      { name: buyName.trim(), contact: buyEmail.trim() || buyPhone.trim() },
+      { developer: user?.role === "developer" || isDeveloperDevice() },
+    );
     setActivating(false);
     if (!res.ok) {
       setNote({ ok: false, text: res.message });
