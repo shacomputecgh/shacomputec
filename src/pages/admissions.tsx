@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { AdmissionFormSheets, AdmissionLetterSheet, SheetModal } from "../components/AdmissionSheets";
 import { prepareImage } from "../lib/image";
 import { useStore } from "../lib/StoreContext";
+import { hasAdminAccess } from "../lib/types";
 import {
   ADMISSION_ALLOWED_MIME,
   ADMISSION_FILE_ACCEPT,
@@ -156,7 +157,7 @@ export function AdmissionNoSchool() {
 export function PublicAdmissions() {
   const { pathname } = useLocation();
   const { user } = useStore();
-  const canManageAdmissions = Boolean(user && (user.role === "admin" || user.role === "head" || user.role === "developer"));
+  const canManageAdmissions = Boolean(user && (hasAdminAccess(user.role) || user.role === "head"));
   const parts = pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p).toLowerCase());
   const slug = parts[1] && /^[a-z0-9][a-z0-9-]{1,47}$/.test(parts[1]) ? parts[1] : "";
   const rawLevel = parts[2] === "basic" || parts[2] === "shs" ? (parts[2] as AdmissionLevel) : "";

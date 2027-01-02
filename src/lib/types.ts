@@ -1,5 +1,10 @@
 export type Role = "admin" | "head" | "teacher" | "developer" | "regional" | "district" | "circuit" | "it";
 
+/** Full school administrator access. Super admin (regional) has the same school access as the admin. */
+export function hasAdminAccess(role: Role | string | null | undefined): boolean {
+  return role === "admin" || role === "developer" || role === "regional";
+}
+
 /** The two management systems: Basic School (KG to JHS) and Senior High School (SHS 1 to 3). */
 export type SchoolLevel = "basic" | "shs";
 

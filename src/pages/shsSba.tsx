@@ -11,7 +11,7 @@ import {
 import { Badge, Card, CardHead, Empty, Field, Modal, PageHead } from "../components/ui";
 import { printPage, saveFitPdf } from "../lib/pdf";
 import DeveloperFooter from "../components/DeveloperFooter";
-import { SHS_PROGRAMMES } from "../lib/types";
+import { SHS_PROGRAMMES, hasAdminAccess } from "../lib/types";
 import type {
   SHSSBAConfig,
   SHSSBAScore,
@@ -217,7 +217,7 @@ export function SHSSBA() {
   const { db, user, update } = useStore();
   const userName = user?.name ?? "User";
   const role = user?.role ?? "teacher";
-  const canManage = role === "admin" || role === "head" || role === "developer";
+  const canManage = hasAdminAccess(role) || role === "head";
 
   const allClasses = useMemo(
     () => teacherClasses(db, user!).filter((c) => c.level === "SHS"),

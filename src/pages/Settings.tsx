@@ -3,7 +3,7 @@ import { useStore } from "../lib/StoreContext";
 import { GRADE_NAMES, SHS_CORE_SUBJECTS, addShsClasses, baseClassName, classError, classLevelFor, displayClass, newId, sortClasses, studentsInClass, subjectsForClass } from "../lib/store";
 import { Badge, Card, CardHead, Field, Modal, PageHead, plural } from "../components/ui";
 import SettingsAI from "../components/SettingsAI";
-import { SHS_PROGRAMMES, idCardDesignForLevel } from "../lib/types";
+import { SHS_PROGRAMMES, hasAdminAccess, idCardDesignForLevel } from "../lib/types";
 import type { ClassLevel, PrintWatermark, School } from "../lib/types";
 
 /** Elective subjects offered by each SHS programme. */
@@ -24,7 +24,7 @@ import { checkSyncInputs, formatCloudTime, loadAutoSync, loadSyncCode, pullCloud
 
 export default function Settings() {
   const { db, rawDb, update, applyRemote, reset, user, portalLevel, syncNow } = useStore();
-  const isAdmin = user?.role === "admin" || user?.role === "developer";
+  const isAdmin = hasAdminAccess(user?.role);
   const isShs = portalLevel === "shs";
   const gradeOptions = GRADE_NAMES.filter((grade) => (isShs ? grade.startsWith("SHS") : !grade.startsWith("SHS")));
   const [autoState, setAutoState] = useState(() => loadAutoSync());

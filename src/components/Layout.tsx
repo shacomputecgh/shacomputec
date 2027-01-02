@@ -8,6 +8,7 @@ import DeveloperFooter from "./DeveloperFooter";
 import { PageWatermark } from "./Watermark";
 import { useLicenseState } from "../lib/useLicense";
 import { GHANAIAN_LANGUAGES, useI18n } from "../lib/language";
+import { hasAdminAccess } from "../lib/types";
 import type { Role, SchoolLevel } from "../lib/types";
 import { Avatar } from "./ui";
 
@@ -341,7 +342,8 @@ export default function Layout() {
   const teachingStaff = Boolean(findTeacherForUser(db, user));
   const canSee = (item: NavItem) => {
     if (user?.role === "developer") return true;
-    if (item.needsTeacher) return user?.role === "admin" || user?.role === "head" || user?.role === "teacher" || teachingStaff;
+    if (item.needsTeacher) return hasAdminAccess(user?.role) || user?.role === "head" || user?.role === "teacher" || teachingStaff;
+    if (item.roles && hasAdminAccess(user?.role) && item.roles.includes("admin")) return true;
     return !item.roles || item.roles.includes(user!.role);
   };
   const groups = GROUPS.map((group) => ({

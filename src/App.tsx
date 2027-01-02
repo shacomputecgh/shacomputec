@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import { StoreProvider, useStore } from "./lib/StoreContext";
+import { hasAdminAccess } from "./lib/types";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Students from "./pages/Students";
@@ -117,7 +118,7 @@ function Router() {
   if (path === "/login") return <Navigate to="/" replace />;
   const isTeacher = user.role === "teacher";
   const isDeveloper = user.role === "developer";
-  const isAdmin = user.role === "admin" || isDeveloper;
+  const isAdmin = hasAdminAccess(user.role);
   const isSuperAdmin = isSeniorRole(user.role);
   if (!isDeveloper) {
     if (!license) {

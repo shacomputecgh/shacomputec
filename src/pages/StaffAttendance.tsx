@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useStore } from "../lib/StoreContext";
 import { Badge, Card, CardHead, Field, PageHead } from "../components/ui";
 import { newId, todayISO } from "../lib/store";
+import { hasAdminAccess } from "../lib/types";
 import {
   attendanceFor,
   findTeacherForUser,
@@ -263,10 +264,10 @@ export default function StaffAttendance() {
         subtitle="Touch the sensor to record reporting, movement and leaving times."
         actions={
           <div className="actions">
-            {user?.role === "admin" || user?.role === "head" ? (
+            {hasAdminAccess(user?.role) || user?.role === "head" ? (
               <Link className="btn btn-sm" to="/teacher-attendance">Teacher Attendance</Link>
             ) : null}
-            {user?.role === "admin" || user?.role === "head" ? (
+            {hasAdminAccess(user?.role) || user?.role === "head" ? (
               <Link className="btn btn-sm" to="/hr">HR Management</Link>
             ) : null}
             <Link className="btn btn-sm" to="/leave">Staff Leave</Link>

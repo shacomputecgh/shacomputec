@@ -18,6 +18,7 @@ import type { LessonPlanDraft, LessonSheet } from "../lib/workAI";
 import { downloadLessonWord } from "../lib/lessonWord";
 import { getLessonShare, lessonVetUrl, readSavedLessonShare, rememberLessonShare, saveLessonShare } from "../lib/lessonShare";
 import type { LessonShareData } from "../lib/lessonShare";
+import { hasAdminAccess } from "../lib/types";
 import { extractPdfSource } from "../lib/pdfText";
 import { extractDocxSource } from "../lib/docxText";
 import { inkOn, lineOn, pickAccentColor, tintOn } from "../lib/lessonStyle";
@@ -1322,7 +1323,7 @@ export function GESHub() {
 export function CPDPortal() {
   const { db, user, update } = useStore();
   const teacher = user?.teacherId ? db.teachers.find((t) => t.id === user.teacherId) : undefined;
-  const canManage = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
+  const canManage = hasAdminAccess(user?.role) || user?.role === "head";
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
@@ -1625,7 +1626,7 @@ export function RateTraining() {
 export function PLCPortal() {
   const { db, user, update } = useStore();
   const teacher = user?.teacherId ? db.teachers.find((t) => t.id === user.teacherId) : undefined;
-  const canManage = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
+  const canManage = hasAdminAccess(user?.role) || user?.role === "head";
   const records = db.plcAttendance ?? [];
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(false);

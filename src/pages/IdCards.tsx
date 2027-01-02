@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "../lib/StoreContext";
 import { addShsClasses, defaultClassId, studentsInClass, teacherClasses } from "../lib/store";
-import { SHS_PROGRAMMES, defaultIdCardDesign, idCardDesignForLevel } from "../lib/types";
+import { SHS_PROGRAMMES, defaultIdCardDesign, hasAdminAccess, idCardDesignForLevel } from "../lib/types";
 import type { IdCardDesign, Student } from "../lib/types";
 import { Card, CardHead, Empty, Field, PageHead } from "../components/ui";
 import DeveloperFooter from "../components/DeveloperFooter";
@@ -114,7 +114,7 @@ export default function IdCards() {
   const [design, setDesign] = useState<IdCardDesign>(() => idCardDesignForLevel(rawDb, portalLevel));
   const [saved, setSaved] = useState(false);
 
-  const canDesign = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
+  const canDesign = hasAdminAccess(user?.role) || user?.role === "head";
 
   const levels = useMemo(() => [...new Set(classes.map((c) => c.level))], [classes]);
   const programmes = useMemo(
@@ -350,7 +350,7 @@ export default function IdCards() {
       ) : (
         <>
           <Empty text="Choose a class with pupils to build ID cards." />
-          {portalLevel === "shs" && db.classes.length === 0 && (user?.role === "admin" || user?.role === "head" || user?.role === "developer") ? (
+          {portalLevel === "shs" && db.classes.length === 0 && (hasAdminAccess(user?.role) || user?.role === "head") ? (
             <div style={{ marginTop: 12 }}>
               <button className="btn btn-primary" type="button" onClick={() => update((current) => addShsClasses(current))}>
                 Add SHS classes

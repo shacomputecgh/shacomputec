@@ -20,6 +20,7 @@ import {
   todayISO,
 } from "../lib/store";
 import { managementTitle } from "../lib/level";
+import { hasAdminAccess } from "../lib/types";
 import type { DB } from "../lib/types";
 import { Avatar, Badge, Bar, Card, CardHead, Stat, plural } from "../components/ui";
 
@@ -81,7 +82,7 @@ export default function Dashboard() {
   const { db, user, update, portalLevel } = useStore();
   const { tr } = useI18n();
   const isShs = portalLevel === "shs";
-  const canSetup = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
+  const canSetup = hasAdminAccess(user?.role) || user?.role === "head";
   const needsShsSetup = isShs && db.classes.length === 0;
   const term = db.school.term;
   const classes = teacherClasses(db, user!);

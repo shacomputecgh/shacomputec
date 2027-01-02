@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { WASSCE_BANDS, grade, gesBand, wasceGrade } from "../lib/types";
+import { WASSCE_BANDS, grade, gesBand, hasAdminAccess, wasceGrade } from "../lib/types";
 import { useStore } from "../lib/StoreContext";
 import type { DB, Student, Subject } from "../lib/types";
 import DeveloperFooter from "./DeveloperFooter";
@@ -214,7 +214,7 @@ export default function ReportCard({
       if (!img.complete) img.addEventListener("load", fit, { once: true });
     });
   }, [db, student, term, user]);
-  const canSign = user?.role === "admin" || user?.role === "head" || user?.role === "developer";
+  const canSign = hasAdminAccess(user?.role) || user?.role === "head";
   const isClassTeacher = Boolean(user?.teacherId && classTeacher && user.teacherId === classTeacher.id);
 
   // Read a signature image and save it on the teacher or headteacher record. Click only.
