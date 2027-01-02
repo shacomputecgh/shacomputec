@@ -1,4 +1,5 @@
 import type { DB, SyncMeta } from "./types";
+import { PAST_QUESTIONS } from "./pastQuestions";
 
 /**
  * Hybrid online save. The desktop app and the website keep a local copy for
@@ -121,6 +122,29 @@ async function spaceId(code: string): Promise<string> {
   return bytesToHex(new Uint8Array(digest)).slice(0, 32);
 }
 
+/** Each pupil photograph has its own small locked file online, so it never fills the main school file. */
+async function photoSpaceId(code: string, studentId: string, hash: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`SHACOMPUTEC-SYNC-PHOTO:${code.trim().toLowerCase()}:${studentId}:${hash}`));
+  return bytesToHex(new Uint8Array(digest)).slice(0, 32);
+}
+
+async function photoPackSalt(code: string): Promise<Uint8Array> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`SHACOMPUTEC-SYNC-PHOTO-SALT:${code.trim().toLowerCase()}`));
+  return new Uint8Array(digest).slice(0, 16);
+}
+
+const photoHashCache = new Map<string, string>();
+
+async function photoHash(photo: string): Promise<string> {
+  const cached = photoHashCache.get(photo);
+  if (cached) return cached;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(photo));
+  const hash = bytesToHex(new Uint8Array(digest)).slice(0, 20);
+  if (photoHashCache.size > 1500) photoHashCache.clear();
+  photoHashCache.set(photo, hash);
+  return hash;
+}
+
 async function deriveKey(passphrase: string, salt: Uint8Array, usage: "encrypt" | "decrypt"): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
@@ -147,7 +171,7 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-async function encryptDB(db: DB, passphrase: string): Promise<string> {
+async function encryptDB(db: DB, passphrase: string, photos?: Record<string, string>): Promise<string> {
   const text = JSON.stringify(db);
   const compressed = await gzip(text);
   const body = compressed ?? new TextEncoder().encode(text);
@@ -155,11 +179,24 @@ async function encryptDB(db: DB, passphrase: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(passphrase, salt, "encrypt");
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as unknown as BufferSource }, key, body as unknown as BufferSource));
-  return JSON.stringify({ v: 1, gz: compressed ? 1 : 0, salt: bytesToB64(salt), iv: bytesToB64(iv), data: bytesToB64(sealed) });
+  const envelope: { v: number; gz: number; salt: string; iv: string; data: string; photos?: Record<string, string> } = {
+    v: 1,
+    gz: compressed ? 1 : 0,
+    salt: bytesToB64(salt),
+    iv: bytesToB64(iv),
+    data: bytesToB64(sealed),
+  };
+  if (photos && Object.keys(photos).length) envelope.photos = photos;
+  return JSON.stringify(envelope);
 }
 
-async function decryptDB(blob: string, passphrase: string): Promise<DB> {
-  let envelope: { v?: unknown; gz?: unknown; salt?: unknown; iv?: unknown; data?: unknown };
+interface DecryptedCloud {
+  db: DB;
+  photos?: Record<string, string>;
+}
+
+async function decryptDB(blob: string, passphrase: string): Promise<DecryptedCloud> {
+  let envelope: { v?: unknown; gz?: unknown; salt?: unknown; iv?: unknown; data?: unknown; photos?: unknown };
   try {
     envelope = JSON.parse(blob) as typeof envelope;
   } catch {
@@ -198,10 +235,19 @@ async function decryptDB(blob: string, passphrase: string): Promise<DB> {
     ) {
       throw new Error("bad shape");
     }
-    return parsed;
+    return { db: parsed, photos: readPhotoManifest(envelope.photos) };
   } catch {
     throw new Error("The online save does not have school records. Upload again from the school computer.");
   }
+}
+
+function readPhotoManifest(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [id, hash] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof hash === "string" && /^[a-f0-9]{20}$/.test(hash)) out[id] = hash;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Fetch with a time limit, so an offline computer never hangs on the network. */
@@ -220,6 +266,268 @@ function networkProblem(error: unknown): string {
     return "The online save server took too long to answer. Check the internet connection and try again.";
   }
   return "Cannot reach the online save server. The records stay safe on this computer until internet returns.";
+}
+
+/* ---------------- Keeping the online school file small ---------------- */
+
+/** Limit on one locked online file. The server refuses anything larger. */
+export const CLOUD_SAVE_LIMIT = 2_500_000;
+const PHOTO_FETCH_PARALLEL = 6;
+
+/** Built-in standard questions that carry pictures. The app keeps these pictures. */
+const BUILT_IN_FIGURES = new Map<string, string[]>();
+for (const q of PAST_QUESTIONS) {
+  if (Array.isArray(q.diagrams) && q.diagrams.length) BUILT_IN_FIGURES.set(q.id, q.diagrams);
+}
+
+/** Remove the built-in standard question pictures from a copy for the online file. */
+export function stripBuiltInFigures(db: DB): DB {
+  if (!Array.isArray(db.questions) || !BUILT_IN_FIGURES.size) return db;
+  let changed = false;
+  const questions = db.questions.map((q) => {
+    if (!q || !BUILT_IN_FIGURES.has(q.id) || !q.diagrams) return q;
+    changed = true;
+    const copy = { ...q };
+    delete copy.diagrams;
+    return copy;
+  });
+  return changed ? { ...db, questions } : db;
+}
+
+/** Put the built-in standard question pictures back after a download. */
+export function restoreBuiltInFigures(db: DB): DB {
+  if (!Array.isArray(db.questions) || !BUILT_IN_FIGURES.size) return db;
+  let changed = false;
+  const questions = db.questions.map((q) => {
+    const figures = q ? BUILT_IN_FIGURES.get(q.id) : undefined;
+    if (!figures || (Array.isArray(q.diagrams) && q.diagrams.length)) return q;
+    changed = true;
+    return { ...q, diagrams: [...figures] };
+  });
+  return changed ? { ...db, questions } : db;
+}
+
+/** A copy for the online file without pupil photographs. They travel as small locked files. */
+export function withoutPupilPhotos(db: DB): DB {
+  if (!Array.isArray(db.students)) return db;
+  let changed = false;
+  const students = db.students.map((s) => {
+    if (!s || !s.photo) return s;
+    changed = true;
+    const copy = { ...s };
+    delete copy.photo;
+    return copy;
+  });
+  return changed ? { ...db, students } : db;
+}
+
+interface PhotoEntry {
+  id: string;
+  photo: string;
+  hash: string;
+}
+
+interface CloudPayload {
+  payload: DB;
+  photos: PhotoEntry[];
+  manifest: Record<string, string>;
+}
+
+async function buildCloudPayload(db: DB): Promise<CloudPayload> {
+  const photos: PhotoEntry[] = [];
+  const manifest: Record<string, string> = {};
+  for (const s of Array.isArray(db.students) ? db.students : []) {
+    if (!s || !s.photo) continue;
+    const hash = await photoHash(s.photo);
+    photos.push({ id: s.id, photo: s.photo, hash });
+    manifest[s.id] = hash;
+  }
+  return { payload: stripBuiltInFigures(withoutPupilPhotos(db)), photos, manifest };
+}
+
+function withResolvedPhotos(db: DB, photos: Map<string, string>): DB {
+  if (!Array.isArray(db.students) || !photos.size) return db;
+  let changed = false;
+  const students = db.students.map((s) => {
+    if (!s) return s;
+    const photo = photos.get(s.id);
+    if (!photo || s.photo === photo) return s;
+    changed = true;
+    return { ...s, photo };
+  });
+  return changed ? { ...db, students } : db;
+}
+
+async function encryptPhoto(photo: string, key: CryptoKey): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as unknown as BufferSource }, key, new TextEncoder().encode(photo)));
+  return JSON.stringify({ v: 1, iv: bytesToB64(iv), data: bytesToB64(sealed) });
+}
+
+async function decryptPhoto(blob: string, key: CryptoKey): Promise<string> {
+  let envelope: { v?: unknown; iv?: unknown; data?: unknown };
+  try {
+    envelope = JSON.parse(blob) as typeof envelope;
+  } catch {
+    throw new Error("A pupil photograph online is damaged. Upload again from the school computer.");
+  }
+  if (!envelope || envelope.v !== 1 || typeof envelope.iv !== "string" || typeof envelope.data !== "string") {
+    throw new Error("A pupil photograph online is damaged. Upload again from the school computer.");
+  }
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: b64ToBytes(envelope.iv) as unknown as BufferSource },
+      key,
+      b64ToBytes(envelope.data) as unknown as BufferSource,
+    );
+    return new TextDecoder().decode(new Uint8Array(plain));
+  } catch {
+    throw new Error("The passphrase is not correct for the pupil photographs in this sync code.");
+  }
+}
+
+/** Locked pupil photographs this device already sent online, by sync code and pupil id. */
+const UPLOADED_PHOTOS_KEY = "sunrise.sync.photos-uploaded.v1";
+
+function readUploadedStore(): Record<string, Record<string, string>> {
+  try {
+    if (typeof localStorage === "undefined") return {};
+    const parsed = JSON.parse(localStorage.getItem(UPLOADED_PHOTOS_KEY) ?? "{}") as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, Record<string, string>> = {};
+    for (const [code, list] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!list || typeof list !== "object" || Array.isArray(list)) continue;
+      const clean: Record<string, string> = {};
+      for (const [id, hash] of Object.entries(list as Record<string, unknown>)) {
+        if (typeof hash === "string" && /^[a-f0-9]{20}$/.test(hash)) clean[id] = hash;
+      }
+      out[code] = clean;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function uploadedFor(code: string): Record<string, string> {
+  return { ...(readUploadedStore()[code.trim().toLowerCase()] ?? {}) };
+}
+
+function rememberUploadedFor(code: string, photos: Record<string, string>): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const all = readUploadedStore();
+    all[code.trim().toLowerCase()] = photos;
+    localStorage.setItem(UPLOADED_PHOTOS_KEY, JSON.stringify(all));
+  } catch {
+    // Not saving this list only means the next upload checks the photos again.
+  }
+}
+
+export interface CloudPictureUse {
+  label: string;
+  count: number;
+  bytes: number;
+}
+
+/** Pictures that are still inside the main online school file, largest first. */
+export function mainFilePictures(db: DB): CloudPictureUse[] {
+  const groups: CloudPictureUse[] = [];
+  const add = (label: string, values: unknown[]) => {
+    let count = 0;
+    let bytes = 0;
+    for (const value of values) {
+      if (typeof value === "string" && value.startsWith("data:")) {
+        count += 1;
+        bytes += value.length;
+      }
+    }
+    if (count) groups.push({ label, count, bytes });
+  };
+  const gallery: unknown[] = [];
+  if (db.website) {
+    gallery.push(db.website.heroImage);
+    for (const photo of db.website.gallery ?? []) gallery.push(photo?.src);
+  }
+  add("Website gallery photos", gallery);
+  const ownPictures: unknown[] = [];
+  for (const q of Array.isArray(db.questions) ? db.questions : []) {
+    if (!q || BUILT_IN_FIGURES.has(q.id) || !Array.isArray(q.diagrams)) continue;
+    for (const diagram of q.diagrams) ownPictures.push(diagram);
+  }
+  add("Pictures in your own questions", ownPictures);
+  add("School logo and watermark", [db.school?.logo, db.school?.watermark?.image]);
+  const signatures: unknown[] = [];
+  for (const user of db.users ?? []) signatures.push(user?.signature);
+  for (const teacher of db.teachers ?? []) signatures.push(teacher?.signature);
+  add("Staff signatures", signatures);
+  return groups.sort((a, b) => b.bytes - a.bytes);
+}
+
+async function lockedSize(payload: DB, manifest: Record<string, string>): Promise<number> {
+  const text = JSON.stringify(payload);
+  const compressed = await gzip(text);
+  const bodyBytes = compressed ? compressed.byteLength + 16 : new TextEncoder().encode(text).byteLength + 16;
+  const dataChars = Math.ceil(bodyBytes / 3) * 4;
+  const template = JSON.stringify({ v: 1, gz: compressed ? 1 : 0, salt: "x".repeat(24), iv: "x".repeat(16), data: "" });
+  let size = template.length - 2 + dataChars;
+  if (Object.keys(manifest).length) size += `,"photos":${JSON.stringify(manifest)}`.length;
+  return size;
+}
+
+export interface CloudFileSize {
+  /** Locked size of the main online school file, in text characters. */
+  blobSize: number;
+  limit: number;
+  free: number;
+  fits: boolean;
+  /** Pictures that still count toward the online file size. */
+  pictures: CloudPictureUse[];
+  /** Pupil photographs kept in the records, synced separately. */
+  pupilPhotos: { count: number; bytes: number };
+}
+
+export function formatCloudSize(chars: number): string {
+  return `${(chars / 1_000_000).toFixed(2)} MB`;
+}
+
+/** Measure what the next upload will send, before anyone clicks upload. */
+export async function measureCloudFile(db: DB): Promise<CloudFileSize> {
+  const { payload, photos, manifest } = await buildCloudPayload(db);
+  const blobSize = await lockedSize(payload, manifest);
+  let bytes = 0;
+  for (const photo of photos) bytes += photo.photo.length;
+  return {
+    blobSize,
+    limit: CLOUD_SAVE_LIMIT,
+    free: Math.max(0, CLOUD_SAVE_LIMIT - blobSize),
+    fits: blobSize <= CLOUD_SAVE_LIMIT,
+    pictures: mainFilePictures(db),
+    pupilPhotos: { count: photos.length, bytes },
+  };
+}
+
+function tooLargeError(db: DB, size: number): string {
+  const top = mainFilePictures(db)
+    .slice(0, 2)
+    .map((p) => `${p.label.toLowerCase()} (${formatCloudSize(p.bytes)})`);
+  const hint = top.length ? ` Largest pictures: ${top.join(", ")}. Remove or shrink them and try again.` : " Remove some large pictures and try again.";
+  return `The records are too large to upload (${formatCloudSize(size)} of ${formatCloudSize(CLOUD_SAVE_LIMIT)}).${hint} Pupil photos do not count here.`;
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
 }
 
 export interface CloudPushResult {
@@ -242,8 +550,50 @@ export async function pushCloud(
   if (problem) return { ok: false, error: problem };
   try {
     if (!crypto?.subtle) return { ok: false, error: "This app cannot encrypt the save on this device." };
+    const { payload, photos, manifest } = await buildCloudPayload(db);
+    const blob = await encryptDB(payload, passphrase, manifest);
+    if (blob.length > CLOUD_SAVE_LIMIT) {
+      return { ok: false, error: tooLargeError(db, blob.length) };
+    }
+    // Pupil photos travel as separate small locked files. They stay in the school
+    // records for report sheets and ID cards, but do not fill the main online file.
+    const uploaded = uploadedFor(code);
+    let uploadedChanged = false;
+    let photoKey: CryptoKey | null = null;
+    for (const photo of photos) {
+      if (uploaded[photo.id] === photo.hash) continue;
+      if (!photoKey) photoKey = await deriveKey(passphrase, await photoPackSalt(code), "encrypt");
+      const photoBlob = await encryptPhoto(photo.photo, photoKey);
+      if (photoBlob.length > CLOUD_SAVE_LIMIT) {
+        return { ok: false, error: "A pupil photograph is too large to upload. Choose a smaller picture and try again." };
+      }
+      const space = await photoSpaceId(code, photo.id, photo.hash);
+      let response: Response;
+      try {
+        response = await fetchTimed(SAVE_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ space, blob: photoBlob, baseVersion: 0, force: false }),
+        });
+      } catch (error) {
+        return { ok: false, offline: true, error: networkProblem(error) };
+      }
+      const photoData = (await response.json().catch(() => null)) as (CloudPushResult & { ok?: boolean }) | null;
+      if (!photoData) return { ok: false, error: "The online save server did not answer. Check your internet connection and try again." };
+      // A photo with the same content was already uploaded from another computer.
+      const alreadyThere = response.status === 409 && Boolean(photoData.conflict);
+      if (!alreadyThere && (!response.ok || !photoData.ok)) {
+        return { ok: false, error: photoData.error || `A pupil photograph could not be uploaded (status ${response.status}).` };
+      }
+      uploaded[photo.id] = photo.hash;
+      uploadedChanged = true;
+    }
+    if (uploadedChanged) {
+      const nextUploaded: Record<string, string> = {};
+      for (const photo of photos) nextUploaded[photo.id] = photo.hash;
+      rememberUploadedFor(code, nextUploaded);
+    }
     const space = await spaceId(code);
-    const blob = await encryptDB(db, passphrase);
     const response = await fetchTimed(SAVE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -275,11 +625,15 @@ export interface CloudPullResult {
   error?: string;
 }
 
-export async function pullCloud(code: string, passphrase: string): Promise<CloudPullResult> {
+export async function pullCloud(code: string, passphrase: string, localDb?: DB): Promise<CloudPullResult> {
   const problem = checkSyncInputs(code, passphrase);
   if (problem) return { ok: false, error: problem };
+  if (!crypto?.subtle) return { ok: false, error: "This app cannot decrypt the save on this device." };
+
+  let blobText = "";
+  let version: number | undefined;
+  let updatedAt: string | undefined;
   try {
-    if (!crypto?.subtle) return { ok: false, error: "This app cannot decrypt the save on this device." };
     const space = await spaceId(code);
     const response = await fetchTimed(`${LOAD_URL}?space=${encodeURIComponent(space)}`, {
       method: "GET",
@@ -293,12 +647,82 @@ export async function pullCloud(code: string, passphrase: string): Promise<Cloud
     if (!response.ok || !data.ok || typeof data.blob !== "string") {
       return { ok: false, error: data.error || `The download failed with status ${response.status}.` };
     }
-    const db = await decryptDB(data.blob, passphrase);
-    rememberSyncCode(code.trim());
-    return { ok: true, db, version: data.version, updatedAt: data.updatedAt };
+    blobText = data.blob;
+    version = data.version;
+    updatedAt = data.updatedAt;
   } catch (error) {
     return { ok: false, offline: true, error: networkProblem(error) };
   }
+
+  let decrypted: DecryptedCloud;
+  try {
+    decrypted = await decryptDB(blobText, passphrase);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "The online save could not be opened." };
+  }
+
+  let db = restoreBuiltInFigures(decrypted.db);
+  const manifest = decrypted.photos;
+  if (manifest && Object.keys(manifest).length) {
+    // Use the photographs already on this computer when they match the online copy.
+    const localPhotos = new Map<string, string>();
+    for (const s of localDb && Array.isArray(localDb.students) ? localDb.students : []) {
+      if (s?.photo) localPhotos.set(s.id, s.photo);
+    }
+    const resolved = new Map<string, string>();
+    const wanted: { id: string; hash: string }[] = [];
+    for (const [id, hash] of Object.entries(manifest)) {
+      const localPhoto = localPhotos.get(id);
+      if (localPhoto && (await photoHash(localPhoto)) === hash) resolved.set(id, localPhoto);
+      else wanted.push({ id, hash });
+    }
+    if (wanted.length) {
+      const photoKey = await deriveKey(passphrase, await photoPackSalt(code), "decrypt");
+      type Got = { ok: true; id: string; photo: string } | { ok: false; offline?: boolean; error: string };
+      const fetched = await mapLimit(wanted, PHOTO_FETCH_PARALLEL, async (item): Promise<Got> => {
+        try {
+          const space = await photoSpaceId(code, item.id, item.hash);
+          const response = await fetchTimed(`${LOAD_URL}?space=${encodeURIComponent(space)}`, {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+          });
+          const part = (await response.json().catch(() => null)) as { ok?: boolean; blob?: string; error?: string } | null;
+          if (!part) return { ok: false, error: "The online save server did not answer. Check your internet connection and try again." };
+          if (!response.ok || !part.ok || typeof part.blob !== "string") {
+            return { ok: false, error: part.error || `A pupil photograph could not be downloaded (status ${response.status}).` };
+          }
+          const photo = await decryptPhoto(part.blob, photoKey);
+          if (!photo.startsWith("data:image/") || (await photoHash(photo)) !== item.hash) {
+            return { ok: false, error: "A pupil photograph online is damaged. Upload again from the school computer." };
+          }
+          return { ok: true, id: item.id, photo };
+        } catch (error) {
+          if (error instanceof Error && (error.name === "AbortError" || error instanceof TypeError)) {
+            return { ok: false, offline: true, error: networkProblem(error) };
+          }
+          return { ok: false, error: error instanceof Error ? error.message : "A pupil photograph could not be downloaded." };
+        }
+      });
+      for (const got of fetched) {
+        if (!got.ok) return got.offline ? { ok: false, offline: true, error: got.error } : { ok: false, error: got.error };
+        resolved.set(got.id, got.photo);
+      }
+    }
+    db = withResolvedPhotos(db, resolved);
+    // These locked photo files are now online, so the next upload can skip them.
+    const known = uploadedFor(code);
+    let added = false;
+    for (const [id, hash] of Object.entries(manifest)) {
+      if (known[id] !== hash) {
+        known[id] = hash;
+        added = true;
+      }
+    }
+    if (added) rememberUploadedFor(code, known);
+  }
+  rememberSyncCode(code.trim());
+  return { ok: true, db, version, updatedAt };
 }
 
 export function formatCloudTime(iso?: string): string {
@@ -575,7 +999,7 @@ export async function runAutoSync(localDb: DB, state: AutoSyncState): Promise<Au
     db,
   });
 
-  const pulled = await pullCloud(state.code, state.passphrase);
+  const pulled = await pullCloud(state.code, state.passphrase, localDb);
   if (!pulled.ok || !pulled.db) {
     if (pulled.offline) return { state: { ...state, lastError: "" }, action: "offline" };
     const noCopy = /no online save/i.test(pulled.error ?? "");

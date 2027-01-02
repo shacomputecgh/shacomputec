@@ -20,7 +20,8 @@ import { useLicenseState } from "../lib/useLicense";
 import { loadSchoolIntegrations, saveSchoolIntegrations } from "../lib/integrations";
 import { paystackMode, validateSchoolPaystack } from "../lib/schoolPaystack";
 import { prepareImage } from "../lib/image";
-import { checkSyncInputs, formatCloudTime, loadAutoSync, loadSyncCode, pullCloud, pushCloud, saveAutoSync } from "../lib/cloudSync";
+import { checkSyncInputs, formatCloudSize, formatCloudTime, loadAutoSync, loadSyncCode, measureCloudFile, pullCloud, pushCloud, saveAutoSync } from "../lib/cloudSync";
+import type { CloudFileSize } from "../lib/cloudSync";
 
 export default function Settings() {
   const { db, rawDb, update, applyRemote, reset, user, portalLevel, syncNow } = useStore();
@@ -35,6 +36,7 @@ export default function Settings() {
   const [syncConflict, setSyncConflict] = useState(false);
   const [syncNote, setSyncNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
+  const [cloudSize, setCloudSize] = useState<CloudFileSize | null>(null);
 
   useEffect(() => {
     const refresh = () => {
@@ -55,6 +57,24 @@ export default function Settings() {
       window.removeEventListener("offline", onNetwork);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void measureCloudFile(rawDb)
+        .then((info) => {
+          if (live) setCloudSize(info);
+        })
+        .catch(() => {
+          if (live) setCloudSize(null);
+        });
+    }, 350);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [rawDb, isAdmin]);
 
   const syncStatus = !online
     ? { tone: "gold" as const, text: autoState.enabled && autoState.pending ? "Offline · waiting to sync" : "Offline · saved here" }
@@ -108,7 +128,7 @@ export default function Settings() {
     if (!window.confirm("Download will replace all school records on this computer with the online save. Continue?")) return;
     setSyncBusy(true);
     setSyncNote(null);
-    const res = await pullCloud(syncCode, syncPass);
+    const res = await pullCloud(syncCode, syncPass, rawDb);
     setSyncBusy(false);
     if (res.ok && res.db) {
       applyRemote(res.db);
@@ -839,7 +859,7 @@ export default function Settings() {
             />
             <div className="card-body">
               <p className="muted" style={{ marginTop: 0 }}>
-                The online copy is the main school file for the website and the desktop app. Each computer also keeps a full copy so it works without internet. Records are locked with your passphrase on this device before upload. The server stores only locked text and cannot read it. Use the same sync code and passphrase on every computer. Works the same for Basic School and SHS.
+                The online copy is the main school file for the website and the desktop app. Each computer also keeps a full copy so it works without internet. Records are locked with your passphrase on this device before upload. The server stores only locked text and cannot read it. Use the same sync code and passphrase on every computer. Pupil photos sync as separate small locked files and still show on report sheets and ID cards. Works the same for Basic School and SHS.
               </p>
               <Field label="Sync code" hint="At least 6 letters or numbers. It names your school's online save. Keep it the same everywhere.">
                 <input
@@ -863,6 +883,43 @@ export default function Settings() {
               {autoState.enabled && autoState.pending && !autoState.lastError ? <div className="alert alert-info">{online ? "This computer has changes waiting to upload. Syncing now…" : "You are offline. Changes are saved on this computer and will upload automatically when internet returns."}</div> : null}
               {autoState.enabled && (autoState.lastSyncAt || autoState.updatedAt) ? (
                 <p className="muted">Online copy: version {autoState.version}{autoState.updatedAt ? ` (${formatCloudTime(autoState.updatedAt)})` : ""}. {autoState.lastSyncAt ? `Last checked: ${formatCloudTime(autoState.lastSyncAt)}.` : ""}</p>
+              ) : null}
+              {cloudSize ? (
+                <div style={{ margin: "10px 0 14px" }}>
+                  <p style={{ margin: "0 0 4px" }}>
+                    <strong>Online file size:</strong> {formatCloudSize(cloudSize.blobSize)} of {formatCloudSize(cloudSize.limit)}
+                    {cloudSize.fits ? ` · ${formatCloudSize(cloudSize.free)} free` : " · too large"}
+                  </p>
+                  <div aria-hidden="true" style={{ height: 8, borderRadius: 99, background: "var(--line)", overflow: "hidden" }}>
+                    <div
+                      style={{
+                        height: "100%",
+                        width: `${Math.min(100, Math.round((cloudSize.blobSize / cloudSize.limit) * 100))}%`,
+                        background: cloudSize.fits ? "var(--green)" : "#c0392b",
+                      }}
+                    />
+                  </div>
+                  {cloudSize.pupilPhotos.count ? (
+                    <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>
+                      {cloudSize.pupilPhotos.count === 1 ? "1 pupil photo stays" : `${cloudSize.pupilPhotos.count} pupil photos stay`} in the records for report sheets and ID cards. They sync online as separate small locked files, so they do not fill the online file.
+                    </p>
+                  ) : null}
+                  {cloudSize.pictures.length ? (
+                    <p className="muted" style={{ margin: "4px 0 0", fontSize: 12 }}>
+                      Largest pictures inside the online file:{" "}
+                      {cloudSize.pictures
+                        .slice(0, 3)
+                        .map((p) => `${p.label.toLowerCase()} (${p.count} ${p.count === 1 ? "picture" : "pictures"}, ${formatCloudSize(p.bytes)})`)
+                        .join("; ")}
+                      .
+                    </p>
+                  ) : null}
+                  {!cloudSize.fits ? (
+                    <div className="alert alert-error" style={{ marginTop: 8 }}>
+                      The online file is too large to upload. Remove or shrink the pictures listed above, then try again. Pupil photos do not count here.
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
               <div className="actions" style={{ marginTop: 0 }}>
                 {autoState.enabled ? (
