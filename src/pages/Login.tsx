@@ -5,6 +5,7 @@ import { useStore } from "../lib/StoreContext";
 import { isDeveloperLogin } from "../lib/developer";
 import { TRIAL_DAYS } from "../lib/license";
 import { GHANAIAN_LANGUAGES, useI18n } from "../lib/language";
+import { DEVELOPER_INFO } from "../lib/developerInfo";
 
 const DEMO_LOGINS = [
   { role: "Super Admin", email: "regional@shacomputec.edu", password: "SuperAdmin1@Shool" },
@@ -79,6 +80,9 @@ export default function Login() {
             <strong>Powered by Shacomputec</strong>
             <span>Hard Works Never Fail</span>
           </div>
+          <a className="dev-stamp-link" href={DEVELOPER_INFO.whatsappChannel} target="_blank" rel="noreferrer">
+            WhatsApp Channel
+          </a>
         </div>
       </section>
 

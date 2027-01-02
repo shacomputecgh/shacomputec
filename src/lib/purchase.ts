@@ -17,12 +17,6 @@ export function apiUrl(name: string): string {
   return `/api/${name}`;
 }
 
-export const LICENSE_API_URL = (import.meta.env.VITE_LICENSE_API_URL as string | undefined)?.trim() || "/api/paystack-verify";
-export const LICENSE_CONFIG_URL = apiUrl("paystack-config");
-export const LICENSE_SALES_URL = apiUrl("paystack-sales");
-export const LICENSE_ISSUE_URL = apiUrl("license-issue");
-export const LICENSE_KEYS_URL = apiUrl("developer-keys");
-
 /** The live Vercel website. The desktop app and other hosts use it for the new server routes. */
 const LIVE_SITE = "https://shacomputec-skulflow.vercel.app";
 
@@ -43,6 +37,13 @@ export function liveApiUrl(name: string): string {
   return `${origin}/api/${name}`;
 }
 
+// License, payment and developer routes always use the live Vercel website.
+// The hosted worker keeps the admission, website, lesson-share and cloud sync routes.
+export const LICENSE_API_URL = liveApiUrl("paystack-verify");
+export const LICENSE_CONFIG_URL = liveApiUrl("paystack-config");
+export const LICENSE_SALES_URL = liveApiUrl("paystack-sales");
+export const LICENSE_ISSUE_URL = liveApiUrl("license-issue");
+export const LICENSE_KEYS_URL = liveApiUrl("developer-keys");
 const DEVELOPER_API_URL = liveApiUrl("developer");
 export const LICENSE_DEVICE_URL = DEVELOPER_API_URL;
 export const DEVELOPER_AUTH_URL = DEVELOPER_API_URL;
@@ -150,6 +151,18 @@ export function payWithPaystack(opts: {
   });
 }
 
+export interface DeliveryReadiness {
+  email: boolean;
+  sms: boolean;
+  whatsapp: boolean;
+  whatsappTwilio: boolean;
+  whatsappCloud: boolean;
+  whatsappSender?: string;
+  mtnKey: boolean;
+  emailFrom?: string;
+  smsSender?: string;
+}
+
 export interface PaystackConfig {
   /** Public key from the server (or the build fallback). */
   publicKey: string;
@@ -165,6 +178,8 @@ export interface PaystackConfig {
   /** "console" when the key was saved in the Developer Console, "server" for server secrets. */
   publicKeySource?: string;
   secretKeySource?: string;
+  /** Which delivery channels are set on the server. No key is returned. */
+  delivery?: DeliveryReadiness;
   error?: string;
 }
 
@@ -248,6 +263,7 @@ export async function loadPaystackConfig(force = false): Promise<PaystackConfig>
         testMode: Boolean(data.testMode),
         publicKeySource: typeof data.publicKeySource === "string" ? data.publicKeySource : "",
         secretKeySource: typeof data.secretKeySource === "string" ? data.secretKeySource : "",
+        delivery: data.delivery && typeof data.delivery === "object" ? (data.delivery as DeliveryReadiness) : undefined,
         error: data.ready && publicKey ? undefined : "The server is online, but the Paystack or license signing keys are not complete. Add them in the hosting environment, then redeploy.",
       };
     } else {
@@ -356,21 +372,42 @@ export interface SalesResult {
   error?: string;
 }
 
+export interface DeviceRegisterResult {
+  ok: boolean;
+  error?: string;
+  /** True when the server could not be reached, so activation may continue offline. */
+  offline?: boolean;
+  code?: string;
+  devices?: number;
+  limit?: number;
+}
+
 /** Register this computer for a license key. A key works on two devices only. */
 export async function registerLicenseDevice(
   key: string,
   deviceId: string,
-): Promise<{ ok: boolean; error?: string; devices?: number; limit?: number }> {
+  deviceName = "",
+): Promise<DeviceRegisterResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const response = await fetch(LICENSE_DEVICE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ kind: "device", action: "activate", key, deviceId }),
+      body: JSON.stringify({ kind: "device", action: "activate", key, deviceId, deviceName }),
+      signal: controller.signal,
     });
     const data = parseJson(await response.text());
-    if (!data) return { ok: false, error: "The license server did not answer. Check your internet connection and try again." };
+    if (!data) {
+      return { ok: false, offline: true, error: "The license server did not answer. Check your internet connection and try again." };
+    }
     if (!response.ok || !data.ok) {
-      return { ok: false, error: typeof data.error === "string" ? data.error : `The license server answered ${response.status}.` };
+      return {
+        ok: false,
+        offline: response.status >= 500,
+        code: typeof data.code === "string" ? data.code : undefined,
+        error: typeof data.error === "string" ? data.error : `The license server answered ${response.status}.`,
+      };
     }
     return {
       ok: true,
@@ -378,31 +415,33 @@ export async function registerLicenseDevice(
       limit: typeof data.limit === "number" ? data.limit : undefined,
     };
   } catch {
-    return { ok: false, error: "Cannot check the device limit. Connect to the internet and try again." };
+    return { ok: false, offline: true, error: "Cannot reach the device server. The license can activate offline and finish the check later." };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /** True when a developer account is registered on the server. */
-export async function developerAuthStatus(): Promise<{ ok: boolean; registered: boolean; error?: string }> {
+export async function developerAuthStatus(): Promise<{ ok: boolean; registered: boolean; adminKeyRequired?: boolean; error?: string }> {
   try {
     const response = await fetch(DEVELOPER_AUTH_URL, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" });
     const data = parseJson(await response.text());
     if (!response.ok || !data || !data.ok) {
       return { ok: false, registered: false, error: data && typeof data.error === "string" ? data.error : `The server answered ${response.status}.` };
     }
-    return { ok: true, registered: data.registered === true };
+    return { ok: true, registered: data.registered === true, adminKeyRequired: data.adminKeyRequired === true };
   } catch {
     return { ok: false, registered: false, error: "Cannot reach the server. Check your internet connection and try again." };
   }
 }
 
 /** Register the developer email and password on the server (first time only). */
-export async function developerRegister(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
+export async function developerRegister(email: string, password: string, adminKey = ""): Promise<{ ok: boolean; error?: string }> {
   try {
     const response = await fetch(DEVELOPER_AUTH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ kind: "auth", action: "register", email, password }),
+      body: JSON.stringify({ kind: "auth", action: "register", email, password, ...(adminKey.trim() ? { adminKey: adminKey.trim() } : {}) }),
     });
     const data = parseJson(await response.text());
     if (!data) return { ok: false, error: "The server did not answer. Try again in a moment." };

@@ -39,20 +39,55 @@ export async function sendEmail({ apiKey, from, to, subject, text, html, attachm
   }
 }
 
+export const BULKSMSGH_ENDPOINT = "https://clientlogin.bulksmsgh.com/smsapi";
+
+const BULKSMSGH_CODES = {
+  "1000": "SMS sent.",
+  "1002": "SMS not sent by BulkSMSGH.",
+  "1003": "SMS not sent: the BulkSMSGH account has no SMS credit.",
+  "1004": "SMS not sent: the BulkSMSGH API key is not valid.",
+  "1005": "SMS not sent: the phone number is not valid.",
+  "1006": "SMS not sent: the BulkSMSGH sender ID is not valid or not approved.",
+  "1008": "SMS not sent: the message is empty.",
+};
+
 export async function sendSms({ endpoint, apiKey, senderId, to, message }) {
   if (!endpoint) return { ok: false, detail: "No SMS gateway endpoint set. Add your own SMS endpoint in API settings." };
   if (!apiKey) return { ok: false, detail: "No SMS API key set. Add your own SMS API key in API settings." };
   if (!to) return { ok: false, detail: "No recipient phone number." };
   const url = endpoint;
+  const isBulkSmsGh = /bulksmsgh\.com/i.test(url);
   try {
     const form = new URLSearchParams({ key: apiKey, to, msg: message, sender_id: senderId || "" });
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: form.toString(),
-    });
-    const body = await response.text();
+    // BulkSMSGH reads the fields from the URL (GET). Other gateways get a POST form.
+    const response = isBulkSmsGh
+      ? await fetch(`${url}${url.includes("?") ? "&" : "?"}${form.toString()}`)
+      : await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+        });
+    const body = (await response.text()).trim();
     if (!response.ok) return { ok: false, detail: `SMS gateway error ${response.status}: ${body.slice(0, 160)}` };
+    // BulkSMSGH answers with JSON or a plain status code. 1000 means sent.
+    let parsed = null;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      parsed = null;
+    }
+    let code = body.match(/^\d{4}$/)?.[0] || "";
+    if (parsed && typeof parsed === "object") {
+      code = String(parsed.code ?? "");
+      if (parsed.success === true || code === "1000") return { ok: true, detail: "SMS sent." };
+      if (code || parsed.success === false) {
+        const why = BULKSMSGH_CODES[code] || String(parsed.message || "SMS gateway refused the message.").slice(0, 160);
+        return { ok: false, detail: why };
+      }
+    }
+    if (code && BULKSMSGH_CODES[code]) {
+      return code === "1000" ? { ok: true, detail: BULKSMSGH_CODES[code] } : { ok: false, detail: BULKSMSGH_CODES[code] };
+    }
     const low = body.toLowerCase();
     if (low.includes('"status":"error"') || low.includes('"ok":false') || low.includes("invalid")) {
       return { ok: false, detail: `SMS gateway refused the message: ${body.slice(0, 160)}` };
@@ -176,6 +211,29 @@ export async function sendWhatsAppCloud({
   }
 }
 
+/** Which delivery channels are set on this server. It never returns a key. */
+export function deliveryReadiness(env = process.env || {}) {
+  const email = Boolean(env.RESEND_API_KEY);
+  const sms = Boolean(env.BULKSMSGH_API_KEY);
+  const whatsappTwilio = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_WHATSAPP_FROM);
+  const whatsappCloud = Boolean(env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_ACCESS_TOKEN);
+  const mtnKey = Boolean(env.MTN_MOMO_SUBSCRIPTION_KEY);
+  let whatsappSender = "missing";
+  if (whatsappCloud) whatsappSender = "cloud";
+  else if (whatsappTwilio) whatsappSender = /14155238886/.test(String(env.TWILIO_WHATSAPP_FROM)) ? "sandbox" : "twilio";
+  return {
+    email,
+    sms,
+    whatsapp: whatsappTwilio || whatsappCloud,
+    whatsappTwilio,
+    whatsappCloud,
+    whatsappSender,
+    mtnKey,
+    emailFrom: env.EMAIL_FROM || env.LICENSE_FROM_EMAIL || "Shacomputec <onboarding@resend.dev>",
+    smsSender: env.SMS_SENDER_ID || "Shacomputec",
+  };
+}
+
 /** Try every channel that has a recipient and an API key. */
 export async function deliverLicense({ toEmail, toPhone, subject, text }) {
   const results = {};
@@ -192,7 +250,7 @@ export async function deliverLicense({ toEmail, toPhone, subject, text }) {
   }
   if (toPhone && process.env.BULKSMSGH_API_KEY) {
     results.sms = await sendSms({
-      endpoint: process.env.SMS_ENDPOINT || "https://sms.bulksmsgh.com/api/sms/send",
+      endpoint: process.env.SMS_ENDPOINT || BULKSMSGH_ENDPOINT,
       apiKey: process.env.BULKSMSGH_API_KEY,
       senderId: process.env.SMS_SENDER_ID || "Shacomputec",
       to: toPhone,

@@ -3,8 +3,10 @@
 // works offline with no extra plugins and the normal browser router works.
 const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require("electron");
 const { execFileSync } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
+const os = require("node:os");
 const path = require("node:path");
 
 const distDir = path.join(__dirname, "..", "dist");
@@ -27,6 +29,32 @@ const mime = {
 
 let mainWindow = null;
 let server = null;
+
+/** A stable device ID for this computer, used to bind each license to this device. */
+function machineDeviceId() {
+  let raw = "";
+  if (process.platform === "win32") {
+    try {
+      const out = execFileSync("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"], {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      const match = out.match(/MachineGuid\s+REG_SZ\s+([^\r\n]+)/i);
+      if (match && match[1].trim()) raw = match[1].trim();
+    } catch {
+      // Use the computer name if the registry value is not available.
+    }
+  }
+  if (!raw) {
+    try {
+      raw = `${os.hostname()}|${os.userInfo().username}|${process.platform}`;
+    } catch {
+      raw = `${os.hostname()}|${process.platform}`;
+    }
+  }
+  return `DEV-${crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16).toUpperCase()}`;
+}
 
 /** The installer writes the role the person chose to HKCU. Missing means School Administrator. */
 function readInstallRole() {
@@ -191,13 +219,13 @@ function promptDeveloperLogin() {
   });
 }
 
-function injectDesktopConfig(html, role, developerEmail) {
-  const value = JSON.stringify({ role, email: developerEmail }).replace(/</g, "\\u003c");
+function injectDesktopConfig(html, role, developerEmail, deviceId) {
+  const value = JSON.stringify({ role, email: developerEmail, deviceId }).replace(/</g, "\\u003c");
   const tag = `<script>window.__skulflowDesktopConfig=${value};</script>`;
   return html.includes("</head>") ? html.replace("</head>", `${tag}</head>`) : `${tag}${html}`;
 }
 
-function startLocalServer(role, developerEmail) {
+function startLocalServer(role, developerEmail, deviceId) {
   return new Promise((resolve, reject) => {
     server = http.createServer((req, res) => {
       let urlPath = "/";
@@ -222,7 +250,7 @@ function startLocalServer(role, developerEmail) {
             res.end("Not found");
           } else {
             res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-            res.end(injectDesktopConfig(String(html), role, developerEmail));
+            res.end(injectDesktopConfig(String(html), role, developerEmail, deviceId));
           }
         });
       };
@@ -234,7 +262,7 @@ function startLocalServer(role, developerEmail) {
         }
         if (path.basename(filePath).toLowerCase() === "index.html") {
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(injectDesktopConfig(String(data), role, developerEmail));
+          res.end(injectDesktopConfig(String(data), role, developerEmail, deviceId));
           return;
         }
         res.writeHead(200, { "Content-Type": mime[path.extname(filePath).toLowerCase()] || "application/octet-stream" });
@@ -246,7 +274,7 @@ function startLocalServer(role, developerEmail) {
   });
 }
 
-function createWindow(port, role, developerEmail) {
+function createWindow(port, role, developerEmail, deviceId) {
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 880,
@@ -260,7 +288,11 @@ function createWindow(port, role, developerEmail) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--skulflow-install-role=${role}`, `--skulflow-developer-email=${developerEmail || ""}`],
+      additionalArguments: [
+        `--skulflow-install-role=${role}`,
+        `--skulflow-developer-email=${developerEmail || ""}`,
+        `--skulflow-device-id=${deviceId || ""}`,
+      ],
     },
   });
   Menu.setApplicationMenu(null);
@@ -314,8 +346,9 @@ if (!gotLock) {
       }
     }
     try {
-      const port = await startLocalServer(role, developerEmail);
-      createWindow(port, role, developerEmail);
+      const deviceId = machineDeviceId();
+      const port = await startLocalServer(role, developerEmail, deviceId);
+      createWindow(port, role, developerEmail, deviceId);
     } catch (error) {
       dialog.showErrorBox("SkulFlow by shacomputec", `The local app server could not start: ${error.message || error}`);
       app.quit();

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useI18n } from "../lib/language";
 import { slugify, starterCopyForLevel } from "../lib/website";
 import type { PublicSiteData, SchoolLevel } from "../lib/website";
+import { DEVELOPER_INFO } from "../lib/developerInfo";
 
 export interface LandingChooser {
   value: SchoolLevel;
@@ -782,6 +783,9 @@ export function SchoolLanding({
             </div>
             <div className="site-footer-right">
               {motto ? <span className="site-foot-credit">{motto}</span> : null}
+              <a className="site-foot-credit" href={DEVELOPER_INFO.whatsappChannel} target="_blank" rel="noreferrer">
+                {tr("WhatsApp Channel")}
+              </a>
               <span>{tr("School Website & Management System")}</span>
             </div>
           </div>

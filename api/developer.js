@@ -67,8 +67,9 @@ async function authMatches(record, email, password) {
 
 async function handleAuth(req, res, body) {
   const stored = await readAuth();
+  const serverAdminKey = String(process.env.DEVELOPER_ADMIN_KEY || "").trim();
   if (req.method === "GET") {
-    return res.status(200).json({ ok: true, registered: Boolean(stored) });
+    return res.status(200).json({ ok: true, registered: Boolean(stored), adminKeyRequired: Boolean(serverAdminKey) });
   }
   const action = String(body.action || "login").trim().toLowerCase();
   const email = cleanEmail(body.email);
@@ -80,18 +81,21 @@ async function handleAuth(req, res, body) {
       if (password.length < 8) {
         return res.status(400).json({ ok: false, error: "The developer password must have at least 8 characters." });
       }
-      if (stored) {
-        const auth = String(req.headers?.authorization || "");
-        const providedKey = (auth.startsWith("Bearer ") ? auth.slice(7) : String(body.adminKey || "")).trim();
-        const adminKey = String(process.env.DEVELOPER_ADMIN_KEY || "").trim();
-        const canReplace = (providedKey && adminKey && (await sameSecret(providedKey, adminKey))) || (await authMatches(stored, email, password));
-        if (!canReplace) {
-          return res.status(403).json({
-            ok: false,
-            error: "A developer account is already registered. Sign in with that email and password first.",
-          });
-        }
+      if (!serverAdminKey) {
+        return res.status(503).json({
+          ok: false,
+          error: "Developer registration is locked because DEVELOPER_ADMIN_KEY is not set on the server.",
+        });
       }
+      const auth = String(req.headers?.authorization || "");
+      const providedKey = (auth.startsWith("Bearer ") ? auth.slice(7) : String(body.adminKey || "")).trim();
+      if (!providedKey || !(await sameSecret(providedKey, serverAdminKey))) {
+        return res.status(403).json({
+          ok: false,
+          error: "Registration is protected. Enter the developer admin key to register.",
+        });
+      }
+      // The admin key allows one account to be registered or replaced on purpose.
       const salt = crypto.randomBytes(16).toString("hex");
       await writeJson(AUTH_PATH, {
         email,
@@ -147,14 +151,16 @@ async function handleDevice(res, body) {
     const store = stored && typeof stored === "object" ? stored : {};
     const id = keyId(key);
     const entry = store[id] && Array.isArray(store[id].devices) ? store[id] : { devices: [] };
-    const known = entry.devices.some((item) => item && item.id === deviceId);
+    const knownDevice = entry.devices.find((item) => item && item.id === deviceId);
+    const known = Boolean(knownDevice);
+    const now = new Date().toISOString();
 
     if (action === "status") {
       return res.status(200).json({ ok: true, devices: entry.devices.length, limit: MAX_DEVICES, thisDevice: known });
     }
     if (action !== "activate") return res.status(400).json({ ok: false, error: "Use action activate or status." });
 
-    if (!known) {
+    if (!knownDevice) {
       if (entry.devices.length >= MAX_DEVICES) {
         return res.status(403).json({
           ok: false,
@@ -162,9 +168,16 @@ async function handleDevice(res, body) {
           error: `This license key is already active on ${MAX_DEVICES} devices. A license works on two devices only. The developer account is exempt.`,
         });
       }
-      entry.devices.push({ id: deviceId, name: deviceName, at: new Date().toISOString() });
+      entry.devices.push({ id: deviceId, name: deviceName, at: now, lastSeen: now });
       store[id] = entry;
       await writeJson(DEVICE_PATH, store);
+    } else {
+      if ((deviceName && knownDevice.name !== deviceName) || knownDevice.lastSeen !== now) {
+        if (deviceName) knownDevice.name = deviceName;
+        knownDevice.lastSeen = now;
+        store[id] = entry;
+        await writeJson(DEVICE_PATH, store);
+      }
     }
     return res.status(200).json({ ok: true, devices: entry.devices.length, limit: MAX_DEVICES, thisDevice: true });
   } catch (error) {

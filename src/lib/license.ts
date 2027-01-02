@@ -142,10 +142,35 @@ export async function verifyLicenseKey(raw: string): Promise<ParsedLicense | nul
   return { plan, expiresDay, expiresAt: dayToISO(expiresDay), expired: dayNumber() > expiresDay, scopeCode: scope };
 }
 
+/** The stable hardware ID passed by the desktop app. Empty on a web page. */
+function desktopDeviceId(): string {
+  if (typeof window === "undefined") return "";
+  const desktop = (window as unknown as { shacomputecDesktop?: { deviceId?: string } }).shacomputecDesktop;
+  const injected = (window as unknown as { __skulflowDesktopConfig?: { deviceId?: string } }).__skulflowDesktopConfig;
+  return String(desktop?.deviceId || injected?.deviceId || "").trim();
+}
+
+/** A short name for this device, saved with the two-device record. */
+function deviceLabel(): string {
+  if (typeof window === "undefined") return "";
+  const desktop = (window as unknown as { shacomputecDesktop?: { platform?: string } }).shacomputecDesktop;
+  const platform = desktop?.platform || (typeof navigator !== "undefined" ? navigator.platform : "") || "";
+  return String(platform).slice(0, 80);
+}
+
 export function getDeviceId(): string {
+  // A desktop install uses the stable computer ID. A web page uses a strong saved ID.
+  const hardwareId = desktopDeviceId();
+  if (hardwareId) return hardwareId;
   let id = localStorage.getItem(DEVICE_KEY);
   if (!id) {
-    id = `DEV-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+    try {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      id = `DEV-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+    } catch {
+      id = `DEV-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+    }
     localStorage.setItem(DEVICE_KEY, id);
   }
   return id;
@@ -160,6 +185,10 @@ export interface StoredLicense {
   activatedAt: string;
   expiresAt: string;
   deviceId: string;
+  /** True when this license is bound to the device ID above. */
+  bound?: boolean;
+  /** True when activation was offline and the two-device check must finish later. */
+  deviceSyncPending?: boolean;
 }
 
 export interface LicenseState {
@@ -210,13 +239,19 @@ export async function activateLicense(
     };
   }
   // A license key works on two devices only. The developer account is exempt.
+  const deviceId = getDeviceId();
+  let offlinePending = false;
   if (!(options.developer || isDeveloperDevice())) {
-    const device = await registerLicenseDevice(key, getDeviceId());
+    const device = await registerLicenseDevice(key, deviceId, deviceLabel());
     if (!device.ok) {
-      return {
-        ok: false,
-        message: device.error || "This license key could not be checked for the two-device limit. Connect to the internet and try again.",
-      };
+      if (!device.offline) {
+        return {
+          ok: false,
+          message: device.error || "This license key could not be checked for the two-device limit. Connect to the internet and try again.",
+        };
+      }
+      // The signature, name and expiry are already checked on this computer.
+      offlinePending = true;
     }
   }
   const license: StoredLicense = {
@@ -227,10 +262,19 @@ export async function activateLicense(
     buyerContact: buyer?.contact?.trim() || undefined,
     activatedAt: new Date().toISOString(),
     expiresAt: parsed.expiresAt,
-    deviceId: getDeviceId(),
+    deviceId,
+    bound: true,
+    deviceSyncPending: offlinePending || undefined,
   };
   localStorage.setItem(LICENSE_KEY, JSON.stringify(license));
-  return { ok: true, message: `${parsed.plan.name} license activated for ${cleanScope}. It is valid until ${parsed.expiresAt}.`, license };
+  const base = `${parsed.plan.name} license activated for ${cleanScope}. It is valid until ${parsed.expiresAt}.`;
+  return {
+    ok: true,
+    message: offlinePending
+      ? `${base} This computer is offline. The two-device check will finish when you connect to the internet.`
+      : base,
+    license,
+  };
 }
 
 export function readStoredLicense(): StoredLicense | null {
@@ -277,7 +321,35 @@ async function licenseStateNow(): Promise<LicenseState> {
   const trialEndsMs = start + TRIAL_DAYS * DAY_MS;
   const trialEndsAt = new Date(trialEndsMs).toISOString().slice(0, 10);
   const trialLeft = Math.max(0, Math.ceil((trialEndsMs - Date.now()) / DAY_MS));
-  const stored = readStoredLicense();
+  let stored = readStoredLicense();
+  if (stored) {
+    const currentId = getDeviceId();
+    if (stored.deviceId !== currentId) {
+      if (stored.bound) {
+        // This saved license belongs to another device. It cannot start on this one.
+        stored = null;
+      } else {
+        // An older license had no bound device. Bind it to this computer once
+        // and register this device with the server on the next online check.
+        stored = { ...stored, deviceId: currentId, bound: true, deviceSyncPending: true };
+        localStorage.setItem(LICENSE_KEY, JSON.stringify(stored));
+      }
+    }
+  }
+  if (stored && stored.deviceSyncPending && !isDeveloperDevice()) {
+    const online = typeof navigator === "undefined" || navigator.onLine !== false;
+    if (online) {
+      const device = await registerLicenseDevice(stored.key, getDeviceId(), deviceLabel());
+      if (device.ok) {
+        stored = { ...stored, deviceSyncPending: false };
+        localStorage.setItem(LICENSE_KEY, JSON.stringify(stored));
+      } else if (!device.offline) {
+        // The key is already active on two other devices. Remove it from this one.
+        removeStoredLicense();
+        stored = null;
+      }
+    }
+  }
   if (stored) {
     const parsed = await verifyLicenseKey(stored.key);
     const matches = Boolean(parsed && parsed.scopeCode === (await scopeCode(stored.scopeId)) && parsed.plan.id === stored.planId);

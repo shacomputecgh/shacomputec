@@ -111,6 +111,8 @@ export function DeveloperConsole() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authMsg, setAuthMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [signedEmail, setSignedEmail] = useState("");
+  const [adminKeyRequired, setAdminKeyRequired] = useState(false);
+  const [adminKeyInput, setAdminKeyInput] = useState(() => loadVault().licenseApiKey);
   const hereBuild = currentBuildFile();
   const desktop = runningInDesktop();
   const website = onWebsite();
@@ -132,6 +134,7 @@ export function DeveloperConsole() {
         setAuthMsg({ ok: false, text: res.error || "Cannot check the developer account. Check your internet connection and try again." });
         return;
       }
+      setAdminKeyRequired(res.adminKeyRequired === true);
       setAuthMode(res.registered ? "login" : "register");
     });
     return () => {
@@ -660,9 +663,14 @@ export function DeveloperConsole() {
       setAuthMsg({ ok: false, text: "The two passwords are not the same." });
       return;
     }
+    const adminKey = adminKeyInput.trim() || vault.licenseApiKey.trim();
+    if (adminKeyRequired && !adminKey) {
+      setAuthMsg({ ok: false, text: "Registration is protected. Enter the developer admin key to register." });
+      return;
+    }
     setAuthBusy(true);
     setAuthMsg(null);
-    const res = await developerRegister(email, devPassword);
+    const res = await developerRegister(email, devPassword, adminKey);
     if (!res.ok) {
       setAuthBusy(false);
       if (/already registered/i.test(res.error || "")) {
@@ -774,6 +782,20 @@ export function DeveloperConsole() {
                           onChange={(e) => setDevPassword2(e.target.value)}
                           autoComplete="new-password"
                         />
+                      </div>
+                    ) : null}
+                    {authMode === "register" && adminKeyRequired ? (
+                      <div className="field">
+                        <label htmlFor="dev-auth-adminkey">Developer admin key</label>
+                        <input
+                          id="dev-auth-adminkey"
+                          type="password"
+                          value={adminKeyInput}
+                          onChange={(e) => setAdminKeyInput(e.target.value)}
+                          autoComplete="off"
+                          placeholder="Same value as DEVELOPER_ADMIN_KEY on the server"
+                        />
+                        <span className="hint">Registration is protected. Only a person who knows the developer admin key can register the account.</span>
                       </div>
                     ) : null}
                     <div className="actions">
@@ -892,6 +914,61 @@ export function DeveloperConsole() {
             <div className="actions">
               <button className="btn" onClick={() => void refreshConfig(true)}>Check server status</button>
               <button className="btn" onClick={() => navigate("/buy")}>Open Buy License page</button>
+            </div>
+            <h4 className="form-section-title">Delivery readiness</h4>
+            <div className="plan-list">
+              <div className="plan-row">
+                <div>
+                  <strong>Email (Resend)</strong>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {payConfig?.delivery?.emailFrom || "Sends the license key by email."}
+                  </div>
+                </div>
+                <Badge tone={payConfig?.delivery?.email ? "green" : "amber"}>
+                  {payConfig ? (payConfig.delivery?.email ? "Ready" : "Not set") : "…"}
+                </Badge>
+              </div>
+              <div className="plan-row">
+                <div>
+                  <strong>WhatsApp (Twilio)</strong>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {payConfig?.delivery?.whatsappSender === "sandbox"
+                      ? "Twilio sandbox sender. Recipients must join the sandbox first."
+                      : "Sends the license key by WhatsApp."}
+                  </div>
+                </div>
+                <Badge tone={payConfig?.delivery?.whatsapp ? (payConfig.delivery.whatsappSender === "sandbox" ? "amber" : "green") : "amber"}>
+                  {payConfig
+                    ? payConfig.delivery?.whatsapp
+                      ? payConfig.delivery.whatsappSender === "sandbox"
+                        ? "Sandbox"
+                        : "Ready"
+                      : "Not set"
+                    : "…"}
+                </Badge>
+              </div>
+              <div className="plan-row">
+                <div>
+                  <strong>SMS (BulkSMSGH)</strong>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {payConfig?.delivery?.sms
+                      ? `Sender: ${payConfig.delivery.smsSender || "Shacomputec"}`
+                      : "SMS key is not set. The key still goes by email or WhatsApp."}
+                  </div>
+                </div>
+                <Badge tone={payConfig?.delivery?.sms ? "green" : "amber"}>
+                  {payConfig ? (payConfig.delivery?.sms ? "Ready" : "Not set") : "…"}
+                </Badge>
+              </div>
+              <div className="plan-row">
+                <div>
+                  <strong>MTN MoMo key</strong>
+                  <div className="muted" style={{ fontSize: 12 }}>Saved for Mobile Money. Card and Mobile Money payments run through Paystack.</div>
+                </div>
+                <Badge tone={payConfig?.delivery?.mtnKey ? "green" : "amber"}>
+                  {payConfig ? (payConfig.delivery?.mtnKey ? "Saved" : "Not set") : "…"}
+                </Badge>
+              </div>
             </div>
             <p className="muted">
               To check or change the Paystack keys, use the server status list and text boxes in the Developer API vault card below.
@@ -1155,7 +1232,7 @@ export function DeveloperConsole() {
 
             <h4 className="form-section-title">SMS (BulkSMSGH)</h4>
             <div className="form-row">
-              <Field label="Endpoint"><input value={vault.smsEndpoint} onChange={(e) => setVault({ ...vault, smsEndpoint: e.target.value })} placeholder="https://sms.bulksmsgh.com/api/sms/send" /></Field>
+              <Field label="Endpoint"><input value={vault.smsEndpoint} onChange={(e) => setVault({ ...vault, smsEndpoint: e.target.value })} placeholder="https://clientlogin.bulksmsgh.com/smsapi" /></Field>
               <Field label="Sender ID"><input value={vault.smsSenderId} onChange={(e) => setVault({ ...vault, smsSenderId: e.target.value })} placeholder="Shacomputec" /></Field>
             </div>
             <Field label="API key"><input type="password" value={vault.smsApiKey} onChange={(e) => setVault({ ...vault, smsApiKey: e.target.value })} /></Field>

@@ -5,5 +5,6 @@ export const DEVELOPER_INFO = {
   motto: "Hard Works Never Fail",
   phone: "+233 53 094 1750",
   email: "shacomputecgh@gmail.com",
+  whatsappChannel: "https://www.whatsapp.com/channel/shacomputec",
   systemId: "SKF-SHACOMPUTEC-001",
 };

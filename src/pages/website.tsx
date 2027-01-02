@@ -5,6 +5,7 @@ import { useStore } from "../lib/StoreContext";
 import { readPortalLevel } from "../lib/level";
 import { useI18n } from "../lib/language";
 import { Badge, Card, CardHead, Field, PageHead } from "../components/ui";
+import { DEVELOPER_INFO } from "../lib/developerInfo";
 import SettingsAI from "../components/SettingsAI";
 import { SchoolLanding } from "../components/SchoolLanding";
 import { prepareImage } from "../lib/image";
@@ -51,7 +52,12 @@ function SiteMessage({ title, text, children }: { title: string; text: string; c
         <h1>{title}</h1>
         <p>{text}</p>
         <div className="site-message-links">{children}</div>
-        <div className="site-foot-credit no-translate">SkulFlow by shacomputec · Hard Works Never Fail</div>
+        <div className="site-foot-credit no-translate">
+          SkulFlow by shacomputec · Hard Works Never Fail ·{" "}
+          <a href={DEVELOPER_INFO.whatsappChannel} target="_blank" rel="noreferrer">
+            WhatsApp Channel
+          </a>
+        </div>
       </div>
     </div>
   );

@@ -6,11 +6,9 @@
 import crypto from "node:crypto";
 import { LICENSE_PLANS } from "./_license.js";
 import { readPaystackKeys } from "./_devKeys.js";
+import { verifyAndIssueLicense } from "./_paidLicense.js";
 
 export const config = { api: { bodyParser: false } };
-
-// The hosted worker checks the payment, signs the key and sends it by email, SMS or WhatsApp.
-const WORKER_VERIFY = "https://sunrise-school-manager-4odb4g.freebuff.site/api/paystack-verify";
 
 async function readRawBody(req) {
   if (Buffer.isBuffer(req.body)) return req.body;
@@ -83,22 +81,15 @@ export default async function handler(req, res) {
   const buyerEmail = String(tx.customer?.email || meta.buyerEmail || "").trim();
   const buyerPhone = String(meta.buyerPhone || tx.customer?.phone || tx.authorization?.mobile_number || "").trim();
 
-  try {
-    const response = await fetch(WORKER_VERIFY, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ reference, planId, scopeId, buyerName, buyerEmail, buyerPhone }),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.ok) {
-      // Ask Paystack to try again later.
-      return res.status(502).json({ ok: false, error: data.error || `The license server answered ${response.status}.` });
+  const result = await verifyAndIssueLicense({ reference, planId, scopeId, buyerName, buyerEmail, buyerPhone });
+  if (!result.ok) {
+    const status = result.status || 500;
+    if (status >= 500) {
+      // Server or provider problem: ask Paystack to try again later.
+      return res.status(502).json({ ok: false, error: result.error || "Could not make and send the license key." });
     }
-    return res.status(200).json({ ok: true, reference, sent: data.delivery || {} });
-  } catch (error) {
-    return res.status(502).json({
-      ok: false,
-      error: `Could not send the license: ${error instanceof Error ? error.message : "network error"}`,
-    });
+    // A permanent payment mismatch will not fix itself. Answer 200 so Paystack stops retrying.
+    return res.status(200).json({ ok: true, ignored: true, error: result.error || "The payment does not match a license plan." });
   }
+  return res.status(200).json({ ok: true, reference, sent: result.delivery || {} });
 }

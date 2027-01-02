@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("shacomputecDesktop", {
   },
   installRole: argValue("skulflow-install-role"),
   developerEmail: argValue("skulflow-developer-email"),
+  deviceId: argValue("skulflow-device-id"),
 });
 
 // Used only by the developer sign-in window at the first start after installation.

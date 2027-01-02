@@ -163,20 +163,52 @@ async function sendEmail({ apiKey, from, to, subject, text }) {
   }
 }
 
+const BULKSMSGH_ENDPOINT = "https://clientlogin.bulksmsgh.com/smsapi";
+const BULKSMSGH_CODES = {
+  "1000": "SMS sent.",
+  "1002": "SMS not sent by BulkSMSGH.",
+  "1003": "SMS not sent: the BulkSMSGH account has no SMS credit.",
+  "1004": "SMS not sent: the BulkSMSGH API key is not valid.",
+  "1005": "SMS not sent: the phone number is not valid.",
+  "1006": "SMS not sent: the BulkSMSGH sender ID is not valid or not approved.",
+  "1008": "SMS not sent: the message is empty.",
+};
+
 async function sendSms({ endpoint, apiKey, senderId, to, message }) {
   if (!endpoint) return { ok: false, detail: "No SMS gateway endpoint set. Add your own SMS endpoint in API settings." };
   if (!apiKey) return { ok: false, detail: "No SMS API key set. Add your own SMS API key in API settings." };
   if (!to) return { ok: false, detail: "No recipient phone number." };
   const url = endpoint;
+  const isBulkSmsGh = /bulksmsgh\.com/i.test(url);
   try {
     const form = new URLSearchParams({ key: apiKey, to, msg: message, sender_id: senderId || "" });
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: form.toString(),
-    });
-    const body = await response.text();
+    const response = isBulkSmsGh
+      ? await fetch(`${url}${url.includes("?") ? "&" : "?"}${form.toString()}`)
+      : await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+        });
+    const body = (await response.text()).trim();
     if (!response.ok) return { ok: false, detail: `SMS gateway error ${response.status}: ${body.slice(0, 160)}` };
+    let parsed = null;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      parsed = null;
+    }
+    let code = body.match(/^\d{4}$/)?.[0] || "";
+    if (parsed && typeof parsed === "object") {
+      code = String(parsed.code ?? "");
+      if (parsed.success === true || code === "1000") return { ok: true, detail: "SMS sent." };
+      if (code || parsed.success === false) {
+        const why = BULKSMSGH_CODES[code] || String(parsed.message || "SMS gateway refused the message.").slice(0, 160);
+        return { ok: false, detail: why };
+      }
+    }
+    if (code && BULKSMSGH_CODES[code]) {
+      return code === "1000" ? { ok: true, detail: BULKSMSGH_CODES[code] } : { ok: false, detail: BULKSMSGH_CODES[code] };
+    }
     return { ok: true, detail: "SMS sent." };
   } catch (error) {
     return { ok: false, detail: `SMS request failed: ${error instanceof Error ? error.message : "network error"}` };
@@ -221,7 +253,7 @@ async function deliverLicense(env, { toEmail, toPhone, subject, text }) {
   }
   if (toPhone && env.BULKSMSGH_API_KEY) {
     results.sms = await sendSms({
-      endpoint: env.SMS_ENDPOINT || "https://sms.bulksmsgh.com/api/sms/send",
+      endpoint: env.SMS_ENDPOINT || BULKSMSGH_ENDPOINT,
       apiKey: env.BULKSMSGH_API_KEY,
       senderId: env.SMS_SENDER_ID || "Shacomputec",
       to: toPhone,
